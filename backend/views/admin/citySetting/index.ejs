@@ -35,10 +35,10 @@
 													value="<%- cityName ? cityName : ''%>" name="name" id="city"
 													placeholder="City name" />
 											</div>
-											<div class="col-xl-4" id="work-loc">
+											<div class="col-xl-4" id="loc-field" style="position: relative;">
 												<label>Location</label>
 												<input class="form-control" type="text" id="cur-loc"
-													value="<%= place %>" required>
+													value="<%= place %>" required placeholder="Enter a location">
 												<input type="hidden" id="place" name="place" value=""
 													class="form-control" />
 												<input type="hidden" id="latitude" name="latitude"
@@ -224,50 +224,126 @@
 				</div>
 			</section>
 			<% include ../partials/footer %>
-			<script
-			src="https://maps.googleapis.com/maps/api/js?key=<%= process.env.AUTH_KEY_GOGGLE%>&callback=initMap&libraries=places&v=weekly"
-			defer></script>
-<script>
-
-			function initMap() {
-				const options = {
-					componentRestrictions: { country: "in" },
-					types: ["(cities)"]
-				};
-				const location = document.getElementById("cur-loc")
-				var _addEventListener = (location.addEventListener) ? location.addEventListener : location.attachEvent;
-				var arrowEvent = false;
-				function addEventListenerWrapper(type,listener){
-					if(type == 'keydown'){
-						orig_listener = listener;
-						listener = function(event){
-							var suggestion_selected = $('#cur-loc-selected').length > 0
-							if(event.which == 40 || event.which ==38){
-								arrowEvent = true
-							}
-	                        else if(event.which == 13 && !suggestion_selected && arrowEvent == false){
-								var simulated_downarrow = $.Event("keydown", {
-									keyCode: 40,
-                                    which: 40
-								});
-								orig_listener.apply(location, [simulated_downarrow]);
-							}
-							orig_listener.apply(location, [event]);
-						}
-					}
-					_addEventListener.apply(location, [type, listener]);
+			<style>
+				#loc-field .city-loc-suggestions {
+					position: absolute;
+					left: 15px;
+					right: 15px;
+					top: calc(100% - 2px);
+					z-index: 30;
+					background: #fff;
+					border: 1px solid #d7dfea;
+					border-radius: 7px;
+					max-height: 220px;
+					overflow: auto;
+					box-shadow: 0 8px 20px rgba(36, 52, 82, 0.12);
 				}
-				location.addEventListener = addEventListenerWrapper;
-                location.attachEvent = addEventListenerWrapper;
-				const autocomplete = new google.maps.places.Autocomplete(location, options);
-				google.maps.event.addListener(autocomplete, 'place_changed', function () {
-					let place = autocomplete.getPlace();
+				#loc-field .city-loc-suggestion {
+					display: block;
+					width: 100%;
+					border: 0;
+					background: #fff;
+					text-align: left;
+					padding: 8px 10px;
+					color: #243452;
+					font-size: 13px;
+				}
+				#loc-field .city-loc-suggestion:hover {
+					background: #edf3ff;
+				}
+			</style>
+			<script
+				src="https://maps.googleapis.com/maps/api/js?key=<%= process.env.GOOGLE_API_KEY %>&loading=async&v=weekly"
+				async
+				defer></script>
+			<script>
+			function initMap() {
+				document.querySelectorAll('gmp-place-autocomplete').forEach(function (node) { node.remove(); });
+				const location = document.getElementById('cur-loc');
+				if (!location || !window.google?.maps?.importLibrary || location.dataset.placesReady === 'true') return;
+				location.dataset.placesReady = 'true';
+
+				const field = document.getElementById('loc-field');
+				const list = document.createElement('div');
+				list.className = 'city-loc-suggestions';
+				list.hidden = true;
+				field.appendChild(list);
+
+				const hide = function () {
+					list.hidden = true;
+					list.innerHTML = '';
+				};
+				let timer = null;
+				let requestId = 0;
+
+				location.addEventListener('input', function () {
 					document.getElementById('place').value = location.value;
-					document.getElementById('latitude').value = place.geometry.location.lat();
-					document.getElementById('longitude').value = place.geometry.location.lng();
+					const text = location.value.trim();
+					clearTimeout(timer);
+					if (text.length < 2) {
+						hide();
+						return;
+					}
+					timer = setTimeout(async function () {
+						const current = ++requestId;
+						try {
+							const { AutocompleteSuggestion } = await google.maps.importLibrary('places');
+							const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
+								input: text,
+								includedRegionCodes: ['in']
+							});
+							if (current !== requestId) return;
+							list.innerHTML = '';
+							(suggestions || []).slice(0, 6).forEach(function (item) {
+								const prediction = item.placePrediction;
+								if (!prediction) return;
+								const button = document.createElement('button');
+								button.type = 'button';
+								button.className = 'city-loc-suggestion';
+								const label = prediction.text && (prediction.text.text || String(prediction.text));
+								button.textContent = label || '';
+								button.addEventListener('mousedown', async function (event) {
+									event.preventDefault();
+									const place = prediction.toPlace();
+									await place.fetchFields({ fields: ['formattedAddress', 'location', 'displayName'] });
+									const formatted = place.formattedAddress || (place.displayName && (place.displayName.text || place.displayName)) || button.textContent;
+									const point = place.location;
+									const lat = point && (typeof point.lat === 'function' ? point.lat() : point.lat);
+									const lng = point && (typeof point.lng === 'function' ? point.lng() : point.lng);
+									location.value = formatted || '';
+									document.getElementById('place').value = formatted || '';
+									if (lat != null) document.getElementById('latitude').value = lat;
+									if (lng != null) document.getElementById('longitude').value = lng;
+									hide();
+								});
+								list.appendChild(button);
+							});
+							list.hidden = list.childElementCount === 0;
+						} catch (error) {
+							console.error('City location search failed', error);
+							hide();
+						}
+					}, 250);
+				});
+
+				document.addEventListener('click', function (event) {
+					if (!field.contains(event.target)) hide();
 				});
 			}
 			window.initMap = initMap;
+			(function bootCityLocation() {
+				if (window.google && window.google.maps && window.google.maps.importLibrary) {
+					initMap();
+					return;
+				}
+				var timer = setInterval(function () {
+					if (window.google && window.google.maps && window.google.maps.importLibrary) {
+						clearInterval(timer);
+						initMap();
+					}
+				}, 50);
+				setTimeout(function () { clearInterval(timer); }, 20000);
+			})();
 			</script>
 				<script>
 					function getCityList(event) {

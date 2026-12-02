@@ -1,27 +1,20 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react'
-import { Link, Outlet, useLocation } from "react-router-dom";
+import React, { useState, useEffect } from 'react'
+import { Outlet } from "react-router-dom";
 import CandidateHeader from './CandidateHeader/CandidateHeader'
 import CandidateFooter from './CandidateFooter/CandidateFooter'
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCalendarAlt } from "@fortawesome/free-solid-svg-icons";
 import { useNavigate } from "react-router-dom";
 import User from './StepContainer/User';
 import axios from 'axios'
+import { CandidatePortalNavigation } from './CandidatePortalNavigation';
+import './CandidateLayout.css';
 
-import {
-  faChartLine, faUser, faSearch, faClipboardList, faChevronRight , faWallet, faIndianRupeeSign, faForward, faCoins,
-} from "@fortawesome/free-solid-svg-icons";
-
-import {
-  faUser as farUser, faFile as farFile,
-  faPaperPlane as farPaperPlane, faMap as farMap, faHand as farHand, faBookmark as farBookmark, 
-  faCircle as farCircle, faCirclePlay as farCirclePlay, faShareFromSquare as farShareFromSquare, faBell as farBell, faMoneyBill1 as farMoneyBill1,
-} from "@fortawesome/free-regular-svg-icons";
+const desktopNavigationQuery = '(min-width: 1100px)';
 
 function CandidateLayout({ children }) {
   const navigate = useNavigate();
   const [user, setUser] = useState();
-  const location = useLocation();
+  const [candidateProfile, setCandidateProfile] = useState(null);
+  const [userCredit, setUserCredit] = useState(null);
   // popup model 
   const [showProfileForm, setShowProfileForm] = useState(false);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
@@ -81,6 +74,7 @@ function CandidateLayout({ children }) {
           console.log("Profile data fetched:", response.data.data);
           const data = response.data.data;
           const candidate = data.candidate;
+          setCandidateProfile(candidate);
 
           // Check if candidate has resume uploaded
           const hasResume = Array.isArray(candidate.personalInfo?.resume) && candidate.personalInfo.resume.length > 0;
@@ -114,31 +108,17 @@ function CandidateLayout({ children }) {
     }
   }, []);
 
-  const [openDropdown, setOpenDropdown] = useState(null);
-  const profileMenuRef = useRef(null);
-  const toggleDropdown = (menu) => {
-    setOpenDropdown((prev) => (prev === menu ? null : menu));
-  };
-
-  const [expanded, setExpanded] = useState(true);
-  const [openSubmenu, setOpenSubmenu] = useState({
-    profile: false,
-    courses: false,
-    jobs: false,
-    wallet: false,
-    events: false // Added events to the initial state
-  });
-  const [isMobile, setIsMobile] = useState(window.innerWidth <= 1199);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth > 1199);
+  const [isMobile, setIsMobile] = useState(() => !window.matchMedia(desktopNavigationQuery).matches);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !isMobile);
 
   useEffect(() => {
-    const handleResize = () => {
-      const mobile = window.innerWidth <= 1199;
-      setIsMobile(mobile);
-      setIsSidebarOpen(!mobile);
+    const desktopNavigation = window.matchMedia(desktopNavigationQuery);
+    const handleBreakpointChange = ({ matches }) => {
+      setIsMobile(!matches);
+      setIsSidebarOpen(matches);
     };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    desktopNavigation.addEventListener('change', handleBreakpointChange);
+    return () => desktopNavigation.removeEventListener('change', handleBreakpointChange);
   }, []);
 
   // Close sidebar on outside click
@@ -146,7 +126,7 @@ function CandidateLayout({ children }) {
     const handleClickOutside = (e) => {
       if (
         isMobile &&
-        !e.target.closest(".main-menu") &&
+        !e.target.closest(".candidate-navigation") &&
         !e.target.closest(".menu-toggle")
       ) {
         setIsSidebarOpen(false);
@@ -165,33 +145,6 @@ function CandidateLayout({ children }) {
       setIsSidebarOpen(false);
     }
   }
-
-  const toggleSidebar = () => {
-    setExpanded(!expanded);
-  };
-
-  const toggleSubmenu = (menu) => {
-    setOpenSubmenu(prev => {
-      const newState = { ...prev, [menu]: !prev[menu] };
-      return newState;
-    });
-  };
-
-  const menuRefs = {
-    profile: useRef(null),
-    courses: useRef(null),
-    jobs: useRef(null),
-    wallet: useRef(null),
-    events: useRef(null), // Added events ref
-  };
-
-  const [submenuMaxHeight, setSubmenuMaxHeight] = useState({
-    profile: '0px',
-    courses: '0px',
-    jobs: '0px',
-    wallet: '0px',
-    events: '0px' // Added events height
-  });
 
   // Education form states (keeping existing form logic)
   const [currentStep, setCurrentStep] = useState(1);
@@ -825,392 +778,46 @@ function CandidateLayout({ children }) {
     return null;
   };
 
-  useLayoutEffect(() => {
-    const newHeights = {};
-    Object.keys(menuRefs).forEach((key) => {
-      const ref = menuRefs[key];
-      if (ref.current) {
-        if (openSubmenu[key]) {
-          newHeights[key] = `${ref.current.scrollHeight}px`;
-        } else {
-          const currentHeight = `${ref.current.scrollHeight}px`;
-          newHeights[key] = currentHeight;
-
-          setTimeout(() => {
-            setSubmenuMaxHeight(prev => ({
-              ...prev,
-              [key]: '0px'
-            }));
-          }, 5);
-        }
-      }
-    });
-
-    setSubmenuMaxHeight(prev => ({
-      ...prev,
-      ...newHeights,
-    }));
-  }, [openSubmenu]);
-
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className={'candidate-portal' + (!isSidebarOpen ? ' candidate-portal--compact' : '')}>
       <main className="flex flex-1">
 
-        <div className={`main-menu menu-fixed menu-light menu-accordion menu-shadow ${isSidebarOpen ? 'expanded' : 'collapsed'}`}>
-          <div className={`navbar-header ${expanded ? 'expanded' : ''}`}>
-            <ul className="nav navbar-nav flex-row">
-              <li className="nav-item mr-auto">
-                <Link to="/candidate/dashboard" className="navbar-brand">
-                  <img className="img-fluid logocs" src="/Assets/images/logo/logo.png" alt="Logo" />
-                </Link>
-              </li>
-              <li className="nav-item nav-toggle">
-                <a className="nav-link modern-nav-toggle pr-0" onClick={toggleSidebar}>
-                  <i className={`icon-x d-block d-xl-none font-medium-4 primary toggle-icon feather ${expanded ? 'icon-disc' : 'icon-circle'}`}></i>
-                  <i className={`toggle-icon icon-disc font-medium-4 d-none d-xl-block collapse-toggle-icon primary feather`}></i>
-                </a>
-              </li>
-            </ul>
-          </div>
-          <div className="shadow-bottom"></div>
-          <div className="main-menu-content border border-left-0 border-right-0 border-bottom-0">
-            <ul className="navigation navigation-main" id="main-menu-navigation">
-              {/* Dashboard */}
-              <li className={`nav-item ${location.pathname === '/candidate/dashboard' ? 'active' : ''}`}>
-                <Link to="/candidate/dashboard" onClick={() => {
-                  handleSidebarClose();
-                }} >
-                  <FontAwesomeIcon icon={faChartLine} />
-                  <span className="menu-title">Dashboard</span>
-                </Link>
-              </li>
+        <CandidatePortalNavigation open={isSidebarOpen} isMobile={isMobile} name={user?.name} onClose={handleSidebarClose} />
 
-              {/* Profile */}
-              <li className={`nav-item has-sub dropdown-profile ${openSubmenu.profile ? 'open' : ''} ${location.pathname === '/candidate/myprofile' ? 'open' : ''}`}>
-                <a href="#" onClick={() => toggleSubmenu('profile')}>
-                  <FontAwesomeIcon icon={faUser} />
-                  <span className="menu-title">Profile</span>
-                  <span className="dropdown-arrow">
-                    <FontAwesomeIcon
-                      icon={faChevronRight}
-                      style={{fontSize: '12px'}}
-                      className={`chevron-icon ${openSubmenu.profile ? 'rotate-90' : ''}`}
-                    />
-                  </span>
-                </a>
-                <ul
-                  ref={menuRefs.profile}
-                  className="menu-content"
-                  style={{
-                    maxHeight: submenuMaxHeight.profile,
-                    overflow: 'hidden',
-                    transition: 'max-height 0.3s ease-in-out,'
-                  }}
-                >
-                  <li className={`nav-item ${location.pathname === '/candidate/myProfile' ? 'active' : ''}`}>
-                    <Link to="/candidate/myProfile" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={faUser} />
-                      <span className="menu-title">Your Profile</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/document' ? 'active' : ''}`}>
-                    <Link to="/candidate/document" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farFile} />
-                      <span className="menu-title">Documents</span>
-                    </Link>
-                  </li>
-                </ul>
-              </li>
+        {isMobile && (
+          <button className="candidate-navigation-backdrop" type="button" aria-label="Close navigation"
+            tabIndex={isSidebarOpen ? 0 : -1} onClick={handleSidebarClose} />
+        )}
 
-              {/* Courses */}
-              <li className={`nav-item has-sub dropdown-courses ${openSubmenu.courses ? 'open' : ''}`}>
-                <a href="#" onClick={() => toggleSubmenu('courses')}>
-                  <FontAwesomeIcon icon={farUser} />
-                  <span className="menu-title">Courses</span>
-                  <span className="dropdown-arrow">
-                    <FontAwesomeIcon
-                      icon={faChevronRight}
-                      style={{fontSize: '12px'}}
-                      className={`chevron-icon ${openSubmenu.courses ? 'rotate-90' : ''}`}
-                    />
-                  </span>
-                </a>
-                <ul
-                  ref={menuRefs.courses}
-                  className="menu-content"
-                  style={{
-                    maxHeight: submenuMaxHeight.courses,
-                    overflow: 'hidden',
-                    transition: 'max-height 0.3s ease-in-out'
-                  }}
-                >
-                  <li className={`nav-item ${location.pathname === '/candidate/searchcourses' ? 'active' : ''}`}>
-                    <Link to="/candidate/searchcourses" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={faSearch} />
-                      <span className="menu-title">Search Courses</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/appliedCourses' ? 'active' : ''}`}>
-                    <Link to="/candidate/appliedCourses" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farPaperPlane} />
-                      <span className="menu-title">Applied Course</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/enrolledCourses' ? 'active' : ''}`}>
-                    <Link to="/candidate/enrolledCourses" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farPaperPlane} />
-                      <span className="menu-title">Enrolled Course</span>
-                    </Link>
-                  </li>
-                </ul>
-              </li>
-
-              {/* Jobs */}
-              <li className={`nav-item has-sub dropdown-jobs ${openSubmenu.jobs ? 'open' : ''}`}>
-                <a href="#" onClick={() => toggleSubmenu('jobs')}>
-                  <FontAwesomeIcon icon={faClipboardList} />
-                  <span className="menu-title">Jobs</span>
-                  <span className="dropdown-arrow">
-                    <FontAwesomeIcon
-                      icon={faChevronRight}
-                      style={{fontSize: '12px'}}
-                      className={`chevron-icon ${openSubmenu.jobs ? 'rotate-90' : ''}`}
-                    />
-                  </span>
-                </a>
-                <ul
-                  ref={menuRefs.jobs}
-                  className="menu-content"
-                  style={{
-                    maxHeight: submenuMaxHeight.jobs,
-                    overflow: 'hidden',
-                    transition: 'max-height 0.3s ease-in-out'
-                  }}
-                >
-                  <li className={`nav-item ${location.pathname === '/candidate/searchjob' ? 'active' : ''}`}>
-                    <Link to="/candidate/searchjob" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={faSearch} />
-                      <span className="menu-title">Search Job</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/nearbyJobs' ? 'active' : ''}`}>
-                    <Link to="/candidate/nearbyJobs" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farMap} />
-                      <span className="menu-title">Jobs Near Me</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/Joboffer' ? 'active' : ''}`}>
-                    <Link to="/candidate/joboffer" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farMap} />
-                      <span className="menu-title">Jobs Offer</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/appliedJobs' ? 'active' : ''}`}>
-                    <Link to="/candidate/appliedJobs" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farPaperPlane} />
-                      <span className="menu-title">Applied Jobs</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/registerInterviewsList' ? 'active' : ''}`}>
-                    <Link to="/candidate/registerInterviewsList" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farHand} />
-                      <span className="menu-title">Register For Interview</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/InterestedCompanies' ? 'active' : ''}`}>
-                    <Link to="/candidate/InterestedCompanies" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farBookmark} />
-                      <span className="menu-title">Shortlisting</span>
-                    </Link>
-                  </li>
-                </ul>
-              </li>
-
-              {/* Wallet */}
-              <li className={`nav-item has-sub dropdown-wallet ${openSubmenu.wallet ? 'open' : ''}`}>
-                <a href="#" onClick={() => toggleSubmenu('wallet')}>
-                  <FontAwesomeIcon icon={faWallet} />
-                  <span className="menu-title">Wallet</span>
-                  <span className="dropdown-arrow">
-                    <FontAwesomeIcon
-                      icon={faChevronRight}
-                      style={{fontSize: '12px'}}
-                      className={`chevron-icon ${openSubmenu.wallet ? 'rotate-90' : ''}`}
-                    />
-                  </span>
-                </a>
-                <ul
-                  ref={menuRefs.wallet}
-                  className="menu-content"
-                  style={{
-                    maxHeight: submenuMaxHeight.wallet,
-                    overflow: 'hidden',
-                    transition: 'max-height 0.3s ease-in-out'
-                  }}
-                >
-                  {/* <li className={`nav-item ${location.pathname === '/candidate/cashback' ? 'active' : ''}`}>
-                    <Link to="/candidate/cashback" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={faIndianRupeeSign} />
-                      <span className="menu-title">Cashback Offers</span>
-                    </Link>
-                  </li> */}
-                  <li className={`nav-item ${location.pathname === '/candidate/myEarnings' ? 'active' : ''}`}>
-                    <Link to="/candidate/myEarnings" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farMoneyBill1} />
-                      <span className="menu-title">My Earnings</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/myAchievement' ? 'active' : ''}`}>
-                    <Link to="/candidate/myAchievement" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farMoneyBill1} />
-                      <span className="menu-title">My Achievement</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/referral' ? 'active' : ''}`}>
-                    <Link to="/candidate/referral" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={faForward} />
-                      <span className="menu-title">Refer & Earn</span>
-                    </Link>
-                  </li>
-                  {/* <li className={`nav-item ${location.pathname === '/candidate/Coins' ? 'active' : ''}`}>
-                    <Link to="/candidate/Coins" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={faCoins} />
-                      <span className="menu-title">Coins</span>
-                    </Link>
-                  </li> */}
-                </ul>
-              </li>
-
-              {/* Events */}
-              <li className={`nav-item has-sub dropdown-events ${openSubmenu.events ? 'open' : ''}`}>
-                <a href="#" onClick={() => toggleSubmenu('events')}>
-                  <FontAwesomeIcon icon={faCalendarAlt} />
-                  <span className="menu-title">Events</span>
-                  <span className="dropdown-arrow">
-                    <FontAwesomeIcon
-                      icon={faChevronRight}
-                      className={`chevron-icon ${openSubmenu.events ? 'rotate-90' : ''}`}
-                      style={{fontSize: '12px'}}
-                    />
-                  </span>
-                </a>
-                <ul
-                  ref={menuRefs.events}
-                  className="menu-content"
-                  style={{
-                    maxHeight: submenuMaxHeight.events,
-                    overflow: 'hidden',
-                    transition: 'max-height 0.3s ease-in-out'
-                  }}
-                >
-                  <li className={`nav-item ${location.pathname === '/candidate/candidateevent' ? 'active' : ''}`}>
-                    <Link to="/candidate/candidateevent" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farCircle} />
-                      <span className="menu-title">Event</span>
-                    </Link>
-                  </li>
-                  <li className={`nav-item ${location.pathname === '/candidate/appliedevents' ? 'active' : ''}`}>
-                    <Link to="/candidate/appliedevents" onClick={() => { handleSidebarClose(); }}>
-                      <FontAwesomeIcon icon={farCircle} />
-                      <span className="menu-title">Applied Event</span>
-                    </Link>
-                  </li>
-                </ul>
-              </li>
-
-              {/* Request Loan */}
-              {/* <li className={`nav-item ${location.pathname === '/candidate/requestLoan' ? 'active' : ''}`}>
-                <Link to="/candidate/requestLoan" onClick={() => { handleSidebarClose(); }}>
-                  <FontAwesomeIcon icon={farCircle} />
-                  <span className="menu-title">Request Loan</span>
-                </Link>
-              </li> */}
-
-              {/* Watch Videos */}
-              <li className={`nav-item ${location.pathname === '/candidate/watchVideos' ? 'active' : ''}`}>
-                <Link to="/candidate/watchVideos" onClick={() => { handleSidebarClose(); }}>
-                  <FontAwesomeIcon icon={farCirclePlay} />
-                  <span className="menu-title">Watch Videos</span>
-                </Link>
-              </li>
-
-              {/* Share Profile */}
-              <li className={`nav-item ${location.pathname === '/candidate/shareCV' ? 'active' : ''}`}>
-                <Link to="/candidate/shareCV" onClick={() => { handleSidebarClose(); }}>
-                  <FontAwesomeIcon icon={farShareFromSquare} />
-                  <span className="menu-title">Share Profile</span>
-                </Link>
-              </li>
-
-              {/* Notifications */}
-              <li className={`nav-item ${location.pathname === '/candidate/notifications' ? 'active' : ''}`}>
-                <Link to="/candidate/notifications" onClick={() => { handleSidebarClose(); }}>
-                  <FontAwesomeIcon icon={farBell} />
-                  <span className="menu-title">Notifications</span>
-                </Link>
-              </li>
-
-              {/* Club */}
-              <li className={`nav-item ${location.pathname.startsWith('/candidate/club') ? 'active' : ''}`}>
-                <Link to="/candidate/club/discover" onClick={() => { handleSidebarClose(); }}>
-                  <FontAwesomeIcon icon={farUser} />
-                  <span className="menu-title">Club</span>
-                </Link>
-              </li>
-            </ul>
-          </div>
-        </div>
-
-        <div className="vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static"
+        <div className="candidate-workspace vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static"
           data-open="click" data-menu="vertical-menu-modern" data-col="2-columns" id="inner_job_page">
 
-          <div className="app-content content">
+          <div className="candidate-content app-content content">
             <div className="content-overlay"></div>
             <div className="header-navbar-shadow"></div>
-            <CandidateHeader toggleSidebar={handleSidebarToggle} isSideBarOpen={isSidebarOpen} />
+            <CandidateHeader toggleSidebar={handleSidebarToggle} isSideBarOpen={isSidebarOpen}
+              profileImage={candidateProfile?.personalInfo?.image} onCreditLoad={setUserCredit} />
             <div className="content-wrapper">
-              <div className="mt-2 mb-2">
-
-                {!showProfileForm && (
-                  <div className="vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static"
-                  data-open="click" data-menu="vertical-menu-modern" data-col="2-columns" id="inner_job_page">
-        
-                  <div className="">
-                    <CandidateHeader toggleSidebar={handleSidebarToggle} isSideBarOpen={isSidebarOpen} />
-                    <div className="content-wrapper">
-                      <div className="mt-2 mb-2">
-        
-                      
-                          <div className="modal fade show popmodel"
-                            style={{ display: 'block' }}
-                            tabIndex="-1"
-                            aria-modal="true"
-                            role="dialog"
-                            data-bs-backdrop="static"
-                            data-bs-keyboard="false">
-                            <div className="fade show"></div>
-                            <div className="modal-dialog modal-dialog-centered modal-lg">
-                              <div className="modal-content">
-                                
-                                <div className="modal-body">
-                                  <User handleSaveCV={handleSaveCV} onCloseModal={() => setShowProfileForm(true)} />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                      
+              {!showProfileForm && (
+                <div className="modal fade show popmodel"
+                  style={{ display: 'block' }}
+                  tabIndex="-1"
+                  aria-modal="true"
+                  role="dialog"
+                  data-bs-backdrop="static"
+                  data-bs-keyboard="false">
+                  <div className="fade show"></div>
+                  <div className="modal-dialog modal-dialog-centered modal-lg">
+                    <div className="modal-content">
+                      <div className="modal-body">
+                        <User handleSaveCV={handleSaveCV} onCloseModal={() => setShowProfileForm(true)} />
                       </div>
-                      <div className="content-body mb-4">
-                        <Outlet />
-                      </div>
-                      <CandidateFooter />
                     </div>
                   </div>
                 </div>
-                 )} 
-              </div>
+              )}
               <div className="content-body mb-4">
-                <Outlet />
+                <Outlet context={{ candidateName: user?.name, candidateProfile, userCredit }} />
               </div>
               <CandidateFooter />
             </div>
@@ -1231,196 +838,6 @@ function CandidateLayout({ children }) {
             transition: max-height 0.3s ease-in-out;
           }
 
-/* Profile Dropdown - Pink Color */
-.nav-item.has-sub.dropdown-profile > a {
-  background-color: #fee2e2 !important;
-  border-left: 2px solid #fc2b5a;
-}
-
-.nav-item.has-sub.dropdown-profile > a:hover {
-  background-color: #fecaca !important;
-  border-left-color: #ef4444;
-}
-
-.nav-item.has-sub.dropdown-profile.open > a {
-  background-color: #fecaca !important;
-  border-left-color: #ef4444;
-  color: #dc2626 !important;
-  font-weight: 600;
-}
-
-.nav-item.has-sub.dropdown-profile .menu-content {
-  background-color: #fee2e2 !important;
-  border-left: 2px solid #fc2b5a;
-}
-
-.nav-item.has-sub.dropdown-profile .menu-content .nav-item > a {
-  background-color: #fee2e2 !important;
-  color: #555 !important;
-}
-
-.nav-item.has-sub.dropdown-profile .menu-content .nav-item > a:hover {
-  background-color: #fecaca !important;
-  color: #fc2b5a !important;
-}
-
-.nav-item.has-sub.dropdown-profile .menu-content .nav-item.active > a {
-  background-color: #fc2b5a !important;
-  color: #fff !important;
-}
-
-/* Courses Dropdown - Blue Color */
-.nav-item.has-sub.dropdown-courses > a {
-  background-color: #dbeafe !important;
-  border-left: 2px solid #3b82f6;
-}
-
-.nav-item.has-sub.dropdown-courses > a:hover {
-  background-color: #bfdbfe !important;
-  border-left-color: #2563eb;
-}
-
-.nav-item.has-sub.dropdown-courses.open > a {
-  background-color: #bfdbfe !important;
-  border-left-color: #2563eb;
-  color: #1e40af !important;
-  font-weight: 600;
-}
-
-.nav-item.has-sub.dropdown-courses .menu-content {
-  background-color: #dbeafe !important;
-  border-left: 2px solid #3b82f6;
-}
-
-.nav-item.has-sub.dropdown-courses .menu-content .nav-item > a {
-  background-color: #dbeafe !important;
-  color: #555 !important;
-}
-
-.nav-item.has-sub.dropdown-courses .menu-content .nav-item > a:hover {
-  background-color: #bfdbfe !important;
-  color: #3b82f6 !important;
-}
-
-.nav-item.has-sub.dropdown-courses .menu-content .nav-item.active > a {
-  background-color: #fc2b5a !important;
-  color: #fff !important;
-}
-
-/* Jobs Dropdown - Green Color */
-.nav-item.has-sub.dropdown-jobs > a {
-  background-color: #dcfce7 !important;
-  border-left: 2px solid #10b981;
-}
-
-.nav-item.has-sub.dropdown-jobs > a:hover {
-  background-color: #bbf7d0 !important;
-  border-left-color: #059669;
-}
-
-.nav-item.has-sub.dropdown-jobs.open > a {
-  background-color: #bbf7d0 !important;
-  border-left-color: #059669;
-  color: #047857 !important;
-  font-weight: 600;
-}
-
-.nav-item.has-sub.dropdown-jobs .menu-content {
-  background-color: #dcfce7 !important;
-  border-left: 2px solid #10b981;
-}
-
-.nav-item.has-sub.dropdown-jobs .menu-content .nav-item > a {
-  background-color: #dcfce7 !important;
-  color: #555 !important;
-}
-
-.nav-item.has-sub.dropdown-jobs .menu-content .nav-item > a:hover {
-  background-color: #bbf7d0 !important;
-  color: #10b981 !important;
-}
-
-.nav-item.has-sub.dropdown-jobs .menu-content .nav-item.active > a {
-  background-color: #fc2b5a !important;
-  color: #fff !important;
-}
-
-/* Wallet Dropdown - Orange Color */
-.nav-item.has-sub.dropdown-wallet > a {
-  background-color: #ffedd5 !important;
-  border-left: 2px solid #f59e0b;
-}
-
-.nav-item.has-sub.dropdown-wallet > a:hover {
-  background-color: #fed7aa !important;
-  border-left-color: #d97706;
-}
-
-.nav-item.has-sub.dropdown-wallet.open > a {
-  background-color: #fed7aa !important;
-  border-left-color: #d97706;
-  color: #b45309 !important;
-  font-weight: 600;
-}
-
-.nav-item.has-sub.dropdown-wallet .menu-content {
-  background-color: #ffedd5 !important;
-  border-left: 2px solid #f59e0b;
-}
-
-.nav-item.has-sub.dropdown-wallet .menu-content .nav-item > a {
-  background-color: #ffedd5 !important;
-  color: #555 !important;
-}
-
-.nav-item.has-sub.dropdown-wallet .menu-content .nav-item > a:hover {
-  background-color: #fed7aa !important;
-  color: #f59e0b !important;
-}
-
-.nav-item.has-sub.dropdown-wallet .menu-content .nav-item.active > a {
-  background-color: #fc2b5a !important;
-  color: #fff !important;
-}
-
-/* Events Dropdown - Purple Color */
-.nav-item.has-sub.dropdown-events > a {
-  background-color: #f3e8ff !important;
-  border-left: 2px solid #8b5cf6;
-}
-
-.nav-item.has-sub.dropdown-events > a:hover {
-  background-color: #e9d5ff !important;
-  border-left-color: #7c3aed;
-}
-
-.nav-item.has-sub.dropdown-events.open > a {
-  background-color: #e9d5ff !important;
-  border-left-color: #7c3aed;
-  color: #6d28d9 !important;
-  font-weight: 600;
-}
-
-.nav-item.has-sub.dropdown-events .menu-content {
-  background-color: #f3e8ff !important;
-  border-left: 2px solid #8b5cf6;
-}
-
-.nav-item.has-sub.dropdown-events .menu-content .nav-item > a {
-  background-color: #f3e8ff !important;
-  color: #555 !important;
-}
-
-.nav-item.has-sub.dropdown-events .menu-content .nav-item > a:hover {
-  background-color: #e9d5ff !important;
-  color: #8b5cf6 !important;
-}
-
-.nav-item.has-sub.dropdown-events .menu-content .nav-item.active > a {
-  background-color: #fc2b5a !important;
-  color: #fff !important;
-}
-          
           /* Add popup styles */
           .profile-form-popup {
             position: fixed;
