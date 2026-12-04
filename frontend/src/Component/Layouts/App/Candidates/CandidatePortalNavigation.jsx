@@ -1,5 +1,5 @@
 ﻿import React from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   ArrowRight, Bell, BriefcaseBusiness, CalendarDays, ChevronDown, ClipboardList, FileText,
   Gift, GraduationCap, House, LayoutDashboard, PlayCircle, Share2, Trophy, UserRound, UsersRound,
@@ -50,12 +50,20 @@ export function CandidateBrand({ className = '', iconOnly = false, onClick }) {
 }
 
 function MenuGroup({ title, links, onNavigate }) {
+  const { pathname } = useLocation();
+  const currentPath = pathname.replace(/\/$/, '').toLowerCase();
+  const isCurrent = path => currentPath === candidatePath(path).toLowerCase();
+  const isCurrentSection = path =>
+    (path === 'searchcourses' && /^\/candidate\/(course|reqdocs|enrolledcourses|newenrolledcourses)(\/|$)/.test(currentPath)) ||
+    (path === 'searchjob' && /^\/candidate\/(job|jobdocs)(\/|$)/.test(currentPath)) ||
+    (path === 'club/discover' && currentPath.startsWith('/candidate/club/'));
   return (
     <div className="candidate-menu-group">
       <p>{title}</p>
       {links.map(([label, path, Icon, sublinks]) => (
         <div key={path} className="candidate-menu-item">
-          <NavLink to={candidatePath(path)} onClick={onNavigate} title={label} aria-label={label}>
+          <NavLink to={candidatePath(path)} onClick={onNavigate} title={label} aria-label={label}
+            className={({ isActive }) => isActive || isCurrentSection(path) || sublinks?.some(([, to]) => isCurrent(to)) ? 'active' : undefined}>
             <Icon size={18} aria-hidden="true" /><span>{label}</span>
           </NavLink>
           {sublinks && (
@@ -75,12 +83,16 @@ function MenuGroup({ title, links, onNavigate }) {
 }
 
 export function CandidatePortalNavigation({ open, isMobile, name, onClose }) {
+  const closeButton = React.useRef(null);
+  React.useEffect(() => {
+    if (open && isMobile) closeButton.current?.focus({ preventScroll: true });
+  }, [open, isMobile]);
   return (
     <nav id="candidate-navigation" className={'candidate-navigation ' + (open ? 'expanded' : 'collapsed')} aria-label="Candidate navigation">
       <div className="candidate-menu-brand">
         <CandidateBrand onClick={onClose} />
         {isMobile && (
-          <button type="button" className="candidate-menu-close" onClick={onClose} aria-label="Close navigation"><X size={20} /></button>
+          <button ref={closeButton} type="button" className="candidate-menu-close" onClick={onClose} aria-label="Close navigation"><X size={20} /></button>
         )}
       </div>
       {isMobile && (

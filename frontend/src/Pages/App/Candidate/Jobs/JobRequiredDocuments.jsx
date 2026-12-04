@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { resolveMediaUrl } from '../../../../utils/resolveMediaUrl';
+import { useCandidateView } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
 
 const JobRequiredDocuments = () => {
   const { jobId } = useParams();
+  const { refreshDashboard } = useCandidateView();
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
   const bucketUrl = process.env.REACT_APP_MIPIE_BUCKET_URL;
   const [jobTitle, setJobTitle] = useState('');
@@ -100,6 +102,7 @@ const JobRequiredDocuments = () => {
         },
       });
       setDocs(response.data.mergedDocs || []);
+      refreshDashboard?.();
       alert('Document uploaded successfully.');
     } catch (error) {
       console.error('Error uploading job document:', error);

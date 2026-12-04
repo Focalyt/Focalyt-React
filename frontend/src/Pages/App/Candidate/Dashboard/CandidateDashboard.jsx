@@ -1,5 +1,5 @@
 ﻿import React, { useRef } from 'react';
-import { Link, useOutletContext } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   ArrowRight, BookOpen, BriefcaseBusiness, CalendarDays, Check, ChevronLeft, ChevronRight,
   Circle, CircleCheck, Coins, GraduationCap, Play, Target, Trophy, UsersRound, Wallet,
@@ -30,11 +30,11 @@ const eventDay = new Intl.DateTimeFormat('en-IN', { day: '2-digit' });
 const eventMonth = new Intl.DateTimeFormat('en-IN', { month: 'short' });
 const eventTime = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit' });
 
-function SectionHeading({ title, to, Icon }) {
+function SectionHeading({ title, to, Icon, action }) {
   return (
     <div className="candidate-section-heading">
       <h2>{Icon && <Icon size={19} aria-hidden="true" />}{title}</h2>
-      {to && <Link to={to} aria-label={'View all ' + title.toLowerCase()}>View all <ArrowRight size={13} aria-hidden="true" /></Link>}
+      {action || (to && <Link to={to} aria-label={'View all ' + title.toLowerCase()}>View all <ArrowRight size={13} aria-hidden="true" /></Link>)}
     </div>
   );
 }
@@ -97,17 +97,21 @@ function CourseShelf({ enrolled, catalog }) {
   );
 }
 
-function OpportunityList({ title, to, rows, empty, Icon, tone }) {
+function OpportunityList({ title, to, rows, empty, Icon, tone, action, listId, expanded, children }) {
   return (
     <section className="candidate-dashboard-card candidate-opportunity-list">
-      <SectionHeading title={title} to={to} />
-      {rows?.length ? rows.map(({ id, name, description, path }) => (
-        <Link key={id} to={path} className="candidate-opportunity">
-          <span className={'candidate-dashboard-icon candidate-tone-' + tone}><Icon size={19} aria-hidden="true" /></span>
-          <span className="candidate-opportunity-text"><strong>{name}</strong>{description && <small>{description}</small>}</span>
-          <ChevronRight size={16} aria-hidden="true" />
-        </Link>
-      )) : <ListStatus rows={rows} empty={empty} />}
+      <SectionHeading title={title} to={to} action={action} />
+      <div id={listId} className={expanded ? 'candidate-opportunity-scroll' : undefined}
+        role={expanded ? 'region' : undefined} aria-label={expanded ? title : undefined} tabIndex={expanded ? 0 : undefined}>
+        {rows?.length ? rows.map(({ id, name, description, path }) => (
+          <Link key={id} to={path} className="candidate-opportunity">
+            <span className={'candidate-dashboard-icon candidate-tone-' + tone}><Icon size={19} aria-hidden="true" /></span>
+            <span className="candidate-opportunity-text"><strong>{name}</strong>{description && <small>{description}</small>}</span>
+            <ChevronRight size={16} aria-hidden="true" />
+          </Link>
+        )) : <ListStatus rows={rows} empty={empty} />}
+        {children}
+      </div>
     </section>
   );
 }
@@ -121,7 +125,7 @@ function UpcomingEvents({ events }) {
     <section className="candidate-dashboard-card candidate-upcoming-events">
       <SectionHeading title="Upcoming Events" Icon={CalendarDays} to="/candidate/candidateevent" />
       {eventList?.length ? eventList.map(({ event, start, end }) => (
-        <Link key={event._id} className="candidate-opportunity" to="/candidate/candidateevent">
+        <Link key={event._id} className="candidate-opportunity" to={`/candidate/candidateevent?event=${encodeURIComponent(event._id)}`}>
           <span className="candidate-event-date"><small>{eventMonth.format(start)}</small><strong>{eventDay.format(start)}</strong></span>
           <span className="candidate-opportunity-text">
             <strong>{event.eventTitle || 'Event'}</strong>
@@ -133,9 +137,11 @@ function UpcomingEvents({ events }) {
   );
 }
 
-function CandidateDashboard() {
-  const { candidateName, candidateProfile, userCredit } = useOutletContext() || {};
-  const { enrolled, courses, jobs, clubs, events } = useCandidateDashboardData();
+function CandidateDashboard({ candidateName, candidateProfile, userCredit, refreshVersion }) {
+  const [showAllJobs, setShowAllJobs] = React.useState(false);
+  const jobListId = React.useId();
+  const { enrolled, courses, jobs, clubs, events, hasMoreJobs, jobsError, retryMoreJobs } =
+    useCandidateDashboardData(refreshVersion, showAllJobs);
   const strength = candidateProfile ? getCandidateProfileStrength(candidateProfile) : null;
   const appliedCourses = candidateProfile?.appliedCourses?.length;
   const appliedJobs = candidateProfile?.appliedJobs?.length;
@@ -145,9 +151,10 @@ function CandidateDashboard() {
     ['My Coins', userCredit, 'View coins', '/candidate/Coins', Coins, 'orange'],
     ['My Earnings', null, 'View details', '/candidate/myEarnings', Wallet, 'purple'],
   ];
-  const jobRows = Array.isArray(jobs) ? jobs.filter(job => job?._id).slice(0, 2).map(job => ({
+  const jobRows = Array.isArray(jobs) ? jobs.filter(job => job?._id).slice(0, showAllJobs ? undefined : 2).map(job => ({
     id: job._id, name: job.title || 'Job opening', path: '/candidate/job/' + job._id,
-    description: [job.displayCompanyName || job._company?.[0]?.name, job.city?.name || (typeof job.city === 'string' && job.city)].filter(Boolean).join(' · '),
+    description: [job.displayCompanyName || job._company?.name || job._company?.[0]?.name,
+      job.city?.name || job.city?.[0]?.name || (typeof job.city === 'string' && job.city)].filter(Boolean).join(' · '),
   })) : jobs;
   const clubRows = Array.isArray(clubs) ? clubs.filter(club => club?._id).slice(0, 2).map(club => ({
     id: club._id, name: club.name || 'Club', description: club.tagline || club.clubType,
@@ -200,9 +207,21 @@ function CandidateDashboard() {
         </div>
 
         <CourseShelf enrolled={enrolled} catalog={courses} />
-        <div className="candidate-opportunity-grid">
-          <OpportunityList title="Latest Job Opportunities" to="/candidate/searchjob" rows={jobRows}
-            empty="No job opportunities right now." Icon={BriefcaseBusiness} tone="purple" />
+        <div className={'candidate-opportunity-grid' + (showAllJobs ? ' candidate-opportunity-grid--expanded' : '')}>
+          <OpportunityList title="Latest Job Opportunities" rows={jobRows}
+            empty="No job opportunities right now." Icon={BriefcaseBusiness} tone="purple" expanded={showAllJobs} listId={jobListId}
+            action={<button type="button" className="candidate-opportunity-toggle" aria-expanded={showAllJobs} aria-controls={jobListId}
+              onClick={() => setShowAllJobs(expanded => !expanded)}>
+              {showAllJobs ? 'Show less' : 'View all'}
+              {showAllJobs ? <ChevronLeft size={13} aria-hidden="true" /> : <ArrowRight size={13} aria-hidden="true" />}
+            </button>}>
+            {showAllJobs && hasMoreJobs && (
+              <div className="candidate-opportunity-progress">
+                <span role="status">{jobsError ? 'More jobs couldn’t be loaded.' : 'Loading more jobs…'}</span>
+                {jobsError && <button className="candidate-opportunity-toggle" type="button" onClick={retryMoreJobs}>Retry</button>}
+              </div>
+            )}
+          </OpportunityList>
           <OpportunityList title="Explore Clubs" to="/candidate/club/discover" rows={clubRows}
             empty="No clubs available right now." Icon={UsersRound} tone="red" />
         </div>
@@ -376,7 +395,7 @@ const dashboardStyles = `
 }
 
 .candidate-tone-green { --candidate-tone-bg: #e2f7e9; --candidate-tone-ink: #087940; }
-.candidate-tone-purple { --candidate-tone-bg: #f0e7fa; --candidate-tone-ink: #4b0a85; }
+.candidate-tone-purple { --candidate-tone-bg: var(--candidate-purple-tint); --candidate-tone-ink: #4b0a85; }
 .candidate-tone-orange { --candidate-tone-bg: #fdf1e3; --candidate-tone-ink: #ae4800; }
 .candidate-tone-magenta { --candidate-tone-bg: #fbe4f7; --candidate-tone-ink: #830b8e; }
 .candidate-tone-red { --candidate-tone-bg: #fce8ee; --candidate-tone-ink: #b80134; }
@@ -431,9 +450,9 @@ const dashboardStyles = `
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--candidate-border);
-  border-radius: 14px;
+  border-radius: var(--candidate-card-radius);
   background: #fff;
-  box-shadow: 0 4px 11px rgb(32 35 86 / 6%);
+  box-shadow: var(--candidate-card-shadow);
   transition: border-color 160ms ease, color 160ms ease;
 }
 
@@ -515,7 +534,8 @@ const dashboardStyles = `
   color: var(--candidate-purple);
 }
 
-.candidate-section-heading > a {
+.candidate-section-heading > a,
+.candidate-opportunity-toggle {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -525,7 +545,14 @@ const dashboardStyles = `
   white-space: nowrap;
 }
 
-.candidate-section-heading > a:hover {
+.candidate-opportunity-toggle {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+}
+
+.candidate-section-heading > a:hover,
+.candidate-opportunity-toggle:hover {
   text-decoration: underline;
 }
 
@@ -648,6 +675,29 @@ const dashboardStyles = `
 
 .candidate-opportunity-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.candidate-opportunity-grid--expanded { align-items: start; }
+
+.candidate-opportunity-scroll {
+  max-height: min(44dvh, 340px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--candidate-link) var(--candidate-soft);
+  scrollbar-width: thin;
+  padding-inline-end: 6px;
+}
+
+.candidate-opportunity-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--candidate-border);
+  color: var(--candidate-muted);
+  font-size: 0.7rem;
 }
 
 .candidate-opportunity,

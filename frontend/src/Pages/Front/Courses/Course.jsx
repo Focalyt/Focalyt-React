@@ -296,7 +296,11 @@ function Course() {
   };
 
   const handleShare = async (course) => {
-    const courseUrl = `${window.location.origin}/coursedetails/${course._id}`;
+    // Same-page deep link (opens modal on /courses)
+    const next = new URLSearchParams(searchParams);
+    next.set("course", course._id);
+    setSearchParams(next, { replace: true });
+    const courseUrl = `${window.location.origin}/courses?course=${course._id}`;
     const detailText = [
       course.duration && `Duration: ${course.duration}`,
       course.trainingMode,
@@ -420,6 +424,11 @@ function Course() {
                     bucketUrl={bucketUrl}
                     onPlayVideo={setVideoSrc}
                     onShare={handleShare}
+                    onLearnMore={(selectedCourse) => {
+                      const next = new URLSearchParams(searchParams);
+                      next.set("course", selectedCourse._id);
+                      setSearchParams(next, { replace: true });
+                    }}
                     onRequestCallback={handleRequestCallback}
                   />
                 ))}

@@ -27,6 +27,7 @@ import { RewardsStaffPage } from './RewardsStaffPage/RewardsStaffPage';
 import { SettingsPage } from './SettingPage/SettingsPage';
 import { canAccessInstituteClub, getAuthSession } from '../../../config/club/clubAuthSession';
 import { ClubRouteGuard } from './Components/cms/ClubRouteGuard';
+import { useCandidateView } from '../../../Component/Layouts/App/Candidates/CandidateViewContext';
 import './theme/clubStyles.css';
 
 const page = (permission, Page, roles) => (
@@ -50,6 +51,7 @@ export const ClubPublicRedirect = () => {
 };
 
 const ClubApp = ({ mode, basePath }) => {
+  const { refreshDashboard } = useCandidateView();
   const isStaff = mode === 'admin' || mode === 'company';
 
   if (mode === 'admin' && !canAccessInstituteClub()) {
@@ -58,7 +60,7 @@ const ClubApp = ({ mode, basePath }) => {
 
   return (
     <div className={`focalyt-club-root club-in-portal ${mode === 'admin' ? 'club-admin-standalone' : ''}`}>
-      <ClubProvider mode={mode} basePath={basePath}>
+      <ClubProvider mode={mode} basePath={basePath} onStudentAction={mode === 'student' ? refreshDashboard : undefined}>
         <Routes>
           <Route element={<RoleLayout />}>
             {isStaff ? (

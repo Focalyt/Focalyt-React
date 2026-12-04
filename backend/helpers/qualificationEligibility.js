@@ -147,7 +147,7 @@ function evaluateQualificationEligibility({
   candidateQualifications = [],
   requiredCourses = [],
   candidateCourseRefs = emptyCourseRefs(),
-  includeCourses = true,
+  includeCourses = false,
 } = {}) {
   const coursesRequired = includeCourses && Array.isArray(requiredCourses) && requiredCourses.length;
   if (!jobQualification && !coursesRequired) return '';
@@ -170,6 +170,7 @@ function evaluateQualificationEligibility({
     }
   }
 
+  // Stream/course match is optional by default — apply eligibility is qualification level only.
   if (includeCourses && Array.isArray(requiredCourses) && requiredCourses.length) {
     const matched = requiredCourses.some((course) => courseMatches(course, candidateCourseRefs));
     if (!matched) {
@@ -201,25 +202,13 @@ function eligibleQualificationIds(catalog, owned) {
     .map((qualification) => qualification._id);
 }
 
-function eligibilityQuery(eligibleIds, subIds) {
-  const courseMatch = [
-    { _subQualification: { $exists: false } },
-    { _subQualification: null },
-    { _subQualification: { $size: 0 } },
-  ];
-  if (subIds && subIds.length) {
-    courseMatch.push({ _subQualification: { $in: subIds } });
-  }
+function eligibilityQuery(eligibleIds) {
+  // Listing eligibility mirrors apply rules: qualification level only (no stream filter).
   return {
-    $and: [
-      {
-        $or: [
-          { _qualification: { $in: eligibleIds || [] } },
-          { _qualification: null },
-          { _qualification: { $exists: false } },
-        ],
-      },
-      { $or: courseMatch },
+    $or: [
+      { _qualification: { $in: eligibleIds || [] } },
+      { _qualification: null },
+      { _qualification: { $exists: false } },
     ],
   };
 }
@@ -250,8 +239,7 @@ async function buildJobEligibilityFilter(candidate) {
   const catalog = await qualificationCatalog();
   const owned = ownedQualifications(catalog, candidate);
   const eligibleIds = eligibleQualificationIds(catalog, owned);
-  const subIds = await satisfiedSubQualificationIds(candidate);
-  return eligibilityQuery(eligibleIds, subIds);
+  return eligibilityQuery(eligibleIds);
 }
 
 async function applyCandidateEligibility(filter, candidate) {
@@ -281,7 +269,8 @@ function requiredCourseIds(vacancy) {
 }
 
 async function qualificationEligibilityMessage(vacancy, candidate, options = {}) {
-  const includeCourses = options.includeCourses !== false;
+  // Default: qualification level only. Pass includeCourses: true to enforce stream/course match.
+  const includeCourses = options.includeCourses === true;
   const jobQualificationId = idOf(vacancy?._qualification);
   const catalog = await qualificationCatalog();
   const owned = ownedQualifications(catalog, candidate);

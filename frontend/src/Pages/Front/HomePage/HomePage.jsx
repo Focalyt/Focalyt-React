@@ -6057,7 +6057,10 @@ export default function HomePage() {
   };
 
   const handleShare = async (course, courseId, courseName) => {
-    const courseUrl = `${window.location.origin}/coursedetails/${courseId}`;
+    // Same URL as Learn More
+    // Same-page deep link (opens modal on home)
+    navigate({ pathname: "/", search: `?course=${courseId}`, hash: "#future-courses" }, { replace: true });
+    const courseUrl = `${window.location.origin}/?course=${courseId}#future-courses`;
     const detailText = course
       ? [course.duration && `Duration: ${course.duration}`, course.trainingMode && course.trainingMode, course.courseType === "coursejob" ? "Course + Jobs" : "Course"].filter(Boolean).join(" • ")
       : "";
@@ -6092,7 +6095,10 @@ export default function HomePage() {
   };
 
   const handleShareJob = async (jobId, jobTitle) => {
-    const jobUrl = `${window.location.origin}/jobdetailsmore/${jobId}`;
+    // Same URL as Learn More
+    // Same-page deep link (opens modal on home)
+    navigate({ pathname: "/", search: `?job=${jobId}`, hash: "#future-jobs" }, { replace: true });
+    const jobUrl = `${window.location.origin}/?job=${jobId}#future-jobs`;
     const shareText = jobTitle ? `Check out this job: ${jobTitle}` : "Check out this job";
     if (navigator.share) {
       try {
@@ -7234,7 +7240,7 @@ export default function HomePage() {
                             pathname: "/",
                             search: `?course=${selectedCourse._id}`,
                             hash: "#future-courses",
-                          });
+                          }, { replace: true });
                         }}
                       />
                     ))}
@@ -7307,7 +7313,7 @@ export default function HomePage() {
                             pathname: "/",
                             search: `?job=${selectedJob._id}`,
                             hash: "#future-jobs",
-                          });
+                          }, { replace: true });
                         }}
                       />
                     ))}

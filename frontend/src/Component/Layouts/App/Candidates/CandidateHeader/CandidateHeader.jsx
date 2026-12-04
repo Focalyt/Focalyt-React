@@ -65,7 +65,7 @@ function CandidatePortalSearch() {
   );
 }
 
-function CandidateHeader({toggleSidebar, isSideBarOpen, profileImage, onCreditLoad}) {
+function CandidateHeader({toggleSidebar, isSideBarOpen, profileImage, onCreditLoad, refreshVersion}) {
   const [userName, setUserName] = useState('');
   const [notificationCount, setNotificationCount] = useState(0);
   const [isLogoutOpen, setIsLogoutOpen] = useState(false);
@@ -95,7 +95,7 @@ function CandidateHeader({toggleSidebar, isSideBarOpen, profileImage, onCreditLo
     fetchUserCredit();
     fetchNotifications();
     // fetchProfileStatus();
-  }, []);
+  }, [refreshVersion]);
 
   const fetchUserCredit = async () => {
     try {
@@ -230,7 +230,7 @@ function CandidateHeader({toggleSidebar, isSideBarOpen, profileImage, onCreditLo
                     </span>
                     <span className="candidate-header-name">
                       <strong>{user.name || 'Candidate'}</strong>
-                      {user.name && <small>Candidate</small>}
+                     
                     </span>
                     <ChevronDown size={16} aria-hidden="true" />
                   </button>

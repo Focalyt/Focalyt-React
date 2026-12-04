@@ -718,8 +718,7 @@ function EditJob({ readOnly = false }) {
     if (!form._industry) newErrors.industry = 'Please select an industry';
     if (!form.experience) newErrors.experience = 'Please select experience';
     if (!form._qualification) newErrors.qualification = 'Please select qualification';
-    if (hasStreamOptions && form._subQualification.length === 0)
-      newErrors.subQualification = 'Please select a stream';
+    // Stream is optional — qualification alone is enough for eligibility.
     if (!form.validity) newErrors.validity = 'Please select validity date';
     if (!form.state) newErrors.state = 'Please select state';
     if (!form.city) newErrors.city = 'Please select city';
@@ -775,7 +774,17 @@ function EditJob({ readOnly = false }) {
       const formData = new FormData();
       Object.entries(form).forEach(([key, value]) => {
         if (key === '_subQualification') {
-          selectedStreams().forEach((v) => formData.append(`${key}[]`, v));
+          // Only keep streams for the current qualification; clear when Stream UI is empty.
+          const streams = hasStreamOptions
+            ? selectedStreams().filter((id) =>
+                streamOptions.some((opt) => String(opt._id) === String(id))
+              )
+            : [];
+          if (!streams.length) {
+            formData.append('_subQualification', '');
+          } else {
+            streams.forEach((v) => formData.append(`${key}[]`, v));
+          }
         } else if (['benifits', 'collegeAcNo', '_techSkills', '_nonTechSkills'].includes(key)) {
           value.forEach((v) => formData.append(`${key}[]`, v));
         } else {
@@ -1111,7 +1120,7 @@ function EditJob({ readOnly = false }) {
 
                       <div className={`col-xl-3 mb-1 ${errors.subQualification ? 'error' : ''}`}>
                         <label>Stream</label>
-                        {hasStreamOptions && !readOnly ? <span className="mandatory"> *</span> : null}
+                        {!readOnly ? <span className="text-muted small ms-1">(optional)</span> : null}
                         {readOnly ? (
                           <input
                             type="text"

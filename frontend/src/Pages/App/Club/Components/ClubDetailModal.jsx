@@ -14,8 +14,11 @@ import {
 import { useClub } from '../../../../contexts/ClubContext';
 import { categoryLabel, joinMethodLabel, modeLabel } from '../../../../config/club/labels';
 import { isApprovedMemberStatus, membershipLabel, normalizeMembershipStatus } from '../../../../config/club/membership';
+import { useCandidateView } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
 
 export const ClubDetailModal = ({ club, onClose, onSelectActivity }) => {
+  const { inDashboard } = useCandidateView();
+  const details = React.useRef(null);
   const navigate = useNavigate();
   const {
     state,
@@ -28,6 +31,10 @@ export const ClubDetailModal = ({ club, onClose, onSelectActivity }) => {
   } = useClub();
 
   const [requestNote, setRequestNote] = useState('');
+
+  React.useEffect(() => {
+    if (inDashboard && club?.id) details.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [inDashboard, club?.id]);
 
   if (!club) return null;
 
@@ -46,11 +53,12 @@ export const ClubDetailModal = ({ club, onClose, onSelectActivity }) => {
 
   return (
     <div
-      className="fc-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
+      ref={details}
+      className={inDashboard ? 'candidate-dashboard-subsection' : 'fc-modal-backdrop'}
+      role={inDashboard ? 'region' : 'dialog'}
+      aria-modal={inDashboard ? undefined : true}
       aria-labelledby="club-detail-modal-title"
-      onClick={onClose}
+      onClick={inDashboard ? undefined : onClose}
     >
       <div className="fc-modal-panel fc-modal-panel-lg" onClick={(e) => e.stopPropagation()}>
         <div className="fc-modal-header">

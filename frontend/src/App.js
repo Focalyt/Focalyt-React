@@ -33,7 +33,6 @@ import "./App.css";
 import Whatsapp from './Pages/App/College/B2B/WhatsApp';
 import Community from './Pages/Front/Community/Community';
 import CandidateLayout from './Component/Layouts/App/Candidates';
-import CandidateDashboard from './Pages/App/Candidate/Dashboard/CandidateDashboard';
 import CandidateProfile from './Pages/App/Candidate/Profile/CandidateProfile';
 import Resume from './Pages/App/Candidate/Profile/Resume';
 import CandidatesDocuments from "./Pages/App/Candidate/Documents/CandidateDocumets"
@@ -288,7 +287,7 @@ const Layout = () => {
         <Route path="/live-class/:id" element={<LiveClassRoom />} />
         <Route path="/candidate" element={<CandidateLayout />}>
 
-          <Route path="dashboard" element={<CandidateDashboard />} />
+          <Route path="dashboard" element={null} />
           <Route path="myprofile" element={<CandidateProfile />} />
           <Route path="document" element={<CandidatesDocuments />} />
           <Route path="resume" element={<Resume />} />
