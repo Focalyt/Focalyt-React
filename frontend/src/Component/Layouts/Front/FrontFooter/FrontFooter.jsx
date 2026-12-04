@@ -157,12 +157,15 @@ function Footer() {
                 </Link>
               </li>
               <li>
-                <Link to="/courses">
+                <a
+                  href="/#future-courses"
+                  onClick={(e) => handleSubTabClick(e, { sectionId: "future-courses" })}
+                >
                   <span className="footer-nav-icon" aria-hidden>
                     <GraduationCap size={18} strokeWidth={2} />
                   </span>
                   <span className="footer-nav-label pt-1">Courses</span>
-                </Link>
+                </a>
               </li>
               <li className="login_col">
                 <Link to="/candidate/login">
@@ -170,12 +173,15 @@ function Footer() {
                 </Link>
               </li>
               <li>
-                <Link to="/joblisting">
+                <a
+                  href="/#future-jobs"
+                  onClick={(e) => handleSubTabClick(e, { sectionId: "future-jobs" })}
+                >
                   <span className="footer-nav-icon" aria-hidden>
                     <Briefcase size={18} strokeWidth={2} />
                   </span>
                   <span className="footer-nav-label pt-1">Jobs</span>
-                </Link>
+                </a>
               </li>
               <li>
                 <a
