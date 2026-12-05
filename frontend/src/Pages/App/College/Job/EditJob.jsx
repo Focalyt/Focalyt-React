@@ -486,34 +486,61 @@ function EditJob({ readOnly = false }) {
   // ---------- Google Places autocomplete ----------
   useEffect(() => {
     if (readOnly) return undefined;
+    let cancelled = false;
+    let timer = null;
     const scriptId = 'google-maps-script';
-    if (document.getElementById(scriptId)) {
-      initAutocomplete();
-      return;
-    }
-    const script = document.createElement('script');
-    script.id = scriptId;
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${process.env.REACT_APP_AUTH_KEY_GOOGLE}&libraries=places&v=weekly`;
-    script.async = true;
-    script.defer = true;
-    script.onload = initAutocomplete;
-    document.body.appendChild(script);
 
-    function initAutocomplete() {
-      if (!window.google || !workLocRef.current) return;
+    const initAutocomplete = () => {
+      if (cancelled) return;
+      if (!window.google?.maps?.places || !workLocRef.current) {
+        timer = window.setTimeout(initAutocomplete, 200);
+        return;
+      }
+      const hideSearchIcon = () => {
+        const widget = workLocRef.current?.parentElement?.querySelector('gmp-place-autocomplete');
+        if (!widget) return false;
+        if (!widget.querySelector('[slot="input-icon"]')) {
+          const blank = document.createElement('span');
+          blank.slot = 'input-icon';
+          blank.setAttribute('aria-hidden', 'true');
+          widget.appendChild(blank);
+        }
+        return true;
+      };
+      if (workLocRef.current.dataset.placesBound) {
+        if (!hideSearchIcon()) timer = window.setTimeout(initAutocomplete, 150);
+        return;
+      }
+      workLocRef.current.dataset.placesBound = '1';
       const autocomplete = new window.google.maps.places.Autocomplete(workLocRef.current, {
         componentRestrictions: { country: 'in' },
-        types: ['establishment'],
       });
       autocomplete.addListener('place_changed', () => {
         const place = autocomplete.getPlace();
-        if (!place.geometry) return;
+        if (!place?.geometry || !workLocRef.current) return;
         updateField('place', workLocRef.current.value);
         updateField('latitude', place.geometry.location.lat());
         updateField('longitude', place.geometry.location.lng());
       });
+      if (!hideSearchIcon()) timer = window.setTimeout(initAutocomplete, 150);
+    };
+
+    if (!document.getElementById(scriptId) && !window.google?.maps) {
+      const script = document.createElement('script');
+      script.id = scriptId;
+      script.src = 'https://maps.googleapis.com/maps/api/js?key=AIzaSyB7DDN_gUp2zyrlElXtYpjTEQobYiUB9Lg&libraries=places&v=weekly';
+      script.async = true;
+      script.defer = true;
+      script.onload = initAutocomplete;
+      document.body.appendChild(script);
     }
-  }, []);
+    initAutocomplete();
+
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [readOnly]);
 
   const revealNewRow = (selector) => {
     window.setTimeout(() => {
@@ -691,8 +718,7 @@ function EditJob({ readOnly = false }) {
     if (!form._industry) newErrors.industry = 'Please select an industry';
     if (!form.experience) newErrors.experience = 'Please select experience';
     if (!form._qualification) newErrors.qualification = 'Please select qualification';
-    if (hasStreamOptions && form._subQualification.length === 0)
-      newErrors.subQualification = 'Please select a stream';
+    // Stream is optional — qualification alone is enough for eligibility.
     if (!form.validity) newErrors.validity = 'Please select validity date';
     if (!form.state) newErrors.state = 'Please select state';
     if (!form.city) newErrors.city = 'Please select city';
@@ -748,7 +774,17 @@ function EditJob({ readOnly = false }) {
       const formData = new FormData();
       Object.entries(form).forEach(([key, value]) => {
         if (key === '_subQualification') {
-          selectedStreams().forEach((v) => formData.append(`${key}[]`, v));
+          // Only keep streams for the current qualification; clear when Stream UI is empty.
+          const streams = hasStreamOptions
+            ? selectedStreams().filter((id) =>
+                streamOptions.some((opt) => String(opt._id) === String(id))
+              )
+            : [];
+          if (!streams.length) {
+            formData.append('_subQualification', '');
+          } else {
+            streams.forEach((v) => formData.append(`${key}[]`, v));
+          }
         } else if (['benifits', 'collegeAcNo', '_techSkills', '_nonTechSkills'].includes(key)) {
           value.forEach((v) => formData.append(`${key}[]`, v));
         } else {
@@ -1084,7 +1120,7 @@ function EditJob({ readOnly = false }) {
 
                       <div className={`col-xl-3 mb-1 ${errors.subQualification ? 'error' : ''}`}>
                         <label>Stream</label>
-                        {hasStreamOptions && !readOnly ? <span className="mandatory"> *</span> : null}
+                        {!readOnly ? <span className="text-muted small ms-1">(optional)</span> : null}
                         {readOnly ? (
                           <input
                             type="text"
@@ -2283,7 +2319,34 @@ function EditJob({ readOnly = false }) {
           pointer-events: none;
         }
         #editJobPage .work-location-field .form-control {
-          padding-left: 38px !important;
+          padding-left: 36px !important;
+        }
+        #editJobPage .work-location-field gmp-place-autocomplete.focalyt-places-input {
+          display: block;
+          width: 100%;
+          min-height: 42px;
+          border: 1.5px solid #e2e8f0;
+          border-radius: 10px;
+          background: #f8fafc;
+          color-scheme: light;
+        }
+        #editJobPage .work-location-field gmp-place-autocomplete [slot="input-icon"] {
+          display: inline-block !important;
+          width: 0 !important;
+          height: 0 !important;
+          min-width: 0 !important;
+          overflow: hidden !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          font-size: 0 !important;
+        }
+        #editJobPage .work-location-field gmp-place-autocomplete::part(input) {
+          /* padding-left: 36px !important; */
+          /* padding-inline-start: 36px !important; */
+          background: transparent;
+          border: 0;
+          font-size: 14px;
+          color: #1e293b;
         }
         #jd-info,
         #jd-info .card,

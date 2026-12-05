@@ -9,6 +9,7 @@ const router = express.Router();
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+
 async function loadCompany(req) {
   const userId = req.companyUser || req.session?.user?._id;
   if (!userId) return null;
@@ -27,7 +28,7 @@ async function nextIndex(Model, companyId) {
 router.get('/milestone', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company) return res.redirect('/company/login');
+    if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
     const milestones = await CompanyMilestone.find({ company: company._id }).sort({ index: 1, createdAt: 1 }).lean();
     return res.render(`${req.vPath}/app/corporate/milestone`, {
       menu: 'milestone',
@@ -45,71 +46,71 @@ router.get('/milestone', isCompany, async (req, res) => {
 router.post('/milestone', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company) return res.redirect('/company/login');
+    if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
     const title = cleanText(req.body.title, 80);
     const description = cleanText(req.body.description, 300);
-    if (!title) return res.redirect('/company/milestone?error=Milestone name is required');
+    if (!title) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Milestone name is required`);
     const duplicate = await CompanyMilestone.findOne({
       company: company._id,
       title: new RegExp(`^${escapeRegex(title)}$`, 'i'),
     }).select('_id');
-    if (duplicate) return res.redirect('/company/milestone?error=A milestone with this name already exists');
+    if (duplicate) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=A milestone with this name already exists`);
     await CompanyMilestone.create({
       title,
       description,
       index: await nextIndex(CompanyMilestone, company._id),
       company: company._id,
     });
-    return res.redirect('/company/milestone?notice=Milestone created');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?notice=Milestone created`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/milestone?error=Unable to create milestone');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Unable to create milestone`);
   }
 });
 
 router.post('/milestone/:id', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect('/company/milestone?error=Milestone not found');
+    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Milestone not found`);
     const title = cleanText(req.body.title, 80);
     const description = cleanText(req.body.description, 300);
-    if (!title) return res.redirect('/company/milestone?error=Milestone name is required');
+    if (!title) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Milestone name is required`);
     const duplicate = await CompanyMilestone.findOne({
       company: company._id,
       _id: { $ne: req.params.id },
       title: new RegExp(`^${escapeRegex(title)}$`, 'i'),
     }).select('_id');
-    if (duplicate) return res.redirect('/company/milestone?error=A milestone with this name already exists');
+    if (duplicate) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=A milestone with this name already exists`);
     const milestone = await CompanyMilestone.findOne({ _id: req.params.id, company: company._id });
-    if (!milestone) return res.redirect('/company/milestone?error=Milestone not found');
+    if (!milestone) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Milestone not found`);
     milestone.title = title;
     milestone.description = description;
     await milestone.save();
-    return res.redirect('/company/milestone?notice=Milestone updated');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?notice=Milestone updated`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/milestone?error=Unable to update milestone');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Unable to update milestone`);
   }
 });
 
 router.post('/milestone/:id/delete', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect('/company/milestone?error=Milestone not found');
+    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Milestone not found`);
     const removed = await CompanyMilestone.findOneAndDelete({ _id: req.params.id, company: company._id });
-    if (!removed) return res.redirect('/company/milestone?error=Milestone not found');
+    if (!removed) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Milestone not found`);
     await CompanyStatus.updateMany({ company: company._id, milestone: req.params.id }, { $set: { milestone: null } });
-    return res.redirect('/company/milestone?notice=Milestone deleted');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?notice=Milestone deleted`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/milestone?error=Unable to delete milestone');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Unable to delete milestone`);
   }
 });
 
 router.get('/status', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company) return res.redirect('/company/login');
+    if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
     const [statuses, milestones] = await Promise.all([
       CompanyStatus.find({ company: company._id }).populate('milestone', 'title').sort({ index: 1, createdAt: 1 }).lean(),
       CompanyMilestone.find({ company: company._id }).sort({ index: 1, title: 1 }).select('title').lean(),
@@ -131,19 +132,19 @@ router.get('/status', isCompany, async (req, res) => {
 router.post('/status', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company) return res.redirect('/company/login');
+    if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
     const title = cleanText(req.body.title, 80);
     const description = cleanText(req.body.description, 300);
     const milestoneId = mongoose.Types.ObjectId.isValid(req.body.milestone) ? req.body.milestone : null;
-    if (!title) return res.redirect('/company/status?error=Status name is required');
+    if (!title) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status name is required`);
     const duplicate = await CompanyStatus.findOne({
       company: company._id,
       title: new RegExp(`^${escapeRegex(title)}$`, 'i'),
     }).select('_id');
-    if (duplicate) return res.redirect('/company/status?error=A status with this name already exists');
+    if (duplicate) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=A status with this name already exists`);
     if (milestoneId) {
       const milestone = await CompanyMilestone.findOne({ _id: milestoneId, company: company._id }).select('_id');
-      if (!milestone) return res.redirect('/company/status?error=Choose a milestone from your list');
+      if (!milestone) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Choose a milestone from your list`);
     }
     await CompanyStatus.create({
       title,
@@ -152,74 +153,74 @@ router.post('/status', isCompany, async (req, res) => {
       index: await nextIndex(CompanyStatus, company._id),
       company: company._id,
     });
-    return res.redirect('/company/status?notice=Status created');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?notice=Status created`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/status?error=Unable to create status');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to create status`);
   }
 });
 
 router.post('/status/:id', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect('/company/status?error=Status not found');
+    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status not found`);
     const title = cleanText(req.body.title, 80);
     const description = cleanText(req.body.description, 300);
     const milestoneId = mongoose.Types.ObjectId.isValid(req.body.milestone) ? req.body.milestone : null;
-    if (!title) return res.redirect('/company/status?error=Status name is required');
+    if (!title) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status name is required`);
     const duplicate = await CompanyStatus.findOne({
       company: company._id,
       _id: { $ne: req.params.id },
       title: new RegExp(`^${escapeRegex(title)}$`, 'i'),
     }).select('_id');
-    if (duplicate) return res.redirect('/company/status?error=A status with this name already exists');
+    if (duplicate) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=A status with this name already exists`);
     if (milestoneId) {
       const milestone = await CompanyMilestone.findOne({ _id: milestoneId, company: company._id }).select('_id');
-      if (!milestone) return res.redirect('/company/status?error=Choose a milestone from your list');
+      if (!milestone) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Choose a milestone from your list`);
     }
     const status = await CompanyStatus.findOne({ _id: req.params.id, company: company._id });
-    if (!status) return res.redirect('/company/status?error=Status not found');
+    if (!status) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status not found`);
     status.title = title;
     status.description = description;
     status.milestone = milestoneId;
     await status.save();
-    return res.redirect('/company/status?notice=Status updated');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?notice=Status updated`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/status?error=Unable to update status');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to update status`);
   }
 });
 
 router.post('/status/:id/move', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect('/company/status?error=Status not found');
+    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status not found`);
     const statuses = await CompanyStatus.find({ company: company._id }).sort({ index: 1, createdAt: 1 });
     const currentIndex = statuses.findIndex((item) => String(item._id) === String(req.params.id));
     const swapIndex = req.body.direction === 'right' ? currentIndex + 1 : currentIndex - 1;
-    if (currentIndex < 0 || swapIndex < 0 || swapIndex >= statuses.length) return res.redirect('/company/status');
+    if (currentIndex < 0 || swapIndex < 0 || swapIndex >= statuses.length) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status`);
     const [moved] = statuses.splice(currentIndex, 1);
     statuses.splice(swapIndex, 0, moved);
     await Promise.all(statuses.map((item, position) => {
       item.index = position;
       return item.save();
     }));
-    return res.redirect('/company/status');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/status?error=Unable to move status');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to move status`);
   }
 });
 
 router.post('/status/:id/substatus', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect('/company/status?error=Status not found');
+    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status not found`);
     const title = cleanText(req.body.title, 80);
     const description = cleanText(req.body.description, 300);
-    if (!title) return res.redirect('/company/status?error=Substatus name is required');
+    if (!title) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Substatus name is required`);
     const status = await CompanyStatus.findOne({ _id: req.params.id, company: company._id });
-    if (!status) return res.redirect('/company/status?error=Status not found');
+    if (!status) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status not found`);
     status.substatuses.push({
       title,
       description,
@@ -228,10 +229,10 @@ router.post('/status/:id/substatus', isCompany, async (req, res) => {
       hasAttachment: req.body.hasAttachment === 'on',
     });
     await status.save();
-    return res.redirect('/company/status?notice=Substatus added');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?notice=Substatus added`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/status?error=Unable to add substatus');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to add substatus`);
   }
 });
 
@@ -239,53 +240,53 @@ router.post('/status/:id/substatus/:subId', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
     if (!company || !mongoose.Types.ObjectId.isValid(req.params.id) || !mongoose.Types.ObjectId.isValid(req.params.subId)) {
-      return res.redirect('/company/status?error=Substatus not found');
+      return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Substatus not found`);
     }
     const title = cleanText(req.body.title, 80);
     const description = cleanText(req.body.description, 300);
-    if (!title) return res.redirect('/company/status?error=Substatus name is required');
+    if (!title) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Substatus name is required`);
     const status = await CompanyStatus.findOne({ _id: req.params.id, company: company._id });
     const substatus = status && status.substatuses.id(req.params.subId);
-    if (!substatus) return res.redirect('/company/status?error=Substatus not found');
+    if (!substatus) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Substatus not found`);
     substatus.title = title;
     substatus.description = description;
     substatus.hasRemarks = req.body.hasRemarks === 'on';
     substatus.hasFollowup = req.body.hasFollowup === 'on';
     substatus.hasAttachment = req.body.hasAttachment === 'on';
     await status.save();
-    return res.redirect('/company/status?notice=Substatus updated');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?notice=Substatus updated`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/status?error=Unable to update substatus');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to update substatus`);
   }
 });
 
 router.post('/status/:id/substatus/:subId/delete', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect('/company/status?error=Substatus not found');
+    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Substatus not found`);
     const status = await CompanyStatus.findOne({ _id: req.params.id, company: company._id });
     const substatus = status && status.substatuses.id(req.params.subId);
-    if (!substatus) return res.redirect('/company/status?error=Substatus not found');
+    if (!substatus) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Substatus not found`);
     substatus.deleteOne();
     await status.save();
-    return res.redirect('/company/status?notice=Substatus deleted');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?notice=Substatus deleted`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/status?error=Unable to delete substatus');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to delete substatus`);
   }
 });
 
 router.post('/status/:id/delete', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
-    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect('/company/status?error=Status not found');
+    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status not found`);
     const removed = await CompanyStatus.findOneAndDelete({ _id: req.params.id, company: company._id });
-    if (!removed) return res.redirect('/company/status?error=Status not found');
-    return res.redirect('/company/status?notice=Status deleted');
+    if (!removed) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status not found`);
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?notice=Status deleted`);
   } catch (error) {
     console.error(error);
-    return res.redirect('/company/status?error=Unable to delete status');
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to delete status`);
   }
 });
 

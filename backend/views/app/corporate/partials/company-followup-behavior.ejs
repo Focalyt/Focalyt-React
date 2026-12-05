@@ -8,7 +8,7 @@
     const headers = { Accept: 'application/json' };
     const token = localStorage.getItem('token'); if (token) headers['x-auth'] = token;
     if (payload) headers['Content-Type'] = 'application/json';
-    const response = await fetch('/company/candidate/' + encodeURIComponent(card.dataset.candidateId) + '/followups' + (id ? '/' + encodeURIComponent(id) : ''), {
+    const response = await fetch('<%= process.env.MIPIE_BACKEND_URL %>/company/candidate/' + encodeURIComponent(card.dataset.candidateId) + '/followups' + (id ? '/' + encodeURIComponent(id) : ''), {
       method, headers, credentials: 'same-origin', ...(payload ? { body: JSON.stringify(payload) } : {}),
     });
     if (response.redirected || response.status === 401 || response.status === 403) throw new Error('Please sign in again to manage follow-ups.');
@@ -67,6 +67,17 @@
       applications.splice(applications.findIndex(item => item.id === application.id), 1, application);
       document.querySelectorAll('.company-student-card').forEach(other => {
         if (other === card || (other.dataset.candidateId === card.dataset.candidateId && other.dataset.applicationId === application.id)) updatePanels(other, application);
+        const jobAppsNode = other.querySelector('.company-student-job-apps');
+        if (!jobAppsNode || other.dataset.candidateId !== card.dataset.candidateId) return;
+        try {
+          const jobApps = JSON.parse(jobAppsNode.textContent || '[]');
+          const next = (Array.isArray(jobApps) ? jobApps : []).map((item) => (
+            String(item.id) === String(application.id)
+              ? { ...item, companyFollowups: application.followups || [] }
+              : item
+          ));
+          jobAppsNode.textContent = JSON.stringify(next);
+        } catch (error) { /* keep previous cache */ }
       });
     }
     function renderHistory() {

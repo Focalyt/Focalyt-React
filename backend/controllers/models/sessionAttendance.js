@@ -16,6 +16,25 @@ const sessionAttendanceSchema = new Schema(
 
     remarks: { type: String, trim: true, default: '' },
 
+    attendanceMode: {
+      type: String,
+      enum: ['fullDay', 'fixedSessions', ''],
+      default: '',
+    },
+    periods: {
+      type: [{
+        name: { type: String, trim: true, default: '' },
+        startTime: { type: String, trim: true, default: '' },
+        endTime: { type: String, trim: true, default: '' },
+        status: {
+          type: String,
+          enum: ['Present', 'Absent', 'Not Marked'],
+          default: 'Not Marked',
+        },
+      }],
+      default: undefined,
+    },
+
     markedBy: { type: ObjectId, refPath: 'markedByModel' },
     markedByModel: {
       type: String,

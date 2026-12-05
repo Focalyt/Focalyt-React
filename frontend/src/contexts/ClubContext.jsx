@@ -25,7 +25,7 @@ const CMS_ROLE_MAP = {
 
 const ClubContext = createContext(undefined);
 
-export const ClubProvider = ({ children, mode = 'student', basePath = '/candidate/club' }) => {
+export const ClubProvider = ({ children, mode = 'student', basePath = '/candidate/club', onStudentAction }) => {
   const isLiveMode = isLiveClubMode(mode);
   const isStaffPortal = isStaffClubMode(mode);
   const [cmsStatus, setCmsStatus] = useState(isLiveMode ? 'loading' : 'ready');
@@ -262,6 +262,7 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
           .requestMembership(clubId, note)
           .then((res) => {
             if (!res.status) throw new Error(res.message);
+            onStudentAction?.();
             notify(
               res.duplicate || res.alreadyMember
                 ? `Request already pending for ${club.name}`
@@ -297,7 +298,7 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
         );
       }
     },
-    [activeRole, isLiveMode, notify, refreshLiveCms, state]
+    [activeRole, isLiveMode, notify, onStudentAction, refreshLiveCms, state]
   );
 
   const leaveOrCancelClub = useCallback(
@@ -313,6 +314,7 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
           .leaveMembership(clubId)
           .then((res) => {
             if (!res.status) throw new Error(res.message);
+            onStudentAction?.();
             notify(
               currentStatus === 'pending'
                 ? `Cancelled request for ${club?.name || 'club'}`
@@ -339,7 +341,7 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
         );
       }
     },
-    [getMembershipStatus, isLiveMode, notify, refreshLiveCms, state]
+    [getMembershipStatus, isLiveMode, notify, onStudentAction, refreshLiveCms, state]
   );
 
   const toggleSaveActivity = useCallback(
@@ -387,6 +389,7 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
           .registerActivity(activityId)
           .then((res) => {
             if (!res.status) throw new Error(res.message);
+            onStudentAction?.();
             if (res.duplicate) {
               notify(
                 'Already registered',
@@ -419,7 +422,7 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
         );
       }
     },
-    [isLiveMode, mode, notify, refreshLiveCms, state]
+    [isLiveMode, mode, notify, onStudentAction, refreshLiveCms, state]
   );
 
   const cancelActivityRegistration = useCallback(
@@ -430,6 +433,7 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
           .cancelActivityRegistration(activityId)
           .then((res) => {
             if (!res.status) throw new Error(res.message);
+            onStudentAction?.();
             if (activity) {
               notify(
                 'Registration cancelled',
@@ -452,7 +456,7 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
         );
       }
     },
-    [isLiveMode, notify, refreshLiveCms, state]
+    [isLiveMode, notify, onStudentAction, refreshLiveCms, state]
   );
 
   const toggleStudentInterest = useCallback(

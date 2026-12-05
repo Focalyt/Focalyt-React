@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { buildJobApplyTarget, usePublicApply } from "../../../Component/PublicApplyModal/PublicApplyModal";
 
@@ -47,6 +48,7 @@ function DetailRow({ icon, label, children, scroll }) {
 
 export default function JobDetailsModal({ jobId, previewJob, bucketUrl, onClose }) {
   const { openApply } = usePublicApply();
+  const navigate = useNavigate();
   const [job, setJob] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -101,6 +103,11 @@ export default function JobDetailsModal({ jobId, previewJob, bucketUrl, onClose 
     openApply(buildJobApplyTarget(shown, bucketUrl));
   };
 
+  const exploreJobs = () => {
+    onClose();
+    navigate("/opportunities");
+  };
+
   return createPortal(
     <div className="jdm-backdrop" onClick={onClose} role="presentation">
       <div
@@ -114,13 +121,18 @@ export default function JobDetailsModal({ jobId, previewJob, bucketUrl, onClose 
           ×
         </button>
         <div className="jdm-head">
-          <div>
+          <div className="jdm-head-text">
             <h3 id="jdm-title">{title}</h3>
             {company ? <p>{company}</p> : null}
           </div>
-          <button type="button" className="jdm-apply" onClick={apply}>
-            APPLY NOW
-          </button>
+          <div className="jdm-head-actions">
+            <button type="button" className="jdm-apply" onClick={apply}>
+              APPLY NOW
+            </button>
+            <button type="button" className="jdm-explore" onClick={exploreJobs}>
+              EXPLORE JOBS
+            </button>
+          </div>
         </div>
 
         <div className="jdm-body">
@@ -216,17 +228,30 @@ export default function JobDetailsModal({ jobId, previewJob, bucketUrl, onClose 
           padding: 22px 56px 16px 22px;
           background: #fff;
         }
+        .jdm-head-text {
+          min-width: 0;
+          flex: 1 1 auto;
+        }
         .jdm-head h3 {
           margin: 0;
           font-size: 20px;
           color: #0f2744;
+          line-height: 1.3;
         }
         .jdm-head p {
           margin: 4px 0 0;
           color: #5b7390;
           font-size: 14px;
+          line-height: 1.35;
         }
-        .jdm-apply {
+        .jdm-head-actions {
+          display: flex;
+          flex-shrink: 0;
+          align-items: center;
+          gap: 10px;
+        }
+        .jdm-apply,
+        .jdm-explore {
           flex-shrink: 0;
           border: none;
           border-radius: 10px;
@@ -235,7 +260,43 @@ export default function JobDetailsModal({ jobId, previewJob, bucketUrl, onClose 
           font-weight: 700;
           letter-spacing: 0.04em;
           cursor: pointer;
+          white-space: nowrap;
+        }
+        .jdm-apply {
           background: linear-gradient(90deg, #2f6bff, #e23b9a);
+        }
+        .jdm-explore {
+          background: #0f2744;
+        }
+        @media (max-width: 767.98px) {
+          .jdm-head {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 12px;
+            padding: 18px 44px 14px 16px;
+          }
+          .jdm-head-text {
+            width: 100%;
+          }
+          .jdm-head h3 {
+            font-size: 17px;
+          }
+          .jdm-head p {
+            font-size: 13px;
+          }
+          .jdm-head-actions {
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+          }
+          .jdm-apply,
+          .jdm-explore {
+            width: 100%;
+            padding: 10px 8px;
+            font-size: 12px;
+            text-align: center;
+          }
         }
         .jdm-body {
           overflow: auto;

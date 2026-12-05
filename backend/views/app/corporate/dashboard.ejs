@@ -64,18 +64,18 @@
                   ['today', 'Today'],
                   ['yesterday', 'Yesterday'],
                   ['prev3days', 'Previous 3 days'],
-                  ['thisMonth', 'This Month']
+                  ['thisMonth', 'This month']
                 ].forEach(function(item) { %>
                   <button type="button" class="corp-app-filter__pill<%= filters.date === item[0] ? ' is-active' : '' %>" data-date="<%= item[0] %>"><%= item[1] %></button>
                 <% }); %>
                 <div class="corp-app-filter__range">
                   <button type="button" class="corp-app-filter__pill<%= filters.date === 'custom' ? ' is-active' : '' %>" id="corpRangeToggle" aria-expanded="false" aria-controls="corpRangeDropdown">
                     <i class="fas fa-calendar-alt" aria-hidden="true"></i>
-                    Date Range
+                    Date range
                     <i class="fas fa-chevron-down" aria-hidden="true"></i>
                   </button>
                   <div class="corp-app-filter__dropdown" id="corpRangeDropdown" hidden>
-                    <div class="corp-app-filter__dropdown-title">Date Range</div>
+                    <div class="corp-app-filter__dropdown-title">Date range</div>
                     <div class="corp-app-filter__dates">
                       <label>From<input type="date" name="from" value="<%= filters.from %>" max="<%= filters.to || '' %>"></label>
                       <label>To<input type="date" name="to" value="<%= filters.to %>" min="<%= filters.from || '' %>"></label>
@@ -108,7 +108,7 @@
                 </select>
               </div>
               <div class="corp-app-filter__item corp-app-filter__item--job">
-                <label class="corp-app-filter__label" for="corpActiveJob"><i class="fas fa-file-alt" aria-hidden="true"></i> Active Jobs</label>
+                <label class="corp-app-filter__label" for="corpActiveJob"><i class="fas fa-file-alt" aria-hidden="true"></i> Active jobs</label>
                 <select id="corpActiveJob" name="job" aria-label="Active jobs">
                   <option value="">All</option>
                   <% jobs.forEach(function(job) { %>
@@ -124,7 +124,8 @@
             <div class="corp-perf__chips">
               <button type="button" class="corp-perf__chip<%= filters.status ? '' : ' is-active' %>" data-status="">All (<%= performanceTotal || 0 %>)</button>
               <% (performanceChips || []).forEach(function(chip) { %>
-                <button type="button" class="corp-perf__chip<%= filters.status === chip._id ? ' is-active' : '' %>" data-status="<%= chip._id %>"><%= String(chip.title || 'Status').toUpperCase() %> (<%= chip.count || 0 %>)</button>
+                <% const chipTitle = String(chip.title || 'Status'); %>
+                <button type="button" class="corp-perf__chip<%= filters.status === chip._id ? ' is-active' : '' %>" data-status="<%= chip._id %>"><%= chipTitle === chipTitle.toUpperCase() ? chipTitle.charAt(0) + chipTitle.slice(1).toLowerCase() : chipTitle %> (<%= chip.count || 0 %>)</button>
               <% }); %>
               <% if (!(performanceChips || []).length) { %>
                 <span class="corp-perf__empty">No statuses yet. Add them from Status.</span>
@@ -144,7 +145,7 @@
                 recordId: application._id,
                 applicationId: application._id,
                 source: 'profile',
-                companyFollowups: [],
+                companyFollowups: application.companyFollowups || [],
                 qualification: application._candidate?.highestQualification?.name,
                 stage: application.hiringStatus?.status || 'Interested',
                 hiringEditable: true,
@@ -154,13 +155,69 @@
                 hiringPerson: application.hiringStatus?.concernedPerson || '',
                 hiringComment: application.hiringStatus?.comment || '',
                 performance: application.performance,
-                companyName: application._job?.title || 'Job unavailable',
+                companyName: application.companyName || application._job?.displayCompanyName || application._job?.title || 'Job unavailable',
+                companyNames: application.jobLabels || [],
+                jobApplications: application.jobApplications || [],
                 resumeUrl: ''
               }}) %>
             <% }); } else { %>
               <div class="recruiter-empty">No applications match these filters.</div>
             <% } %>
           </div>
+          <% const dashPage = typeof page === 'number' ? page : 1;
+             const dashTotalPages = typeof totalPages === 'number' ? totalPages : 1;
+             const dashCandidatesTotal = typeof candidatesTotal === 'number' ? candidatesTotal : appliedCandidates.length;
+             const dashPerPage = typeof perPage === 'number' ? perPage : 20;
+             const dashQuery = Object.assign({}, filters || {}, { page: null });
+             const dashBaseParams = Object.keys(dashQuery)
+               .filter(function(key) { return dashQuery[key]; })
+               .map(function(key) { return encodeURIComponent(key) + '=' + encodeURIComponent(dashQuery[key]); })
+               .join('&');
+             const dashPageUrl = function(pageNum) {
+               return (process.env.MIPIE_BACKEND_URL || '') + '/company/dashboard?' + (dashBaseParams ? dashBaseParams + '&' : '') + 'page=' + pageNum;
+             };
+          %>
+          <% if (dashCandidatesTotal > 0) { %>
+            <div class="corp-app-pagination" aria-label="Applications pagination">
+              <div class="corp-app-pagination__meta">
+                Showing <%= Math.min(dashCandidatesTotal, ((dashPage - 1) * dashPerPage) + 1) %>–<%= Math.min(dashCandidatesTotal, dashPage * dashPerPage) %>
+                of <%= dashCandidatesTotal %> candidates
+                <span class="corp-app-pagination__hint">(<%= performanceTotal || 0 %> applications)</span>
+              </div>
+              <% if (dashTotalPages > 1) { %>
+                <ul class="pagination mb-0">
+                  <% if (dashPage > 1) { %>
+                    <li class="page-item"><a class="page-link" href="<%= dashPageUrl(dashPage - 1) %>">Prev</a></li>
+                  <% } %>
+                  <% let first = 1; let last = dashTotalPages > 5 ? 5 : dashTotalPages;
+                     if (dashTotalPages > 5 && dashPage >= 3) {
+                       first = dashPage - 2;
+                       last = dashPage + 2;
+                       if (last > dashTotalPages) { last = dashTotalPages; first = Math.max(1, last - 4); }
+                     }
+                  %>
+                  <% if (first > 1) { %>
+                    <li class="page-item"><a class="page-link" href="<%= dashPageUrl(1) %>">1</a></li>
+                    <% if (first > 2) { %><li class="page-item disabled"><span class="page-link">…</span></li><% } %>
+                  <% } %>
+                  <% for (let i = first; i <= last; i += 1) { %>
+                    <% if (i === dashPage) { %>
+                      <li class="page-item active"><span class="page-link"><%= i %></span></li>
+                    <% } else { %>
+                      <li class="page-item"><a class="page-link" href="<%= dashPageUrl(i) %>"><%= i %></a></li>
+                    <% } %>
+                  <% } %>
+                  <% if (last < dashTotalPages) { %>
+                    <% if (last < dashTotalPages - 1) { %><li class="page-item disabled"><span class="page-link">…</span></li><% } %>
+                    <li class="page-item"><a class="page-link" href="<%= dashPageUrl(dashTotalPages) %>"><%= dashTotalPages %></a></li>
+                  <% } %>
+                  <% if (dashPage < dashTotalPages) { %>
+                    <li class="page-item"><a class="page-link" href="<%= dashPageUrl(dashPage + 1) %>">Next</a></li>
+                  <% } %>
+                </ul>
+              <% } %>
+            </div>
+          <% } %>
         </section>
         <style>
           body:has(.recruiter-sidebar):has(.corp-app-filter) .app-content.content { padding-top: 0 !important; }
@@ -325,6 +382,10 @@
           }
           .corp-app-filter .company-student-card:hover { border-color: #d7dee8; box-shadow: none; }
           .corp-app-filter .company-student-company-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
             background: transparent;
             border-bottom: 0;
             min-height: 0;
@@ -335,6 +396,16 @@
             color: #fff;
             border-radius: 999px;
             font-weight: 800;
+          }
+          .corp-app-filter button.company-student-job-tab {
+            background: #fff;
+            color: #1e3a8a;
+            border: 1.5px solid #2563eb;
+          }
+          .corp-app-filter button.company-student-job-tab.is-active {
+            background: #dbeafe;
+            color: #1e3a8a;
+            border-color: #1d4ed8;
           }
           .corp-app-filter .company-student-strip {
             background: transparent;
@@ -441,6 +512,40 @@
             box-shadow: 0 2px 8px rgba(16, 185, 129, 0.28);
           }
           .corp-app-filter .company-student-actions { border-top: 3px solid #10b981; }
+          .corp-app-pagination {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin: 12px 0 4px;
+            padding: 10px 4px 0;
+            border-top: 1px solid #e5e7eb;
+          }
+          .corp-app-pagination__meta {
+            font-size: 13px;
+            font-weight: 600;
+            color: #475569;
+          }
+          .corp-app-pagination__hint {
+            font-weight: 500;
+            color: #94a3b8;
+            margin-left: 4px;
+          }
+          .corp-app-pagination .pagination { gap: 4px; }
+          .corp-app-pagination .page-link {
+            border-radius: 8px;
+            border: 1px solid #dbe3ef;
+            color: #1e3a8a;
+            font-weight: 700;
+            min-width: 36px;
+            text-align: center;
+          }
+          .corp-app-pagination .page-item.active .page-link {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #fff;
+          }
         </style>
         <script>
           (function () {

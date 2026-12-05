@@ -3,6 +3,7 @@ import axios from 'axios';
 import html2pdf from 'html2pdf.js';
 import { parseAddressComponents, getCoordinates, isValidPlace } from "../../../../utils/addressUtils";
 import { resolveMediaUrl } from "../../../../utils/resolveMediaUrl";
+import { getCandidateProfileStrength } from "../../../../utils/getCandidateProfileStrength";
 
 const CandidateProfile = () => {
   // State for resume data
@@ -1002,22 +1003,12 @@ const CandidateProfile = () => {
   };
 
   const calculateProfileStrength = () => {
-    let strength = 0;
-
-    // Check basic info
-    if (user?.name) strength += 10;
-
-    // Check sections
-    if (experiences.some(exp => exp.jobTitle || exp.companyName)) strength += 15;
-    if (educations.some(edu => edu.degree || edu.universityName)) strength += 15;
-    if (skills.some(skill => skill.skillName)) strength += 15;
-    if (languages.some(lang => lang.lname)) strength += 10;
-    if (projects.some(proj => proj.projectName)) strength += 10;
-    if (interests.some(interest => interest)) strength += 10;
-    if (certificates.some(cert => cert.certificateName)) strength += 10;
-    if (declaration) strength += 5;
-
-    setProfileStrength(Math.min(strength, 100));
+    setProfileStrength(getCandidateProfileStrength({
+      name: user?.name,
+      experiences,
+      qualifications: educations,
+      personalInfo: { skills, languages, projects, interest: interests, certifications: certificates, declaration },
+    }));
   };
 
   // Recording functions

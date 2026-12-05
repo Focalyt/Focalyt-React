@@ -2253,11 +2253,20 @@ const STYLES = `
   line-height: 1.4;
 }
 #future-courses .course-action-btns {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
   margin-top: 2px;
 }
+#future-courses .course-action-btns > .btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 8px 6px;
+  font-size: 11px;
+}
+#future-courses .course-action-btns > .course-callback-btn { flex: 1 1 0; }
 #future-courses .btn.shr--width { width: 100%; }
 #future-courses .btn.cta-callnow,
 #future-courses .btn.cta-callnow.btn-bg-color {
@@ -2285,7 +2294,7 @@ const STYLES = `
   border-color: var(--home-card-cta-hover, var(--foc-navy-badge, #163565));
   color: #fff;
 }
-#future-courses .course-callback-btn { margin-top: 6px; padding: 8px 10px; }
+#future-courses .course-callback-btn { margin-top: 0; padding: 8px 6px; }
 #future-courses .course_card_footer {
   background: var(--home-card-cta, var(--foc-navy-deep, #0d2146));
   border-bottom-left-radius: 12px;
@@ -6048,7 +6057,10 @@ export default function HomePage() {
   };
 
   const handleShare = async (course, courseId, courseName) => {
-    const courseUrl = `${window.location.origin}/coursedetails/${courseId}`;
+    // Same URL as Learn More
+    // Same-page deep link (opens modal on home)
+    navigate({ pathname: "/", search: `?course=${courseId}`, hash: "#future-courses" }, { replace: true });
+    const courseUrl = `${window.location.origin}/?course=${courseId}#future-courses`;
     const detailText = course
       ? [course.duration && `Duration: ${course.duration}`, course.trainingMode && course.trainingMode, course.courseType === "coursejob" ? "Course + Jobs" : "Course"].filter(Boolean).join(" • ")
       : "";
@@ -6083,7 +6095,10 @@ export default function HomePage() {
   };
 
   const handleShareJob = async (jobId, jobTitle) => {
-    const jobUrl = `${window.location.origin}/jobdetailsmore/${jobId}`;
+    // Same URL as Learn More
+    // Same-page deep link (opens modal on home)
+    navigate({ pathname: "/", search: `?job=${jobId}`, hash: "#future-jobs" }, { replace: true });
+    const jobUrl = `${window.location.origin}/?job=${jobId}#future-jobs`;
     const shareText = jobTitle ? `Check out this job: ${jobTitle}` : "Check out this job";
     if (navigator.share) {
       try {
@@ -7225,7 +7240,7 @@ export default function HomePage() {
                             pathname: "/",
                             search: `?course=${selectedCourse._id}`,
                             hash: "#future-courses",
-                          });
+                          }, { replace: true });
                         }}
                       />
                     ))}
@@ -7298,7 +7313,7 @@ export default function HomePage() {
                             pathname: "/",
                             search: `?job=${selectedJob._id}`,
                             hash: "#future-jobs",
-                          });
+                          }, { replace: true });
                         }}
                       />
                     ))}

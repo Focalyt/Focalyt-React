@@ -6,14 +6,15 @@ import { ClubCard } from '../Components/ClubCard';
 import { ClubDetailModal } from '../Components/ClubDetailModal';
 import { ActivityDetailModal } from '../Components/ActivityDetailModal';
 import { categoryFiltersFromTypes, categoryLabel } from '../../../../config/club/labels';
+import { useCandidateViewState } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
 
 export const ExploreClubsPage = () => {
   const { state } = useClub();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const initialInterest = searchParams.get('interest') || '';
-  const [searchQuery, setSearchQuery] = useState(initialInterest);
-  const [activeCategory, setActiveCategory] = useState('All');
+  const [searchQuery, setSearchQuery] = useCandidateViewState('clubs:search', initialInterest);
+  const [activeCategory, setActiveCategory] = useCandidateViewState('clubs:category', 'All');
   const [selectedClub, setSelectedClub] = useState(null);
   const [selectedActivity, setSelectedActivity] = useState(null);
   const categoryFilters = useMemo(
@@ -26,7 +27,7 @@ export const ExploreClubsPage = () => {
     if (paramInterest) {
       setSearchQuery(paramInterest);
     }
-  }, [searchParams]);
+  }, [searchParams, setSearchQuery]);
 
   const filteredClubs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

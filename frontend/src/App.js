@@ -33,7 +33,6 @@ import "./App.css";
 import Whatsapp from './Pages/App/College/B2B/WhatsApp';
 import Community from './Pages/Front/Community/Community';
 import CandidateLayout from './Component/Layouts/App/Candidates';
-import CandidateDashboard from './Pages/App/Candidate/Dashboard/CandidateDashboard';
 import CandidateProfile from './Pages/App/Candidate/Profile/CandidateProfile';
 import Resume from './Pages/App/Candidate/Profile/Resume';
 import CandidatesDocuments from "./Pages/App/Candidate/Documents/CandidateDocumets"
@@ -56,6 +55,7 @@ import Shortlisting from './Pages/App/Candidate/Jobs/Shortlisting';
 import SocialImpact from './Pages/Front/SocialImpact/SocialImpact';
 import StuLabs from './Pages/Front/Labs/StuLabs';
 import Event from './Pages/Front/Event/Event';
+import Opportunities from './Pages/Front/Opportunities/Opportunities';
 import AdminLayout from './Component/Layouts/Admin';
 import CandidateLogin from './Pages/App/Candidate/Login/CandidateLogin';
 import CandidateViewJobs from './Pages/App/Candidate/Jobs/CandidateViewJobs';
@@ -101,6 +101,7 @@ import NewTrainingCourses from './Pages/App/College/ProjectMangement/NewTraining
 import NewTrainingBatches from './Pages/App/College/ProjectMangement/NewTrainingBatches';
 import AssignTeam from './Pages/App/College/Course/AssignTeam';
 import BatchMonitoring from './Pages/App/College/ProjectMangement/BatchMonitoring';
+import AttendanceConfiguration from './Pages/App/College/ProjectMangement/AttendanceConfiguration';
 import CandidateManagementPortal_old from './Pages/App/College/CandidateManagementPortal/CandidateManagementPortal_copy';
 import AddCoursecopy from './Pages/App/College/Course/AddCoursecopy';
 import Registrations from './Pages/App/College/Course/Registrations';
@@ -273,6 +274,7 @@ const Layout = () => {
         <Route path="/socialimpact" element={<SocialImpact />} />
         <Route path="/stulabs" element={<StuLabs />} />
         <Route path="/events" element={<Event />} />
+        <Route path="/opportunities" element={<Opportunities />} />
         <Route path="/studentRegistration" element={<Registration />} />
         <Route path="/lrp-lead" element={<LrpLead />} />
         <Route path="/application" element={<Application />} />
@@ -285,7 +287,7 @@ const Layout = () => {
         <Route path="/live-class/:id" element={<LiveClassRoom />} />
         <Route path="/candidate" element={<CandidateLayout />}>
 
-          <Route path="dashboard" element={<CandidateDashboard />} />
+          <Route path="dashboard" element={null} />
           <Route path="myprofile" element={<CandidateProfile />} />
           <Route path="document" element={<CandidatesDocuments />} />
           <Route path="resume" element={<Resume />} />
@@ -358,6 +360,7 @@ const Layout = () => {
           <Route path="new-training/batches" element={<NewTrainingBatches/>}/>
           <Route path="new-training/assign-team" element={<AssignTeam/>}/>
           <Route path="new-training/batch-monitoring" element={<BatchMonitoring/>}/>
+          <Route path="new-training/attendance-configuration" element={<AttendanceConfiguration/>}/>
           <Route path="assign-team" element={<Navigate to="/institute/new-training/assign-team" replace />}/>
           <Route path='addcourse' element={<AddCoursecopy/>}/>
           <Route path='addcoursecopy' element={<Navigate to="/institute/addcourse" replace />}/>

@@ -48,7 +48,10 @@
                                     qualification: application._candidate?.highestQualification?.name,
                                     location: [application._candidate?.city?.name,application._candidate?.state?.name].filter(Boolean).join(', '),
                                     stage: application.hiringStatus?.status || (typeof application.hiringStatus === 'string' ? application.hiringStatus : '') || 'Interested',
-                                    jobTitle: application._job?.title || 'Job unavailable', companyName: application._job?.displayCompanyName || company.name,
+                                    jobTitle: application._job?.title || 'Job unavailable',
+                                    companyName: application.companyName || application._job?.displayCompanyName || company.name,
+                                    companyNames: application.jobLabels || [],
+                                    jobApplications: application.jobApplications || [],
                                     contextTitle: 'Application', dateLabel: 'Applied on', date: moment(application.createdAt).utcOffset('+05:30').format('DD MMM YYYY'),
                                     resumeUrl: application.personalInfo?.focalytProfile, applied: true
                                   }}) %>

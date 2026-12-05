@@ -1,6 +1,8 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {CheckCircle2, Clock, Eye, EyeOff, Save, AlertTriangle, Award,Target,BookOpen,ChevronRight,CircleCheck, XCircle,Minus, FileText,Timer,TrendingUp,User,Calendar,Info} from 'lucide-react';
 import axios from 'axios';
+import { useCandidateView, useCandidateViewState } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
+import { EmptyState, SearchAndFilters, SkeletonLoader } from '../Partials/CandidateExplore';
 
 const questionNavigatorStyles = `
   .question-navigator-card {
@@ -169,6 +171,9 @@ const questionNavigatorStyles = `
 `;
 
 function Assignment({ courseId }) {
+  const { inDashboard, refreshDashboard } = useCandidateView();
+  const [search, setSearch] = useCandidateViewState('assignments:search', '');
+  const [statusFilter, setStatusFilter] = useCandidateViewState('assignments:status', 'all');
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
   const token = localStorage.getItem("token");
   const [assignment, setAssignment] = useState(null);
@@ -356,7 +361,9 @@ function Assignment({ courseId }) {
       );
 
       if (res?.data?.status) {
+        setAssignments(previous => previous.map(item => item._id === assignmentId ? { ...item, submitted: true } : item));
         setSubmitted(true);
+        refreshDashboard?.();
       } else {
         alert(res?.data?.message || 'Failed to submit assignment');
         setSubmitting(false);
@@ -406,6 +413,7 @@ function Assignment({ courseId }) {
   };
 
   if (loading) {
+    if (inDashboard) return <SkeletonLoader label="Loading assignments" />;
     return (
       <div className="container-fluid min-vh-100 d-flex align-items-center justify-content-center bg-light">
         <div className="card shadow-lg">
@@ -421,6 +429,7 @@ function Assignment({ courseId }) {
   }
 
   if (!assignment && assignments.length === 0) {
+    if (inDashboard) return <EmptyState title="No assignments available">Check back later or contact your instructor.</EmptyState>;
     return (
       <div className="container-fluid min-vh-100 d-flex align-items-center justify-content-center bg-light">
         <div className="card shadow-lg">
@@ -435,6 +444,44 @@ function Assignment({ courseId }) {
   }
 
   if (assignments.length > 0 && !assignment) {
+    if (inDashboard && !courseId) {
+      const matches = assignments.filter(item =>
+        (statusFilter === 'all' || Boolean(item.submitted) === (statusFilter === 'submitted')) &&
+        (item.title || '').toLowerCase().includes(search.trim().toLowerCase()));
+      return (
+        <>
+          <SearchAndFilters label="Search assignments" value={search} onChange={setSearch}>
+            <label>Status
+              <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+                <option value="all">All assignments</option>
+                <option value="available">Available</option>
+                <option value="submitted">Submitted</option>
+              </select>
+            </label>
+          </SearchAndFilters>
+          {matches.length ? <div className="candidate-explore-grid">
+            {matches.map(item => (
+              <article key={item._id} className="candidate-explore-card">
+                <div className="candidate-explore-card-heading">
+                  <span className="candidate-explore-logo"><FileText size={20} aria-hidden="true" /></span>
+                  <h2>{item.title}</h2>
+                </div>
+                <dl className="candidate-explore-fields">
+                  <div><dt>Duration</dt><dd>{item.durationMins} minutes</dd></div>
+                  <div><dt>Questions</dt><dd>{item.questions?.length || 0}</dd></div>
+                  <div><dt>Total marks</dt><dd>{item.totalMarks}</dd></div>
+                  <div><dt>Pass mark</dt><dd>{item.passPercent}%</dd></div>
+                </dl>
+                <div className="candidate-explore-actions">
+                  <button className="candidate-explore-button candidate-explore-button--primary" type="button" disabled={item.submitted}
+                    onClick={() => selectAssignment(item)}>{item.submitted ? 'Submitted' : 'View assignment'}</button>
+                </div>
+              </article>
+            ))}
+          </div> : <EmptyState title="No matching assignments">Try adjusting your search or status filter.</EmptyState>}
+        </>
+      );
+    }
     return (
       <div className="container-fluid min-vh-100 bg-light py-5">
         <div className="container">

@@ -1,13 +1,12 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import axios from "axios";
-import moment from "moment";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSearch } from "@fortawesome/free-solid-svg-icons";
+import { useCandidateViewState } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
+import { CourseCard } from './CourseCard';
+import { EmptyState, SearchAndFilters, SkeletonLoader } from '../Partials/CandidateExplore';
 import { resolveMediaUrl } from '../../../../utils/resolveMediaUrl';
 
-const COURSE_THUMB = "/Assets/public_assets/images/newjoblisting/course_img.svg";
 const COURSE_STATES = [
   "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa",
   "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala",
@@ -18,99 +17,14 @@ const COURSE_STATES = [
   "Puducherry", "Ladakh", "Jammu and Kashmir",
 ];
 
-function courseSectorLabel(course) {
-  const names = (course?.sectors || []).map((sector) => sector?.name).filter(Boolean);
-  return names.join(", ");
-}
-
-function CandidateCourseCard({ course, bucketUrl, onPlayVideo, onShare, onRequestCallback }) {
-  const thumb = course?.thumbnail ? resolveMediaUrl(bucketUrl, course.thumbnail) || COURSE_THUMB : COURSE_THUMB;
-  const videoPath = course?.videos?.[0] || "";
-  const loc = course?.city ? `${course.city}, ${course.state || ""}`.replace(/, $/, "") : "NA";
-  const lastDate = course?.lastDateForApply
-    ? moment(course.lastDateForApply).utcOffset("+05:30").format("MMM DD, YYYY")
-    : "NA";
-  const badgeLabel = course?.courseType === "coursejob" ? "Course + Jobs" : "Course";
-  const sectorLabel = courseSectorLabel(course);
-
-  return (
-    <article className="csc-card">
-      <div className="csc-thumb">
-        {videoPath ? (
-          <button
-            type="button"
-            className="csc-thumb-media"
-            data-bs-toggle="modal"
-            data-bs-target="#videoModal"
-            onClick={() => onPlayVideo(videoPath)}
-            aria-label={`Play video for ${course?.name || "course"}`}
-          >
-            <img src={thumb} alt={course?.name || "Course"} />
-            <img src="/Assets/public_assets/images/newjoblisting/play.svg" alt="" className="csc-play" />
-          </button>
-        ) : (
-          <img src={thumb} alt={course?.name || "Course"} />
-        )}
-        <div className="csc-badge">{badgeLabel}</div>
-        {course?.courseFeeType ? (
-          <div className={`csc-fee-badge csc-fee-badge--${String(course.courseFeeType).toLowerCase()}`}>
-            {course.courseFeeType}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="csc-body">
-        <div className="csc-title" title={course?.name}>{course?.name || "Course"}</div>
-        {sectorLabel ? <div className="csc-sector" title={sectorLabel}>{sectorLabel}</div> : null}
-        <div className="csc-meta">
-          <div title={`Eligibility: ${course?.qualification || "N/A"}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 8-4.1V15h2V8L12 3zm-6 9.2V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.8l-6 3-6-3z"/></svg>
-            <span>{course?.qualification || "N/A"}</span>
-          </div>
-          <div title={`Duration: ${course?.duration || "N/A"}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 .01 20.01A10 10 0 0 0 12 2zm1 11H7v-2h4V6h2v7z"/></svg>
-            <span>{course?.duration || "N/A"}</span>
-          </div>
-          <div title={`Location: ${loc}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>
-            <span>{loc}</span>
-          </div>
-          <div title={`Mode: ${course?.trainingMode || "N/A"}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11h-5v-6H9v6H4zm7 0v-4h2v4h-2z"/></svg>
-            <span>{course?.trainingMode || "N/A"}</span>
-          </div>
-          <div className="csc-meta-wide" title={`Last date to apply: ${lastDate}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h3v18H4V4h3V2zm12 8H5v10h14V10zM5 8h14V6H5v2z"/></svg>
-            <span>{lastDate}</span>
-          </div>
-        </div>
-        <div className="csc-actions">
-          <Link className="csc-btn csc-btn-fill" to={`/candidate/course/${course._id}`}>Apply Now</Link>
-          <button type="button" className="csc-btn csc-btn-outline" onClick={() => onShare(course)}>Share</button>
-        </div>
-        {/* <button
-          type="button"
-          className="csc-btn csc-btn-outline csc-callback"
-          data-bs-toggle="modal"
-          data-bs-target="#callbackModal"
-          onClick={() => onRequestCallback(course)}
-        >
-          Request for Call Back
-        </button> */}
-      </div>
-
-      
-    </article>
-  );
-}
-
 const SearchCourses = () => {
   const [courses, setCourses] = useState([]);
+  const [status, setStatus] = useState('loading');
   const [videoSrc, setVideoSrc] = useState(""); // ✅ Store the video URL
   const videoRef = useRef(null); // ✅ Reference to the video element
-  const [activeFilter, setActiveFilter] = useState("all");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [feeFilter, setFeeFilter] = useState("all");
+  const [activeFilter, setActiveFilter] = useCandidateViewState('courses:sector', 'all');
+  const [searchTerm, setSearchTerm] = useCandidateViewState('courses:search', '');
+  const [feeFilter, setFeeFilter] = useCandidateViewState('courses:fee', 'all');
   const [callbackForm, setCallbackForm] = useState({
     name: "",
     state: "",
@@ -125,27 +39,24 @@ const SearchCourses = () => {
   const [callbackLoading, setCallbackLoading] = useState(false);
   const [callbackMessage, setCallbackMessage] = useState("");
   const [callbackError, setCallbackError] = useState("");
-  const location = useLocation();
-  const navigate = useNavigate();
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
   const bucketUrl = process.env.REACT_APP_MIPIE_BUCKET_URL;
 
   useEffect(() => {
-    fetchCourses();
-  }, [location.search]);
-
-  const fetchCourses = async () => {
-    try {
-      const token = localStorage.getItem("token");
-      const response = await axios.get(`${backendUrl}/candidate/searchcourses`, {
-        headers: { "x-auth": token },
-      });
-      console.log("✅ Courses Fetched:", response);
-      setCourses(response.data.courses || []);
-    } catch (error) {
-      console.error("Error fetching courses:", error);
-    }
-  };
+    const controller = new AbortController();
+    setStatus('loading');
+    axios.get(`${backendUrl}/candidate/searchcourses`, {
+      headers: { "x-auth": localStorage.getItem('token') },
+      signal: controller.signal,
+    }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setCourses(data.courses || []);
+      setStatus('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setStatus('error');
+    });
+    return () => controller.abort();
+  }, [backendUrl]);
 
   const handleVideoClick = (videoUrl) => {
     setVideoSrc(resolveMediaUrl(bucketUrl, videoUrl));
@@ -231,18 +142,6 @@ const SearchCourses = () => {
     }
   };
 
-  const handleRequestCallback = (course) => {
-    setCallbackMessage("");
-    setCallbackError("");
-    setCallbackForm((prev) => ({
-      ...prev,
-      courseName: course?.name || "",
-      sectorName: courseSectorLabel(course) || "N/A",
-      projectName: course?.projectName || "N/A",
-      typeOfProject: course?.typeOfProject || "N/A",
-    }));
-  };
-
   const handleCallbackChange = (event) => {
     const { name, value } = event.target;
     setCallbackForm((prev) => ({ ...prev, [name]: value }));
@@ -320,25 +219,12 @@ const SearchCourses = () => {
 
         <section className="csc-page">
           <div className="csc-filters">
-            <div className="csc-filters-row">
-              <div>
+            <SearchAndFilters label="Search courses" value={searchTerm} onChange={setSearchTerm}>
+              <div className="csc-filters-row">
                 <span className="csc-filters-tag">Filter by Sector</span>
                 <span className="csc-filters-active">{selectedSectorName}</span>
               </div>
-              <div className="csc-search">
-                <input
-                  type="text"
-                  className="csc-search-input"
-                  placeholder="Search courses..."
-                  value={searchTerm}
-                  onChange={(event) => setSearchTerm(event.target.value)}
-                  aria-label="Search courses"
-                />
-                <span className="csc-search-icon" aria-hidden="true">
-                  <FontAwesomeIcon icon={faSearch} />
-                </span>
-              </div>
-            </div>
+            </SearchAndFilters>
             <div className="csc-chips">
               <button
                 type="button"
@@ -378,24 +264,23 @@ const SearchCourses = () => {
             </div>
           </div>
 
-          {filteredCourses.length > 0 ? (
-            <div className="csc-grid">
+          {status === 'loading' ? <SkeletonLoader label="Loading courses" /> :
+            status === 'error' ? <EmptyState title="Courses are temporarily unavailable" /> :
+            filteredCourses.length > 0 ? (
+            <div className="candidate-listing-grid">
               {filteredCourses.map((course) => (
-                <CandidateCourseCard
+                <CourseCard
                   key={course._id}
                   course={course}
                   bucketUrl={bucketUrl}
                   onPlayVideo={handleVideoClick}
                   onShare={handleShare}
-                  onRequestCallback={handleRequestCallback}
+                  videoModalTarget="#videoModal"
                 />
               ))}
             </div>
           ) : (
-            <div className="csc-empty">
-              <h3>No courses found</h3>
-              <p>Try adjusting your search or filters.</p>
-            </div>
+            <EmptyState title="No courses found">Try adjusting your search or filters.</EmptyState>
           )}
         </section>
 
@@ -463,43 +348,6 @@ const SearchCourses = () => {
 .csc-chip span { margin-left:6px; opacity:.85; font-size:11px; }
 .csc-chip-sm { padding:6px 12px; font-size:11px; }
 .csc-chip.active { background:linear-gradient(90deg, var(--csc-cyan), var(--csc-red)); color:#fff; border-color:transparent; }
-.csc-grid { display:grid; grid-template-columns:1fr; gap:16px; }
-@media (min-width:768px) { .csc-grid { grid-template-columns:repeat(2, 1fr); } }
-@media (min-width:1200px) { .csc-grid { grid-template-columns:repeat(3, 1fr); } }
-.csc-card { background:#fff; border:1px solid color-mix(in srgb, var(--csc-accent, var(--csc-cyan)) 22%, var(--csc-border)); border-radius:16px; overflow:hidden; position:relative; display:flex; flex-direction:column; min-height:100%; box-shadow:0 10px 28px color-mix(in srgb, var(--csc-accent, var(--csc-cyan)) 12%, rgba(0,0,0,.06)); transition:transform .25s ease, box-shadow .25s ease; }
-.csc-card:hover { transform:translateY(-3px); box-shadow:0 14px 36px color-mix(in srgb, var(--csc-accent, var(--csc-cyan)) 18%, rgba(0,0,0,.08)); }
-.csc-grid .csc-card:nth-child(4n + 1) { --csc-accent:var(--csc-cyan); border-radius:14px 20px 14px 16px; }
-.csc-grid .csc-card:nth-child(4n + 2) { --csc-accent:var(--csc-red); border-radius:18px 12px 22px 14px; }
-.csc-grid .csc-card:nth-child(4n + 3) { --csc-accent:color-mix(in srgb, var(--csc-cyan) 55%, var(--csc-red)); border-radius:12px 18px 14px 20px; }
-.csc-grid .csc-card:nth-child(4n) { --csc-accent:color-mix(in srgb, var(--csc-red) 70%, #7c3aed); border-radius:18px 14px 16px 18px; }
-.csc-card::before { content:""; position:absolute; top:0; left:0; right:0; height:4px; background:linear-gradient(90deg, var(--csc-accent, var(--csc-cyan)), transparent); z-index:2; pointer-events:none; }
-.csc-thumb { height:160px; background:#eef3f8; position:relative; overflow:hidden; }
-.csc-thumb > img, .csc-thumb-media img:first-child { width:100%; height:100%; object-fit:cover; display:block; }
-.csc-thumb-media { display:block; width:100%; height:100%; padding:0; border:none; background:transparent; cursor:pointer; position:relative; }
-.csc-play { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); width:52px; height:52px; z-index:1; pointer-events:none; }
-.csc-badge { position:absolute; left:12px; top:12px; z-index:3; font-size:10px; font-weight:600; text-transform:uppercase; padding:6px 10px; border-radius:999px; border:1px solid var(--csc-border); background:rgba(255,255,255,.92); color:var(--csc-text); }
-.csc-fee-badge { position:absolute; right:12px; bottom:12px; z-index:3; font-size:10px; font-weight:600; padding:6px 10px; border-radius:999px; background:rgba(255,255,255,.92); border:1px solid var(--csc-border); }
-.csc-fee-badge--paid { color:var(--csc-red); }
-.csc-body { padding:12px 12px 8px; display:flex; flex-direction:column; gap:8px; }
-.csc-title { font-size:16px; font-weight:700; color:var(--csc-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.csc-sector { font-size:12px; color:var(--csc-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.csc-meta { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-.csc-meta > div { display:flex; align-items:center; gap:6px; background:var(--csc-bg); border:1px solid var(--csc-border); border-radius:12px; padding:8px; min-width:0; }
-.csc-meta svg { width:18px; height:18px; min-width:18px; flex:0 0 18px; display:block; fill:#0d2146; }
-.csc-meta span { font-size:12px; font-weight:500; color:var(--csc-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-.csc-meta-wide { grid-column:1 / -1; }
-.csc-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-.csc-btn { border-radius:50px; font-weight:600; padding:8px 10px; font-size:12px; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; width:100%; }
-.csc-btn-fill { background:var(--csc-navy); color:#fff; border:1px solid var(--csc-navy); }
-.csc-btn-fill:hover { background:var(--csc-navy-2); color:#fff; }
-.csc-btn-outline { background:#fff; color:var(--csc-navy); border:1px solid var(--csc-navy); }
-.csc-btn-outline:hover { background:var(--csc-navy-2); color:#fff; }
-.csc-callback { margin-top:2px; }
-.csc-footer { background:var(--csc-navy); text-align:center; padding:8px 10px; margin-top:auto; }
-.csc-learn { display:inline-flex; align-items:center; justify-content:center; gap:6px; text-decoration:none; color:#fff; font-size:13px; font-weight:600; }
-.csc-learn img { width:18px; height:auto; display:block; }
-.csc-empty { text-align:center; padding:48px 16px; color:var(--csc-muted); }
-.csc-empty h3 { color:var(--csc-text); margin-bottom:8px; }
 `}</style>
 
 

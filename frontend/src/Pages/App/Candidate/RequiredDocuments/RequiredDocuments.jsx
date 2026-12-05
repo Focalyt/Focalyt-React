@@ -1,710 +1,352 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
-import moment from 'moment';
+import { Check, Circle, Clock, CloudUpload, Eye, FileText, GraduationCap, IdCard, Info, List, RotateCw, Send, X } from 'lucide-react';
 import { resolveMediaUrl } from '../../../../utils/resolveMediaUrl';
+import { EmptyState } from '../Partials/CandidateExplore';
+import './RequiredDocuments.css';
 
-const RequiredDocuments = () => {
-  const [mergedDocs, setMergedDocs] = useState([]);
-  const [uploadingDocId, setUploadingDocId] = useState(null);
+const extensions = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'];
+const acceptedFiles = extensions.map(extension => '.' + extension).join(',');
+const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const fileExtension = file => String(file || '').split(/[?#]/)[0].split('.').pop().toLowerCase();
+const fileSize = size => size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(size / 1024)) + ' KB';
 
-  const [selectedFiles, setSelectedFiles] = useState({});
-   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
-   const bucketUrl = process.env.REACT_APP_MIPIE_BUCKET_URL;
+function uploadedDate(value) {
+  const date = value && new Date(value);
+  return date && Number.isFinite(date.getTime()) ? dateFormat.format(date) : '';
+}
 
-   const documentBaseUrl = () => {
-     const backend = String(backendUrl || 'http://localhost:8080').replace(/\/$/, '');
-     const onLocalhost = typeof window !== 'undefined'
-       && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
-     return onLocalhost ? `${backend}/api/upload` : bucketUrl;
-   };
-  
-   const { courseId } = useParams(); // ✅ Get courseId from URL path
- 
-   useEffect(() => {
-     if (courseId) {
-       fetchDocuments(courseId); // ✅ Use the correct courseId
-     }
-   }, [courseId]);
+function DocumentRow({ doc, index, file, error, progress, busy, onSelect, onRemove, onUpload, getFileUrl }) {
+  const input = useRef(null);
+  const latest = doc.uploads?.[doc.uploads.length - 1];
+  const status = latest?.status;
+  const rejected = status === 'Rejected';
+  const pending = status === 'Pending';
+  const name = doc.Name || doc.name || 'Required document';
+  const Icon = /aadhaar|aadhar|identity|passport/i.test(name)
+    ? IdCard : /certificate|marksheet|diploma|degree|class|10th|12th/i.test(name) ? GraduationCap : FileText;
+  const fileUrl = getFileUrl(latest?.fileUrl);
+  const isUploading = progress !== undefined;
+  const statusKind = file ? 'selected' : rejected ? 'rejected' : pending ? 'pending' : latest ? 'uploaded' : 'missing';
+  const statusLabel = {
+    selected: isUploading ? 'Uploading' : 'Ready to submit',
+    rejected: 'Rejected', pending: 'Pending', uploaded: 'Uploaded', missing: 'Not Uploaded',
+  }[statusKind];
+  const StatusIcon = statusKind === 'uploaded' ? Check : statusKind === 'missing' ? Circle : Clock;
 
-  const fetchDocuments = async (id) => {
-    try {
-      console.log(id)
-      const response = await axios.get(`${backendUrl}/candidate/reqDocs/${id}`, {
-        headers: { 'x-auth': localStorage.getItem('token') }
+  return (
+    <>
+      <tr role="row" className="course-document-row">
+        <td className="course-document-number" role="cell">{index + 1}</td>
+        <th className="course-document-name" scope="row" role="rowheader">
+          <div>
+            <span className="course-document-icon"><Icon size={21} aria-hidden="true" /></span>
+            <strong>{name}</strong>
+          </div>
+        </th>
+        <td className="course-document-description" role="cell">
+          {doc.description || <span aria-hidden="true">&mdash;</span>}
+        </td>
+        <td className="course-document-state" role="cell">
+          <span className={'course-document-status is-' + statusKind}>
+            <StatusIcon size={15} aria-hidden="true" />{statusLabel}
+          </span>
+          {statusKind === 'pending' && <span className="visually-hidden">Awaiting verification</span>}
+        </td>
+        <td className="course-document-action" role="cell"
+          onDragOver={event => event.preventDefault()}
+          onDrop={event => {
+            event.preventDefault();
+            if (!busy) onSelect(doc._id, event.dataTransfer.files[0]);
+          }}>
+          <input ref={input} className="visually-hidden" type="file" accept={acceptedFiles} tabIndex={-1}
+            aria-label={'Choose file for ' + name} disabled={busy} onChange={event => {
+              onSelect(doc._id, event.currentTarget.files[0]);
+              event.currentTarget.value = '';
+            }} />
+
+          <div className="course-document-actions">
+            {fileUrl && <a className="candidate-explore-button" href={fileUrl} target="_blank" rel="noreferrer"
+              aria-label={'View ' + name}><Eye size={16} aria-hidden="true" /> View</a>}
+            {file ? (
+              <button type="button" className="candidate-explore-button candidate-explore-button--primary" disabled={busy}
+                onClick={() => onUpload([doc])}><Send size={17} aria-hidden="true" />{isUploading ? 'Submitting…' : 'Submit'}</button>
+            ) : (
+              <button type="button" className={'candidate-explore-button' + (!latest ? ' candidate-explore-button--primary' : '')}
+                disabled={busy} onClick={() => input.current?.click()}>
+                {latest ? <RotateCw size={16} aria-hidden="true" /> : <CloudUpload size={17} aria-hidden="true" />}
+                {latest ? 'Replace' : 'Upload File'}
+              </button>
+            )}
+          </div>
+        </td>
+      </tr>
+
+      {(file || error || (rejected && latest.reason)) && (
+        <tr className="course-document-feedback" role="row">
+          <td colSpan={5} role="cell">
+            {file && (
+              <div className="course-document-selection">
+                <FileText size={19} aria-hidden="true" />
+                <div>
+                  <strong>{file.name}</strong>
+                  <p>{isUploading ? (progress < 100 ? 'Uploading ' + progress + '%' : 'Saving document…') : fileSize(file.size)}</p>
+                  {isUploading && <progress className="course-document-progress" max="100" value={progress} aria-label={'Uploading ' + name} />}
+                </div>
+                <button className="candidate-explore-button" type="button" disabled={busy}
+                  onClick={() => onRemove(doc._id)} aria-label={'Remove selected file for ' + name}><X size={17} aria-hidden="true" /></button>
+              </div>
+            )}
+            {rejected && latest.reason && <p className="course-document-error">{latest.reason}</p>}
+            {error && <p className="course-document-error" role="alert">{error}</p>}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function DocumentHistory({ documents, getFileUrl }) {
+  const history = useRef(null);
+  useEffect(() => {
+    history.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
+
+  return (
+    <section ref={history} className="course-document-history" id="course-document-history" aria-labelledby="course-document-history-title">
+      <h3 id="course-document-history-title">Upload History</h3>
+      {documents.filter(doc => doc.uploads?.length).map(doc => (
+        <div key={doc._id}>
+          <h4>{doc.Name || doc.name}</h4>
+          <ul>
+            {[...doc.uploads].reverse().map((upload, index) => {
+              const url = getFileUrl(upload.fileUrl);
+              return <li key={upload._id || index}>
+                <span>{[uploadedDate(upload.uploadedAt), upload.status, upload.reason].filter(Boolean).join(' · ')}</span>
+                {url && <a href={url} target="_blank" rel="noreferrer" aria-label={'View file for ' + (doc.Name || doc.name)}>View file</a>}
+              </li>;
+            })}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function CourseDocumentUploader({ courseId }) {
+  const [documents, setDocuments] = useState([]);
+  const [status, setStatus] = useState('loading');
+  const [files, setFiles] = useState({});
+  const [errors, setErrors] = useState({});
+  const [upload, setUpload] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [showHistory, setShowHistory] = useState(false);
+  const [showSubmission, setShowSubmission] = useState(false);
+  const request = useRef(null);
+  const inProgress = useRef(false);
+  const backend = process.env.REACT_APP_MIPIE_BACKEND_URL;
+  const bucketUrl = process.env.REACT_APP_MIPIE_BUCKET_URL;
+  const localHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+  const documentBase = localHost ? (backend || 'http://localhost:8080').replace(/\/$/, '') + '/api/upload' : bucketUrl;
+  const endpoint = backend + '/candidate/reqDocs/' + courseId;
+  const getFileUrl = value => resolveMediaUrl(documentBase, value);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request.current = controller;
+    axios.get(endpoint, { headers: { 'x-auth': localStorage.getItem('token') }, signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(data?.mergedDocs)) {
+          setStatus('error');
+          return;
+        }
+        setDocuments(data.mergedDocs);
+        setStatus('ready');
+      }).catch(() => {
+        if (!controller.signal.aborted) setStatus('error');
       });
-      setMergedDocs(response.data.mergedDocs || []);
-      console.log('Merge docs',)
-    } catch (error) {
-      console.error("Error fetching documents:", error);
+    return () => controller.abort();
+  }, [endpoint]);
+
+  const setFile = (docId, file) => {
+    if (!file || inProgress.current) return;
+    const valid = extensions.includes(fileExtension(file.name));
+    setErrors(current => ({ ...current, [docId]: valid ? '' : 'Choose a PDF, DOC, DOCX, JPG or PNG file.' }));
+    if (valid) {
+      setShowSubmission(false);
+      setFiles(current => ({ ...current, [docId]: file }));
     }
   };
 
-  const validateFile = (files, docId) => {
-    const allowedExtensions = ["pdf", "doc", "docx", "jpg", "jpeg", "png"];
-    
-    for (let i = 0; i < files.length; i++) {
-      const fileExtension = files[i].name.split('.').pop().toLowerCase();
-      if (!allowedExtensions.includes(fileExtension)) {
-        alert("Please upload only PDF, DOC, DOCX, JPG, JPEG, or PNG files!");
-        return false;
+  const removeFile = docId => {
+    setFiles(current => {
+      const next = { ...current };
+      delete next[docId];
+      return next;
+    });
+    setErrors(current => ({ ...current, [docId]: '' }));
+  };
+
+  const uploadFiles = async selected => {
+    if (inProgress.current || !request.current) return;
+    const signal = request.current.signal;
+    const headers = { 'x-auth': localStorage.getItem('token') };
+    inProgress.current = true;
+    setBusy(true);
+    setShowSubmission(false);
+    setRefreshError(false);
+    setNotice('');
+    let successes = 0;
+
+    try {
+      // Keep writes sequential because each upload appends to the same application.
+      for (const doc of selected) {
+        if (!files[doc._id] || signal.aborted) continue;
+        setUpload({ id: doc._id, progress: 0 });
+        setErrors(current => ({ ...current, [doc._id]: '' }));
+        const form = new FormData();
+        form.append('file', files[doc._id]);
+        form.append('docsName', doc.Name || doc.name);
+        form.append('courseId', courseId);
+        form.append('docsId', doc._id);
+
+        try {
+          const { data } = await axios.post(endpoint, form, {
+            headers, signal,
+            onUploadProgress: ({ loaded, total }) => {
+              if (total && !signal.aborted) {
+                const progress = Math.min(100, Math.round(loaded * 100 / total));
+                setUpload(current => current?.id === doc._id ? { ...current, progress } : current);
+              }
+            },
+          });
+          if (signal.aborted) return;
+          if (!data?.status) throw new Error(data?.message || 'The upload could not be completed.');
+          if (Array.isArray(data.data?.uploadedDocs)) {
+            const uploads = data.data.uploadedDocs.filter(item => String(item.docsId) === String(doc._id));
+            setDocuments(current => current.map(item => item._id === doc._id ? { ...item, uploads } : item));
+          }
+          removeFile(doc._id);
+          successes += 1;
+        } catch (error) {
+          if (signal.aborted) return;
+          setErrors(current => ({ ...current, [doc._id]: error.response?.data?.message || 'Upload failed. Try again.' }));
+        }
+      }
+
+      if (successes && !signal.aborted) {
+        setNotice(successes === 1 ? 'Document uploaded for review.' : successes + ' documents uploaded for review.');
+        try {
+          const { data } = await axios.get(endpoint, { headers, signal });
+          if (!signal.aborted && Array.isArray(data?.mergedDocs)) setDocuments(data.mergedDocs);
+        } catch {
+          if (!signal.aborted) setRefreshError(true);
+        }
+      }
+    } finally {
+      inProgress.current = false;
+      if (!signal.aborted) {
+        setUpload(null);
+        setBusy(false);
       }
     }
-    
-    return true;
   };
 
-  const handleFileChange = (e, docId) => {
-    const files = e.target.files;
-    
-    if (validateFile(files, docId)) {
-      setSelectedFiles({
-        ...selectedFiles,
-        [docId]: files[0]
-      });
-    } else {
-      e.target.value = "";
-      setSelectedFiles({
-        ...selectedFiles,
-        [docId]: null
-      });
-    }
-  };
-
-  const removeFile = (docId) => {
-    setSelectedFiles({
-      ...selectedFiles,
-      [docId]: null
-    });
-    // Reset the file input
-    const fileInput = document.getElementById(`${docId}docPopUp`);
-    if (fileInput) fileInput.value = "";
-  };
-
-  const uploadFile = async (docName, docId) => {
-    if (!courseId) {
-      alert("Error: Course ID is not available.");
-      return;
-    }
-
-    const file = selectedFiles[docId];
-    if (!file) {
-      alert("Please select a file before uploading.");
-      return;
-    }
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("docsName", docName);
-    formData.append("courseId", courseId);
-    formData.append("docsId", docId);
-
-    try {
-      setUploadingDocId(docId);
-      await axios.post(`${backendUrl}/candidate/reqDocs/${courseId}`, formData, {
-        headers: {
-          'x-auth': localStorage.getItem('token'),
-          'Content-Type': 'multipart/form-data'
-        }
-      });
-      alert("Your documents uploaded successfully");
-      fetchDocuments(courseId);
-      removeFile(docId);
-    } catch (error) {
-      console.error("Error uploading file:", error);
-      alert("Error uploading file. Please try again.");
-    }
-    finally {
-      setUploadingDocId(null); // ✅ Hide loader after process
-    }
-  };
-
-  const toggleStatusView = (docId) => {
-    const element = document.getElementById(`collapseOne${docId}`);
-    if (element) {
-      element.style.display = element.style.display === "none" ? "block" : "none";
-    }
-  };
-
-  const openPopup = (docId) => {
-    const popup = document.getElementById(`popup${docId}`);
-    if (popup) popup.classList.remove('d-none');
-  };
-
-  const closePopup = (docId) => {
-    const popup = document.getElementById(`popup${docId}`);
-    if (popup) popup.classList.add('d-none');
-  };
-
-  const getFileIcon = (filename) => {
-    const extension = filename.split('.').pop().toLowerCase();
-    switch (extension) {
-      case 'pdf': return 'PDF';
-      case 'doc':
-      case 'docx': return 'DOC';
-      default: return 'FILE';
-    }
-  };
-
-  const truncateFilename = (filename) => {
-    if (filename.length > 15) {
-      const extension = filename.split('.').pop();
-      const name = filename.substring(0, filename.length - extension.length - 1);
-      return name.substring(0, 10) + '...' + '.' + extension;
-    }
-    return filename;
-  };
-
-  const renderFilePreview = (docId) => {
-    const file = selectedFiles[docId];
-    if (!file) return null;
-    
-    if (file.type.startsWith("image/")) {
-      return (
-        <div className="preview-item">
-          <img 
-            src={URL.createObjectURL(file)} 
-            alt={file.name} 
-          />
-          <div className="remove-btn" onClick={() => removeFile(docId)}>×</div>
-          <div className="file-name">{truncateFilename(file.name)}</div>
-        </div>
-      );
-    } else {
-      const fileIcon = getFileIcon(file.name);
-      return (
-        <div className="preview-item">
-          <div className="preview-icon">{fileIcon}</div>
-          <div className="remove-btn" onClick={() => removeFile(docId)}>×</div>
-          <div className="file-name">{truncateFilename(file.name)}</div>
-        </div>
-      );
+  const uploaded = documents.filter(doc => doc.uploads?.length && doc.uploads[doc.uploads.length - 1].status !== 'Rejected').length;
+  const percentage = documents.length ? Math.round(uploaded * 100 / documents.length) : 0;
+  const selected = documents.filter(doc => files[doc._id]);
+  const awaitingReview = documents.some(doc => doc.uploads?.[doc.uploads.length - 1]?.status === 'Pending');
+  const submitDocuments = () => {
+    if (selected.length > 0) {
+      uploadFiles(selected);
+    } else if (uploaded > 0) {
+      // The upload endpoint already sends each saved document for review.
+      setShowSubmission(true);
     }
   };
 
   return (
-    <>
-          <div className="uploader-container">
-            <div className="uploader-header">Document Uploader</div>
+    <section className="course-document-uploader" aria-labelledby="course-uploader-title">
+      <header className="course-uploader-banner">
+        <span className="course-uploader-banner-icon"><CloudUpload size={29} aria-hidden="true" /></span>
+        <div>
+          <h2 id="course-uploader-title">Document Upload</h2>
+          <p>Upload and manage the required documents for your course application.</p>
+        </div>
+        <span className="course-uploader-banner-art" aria-hidden="true"><FileText size={74} /><CloudUpload size={40} /></span>
+      </header>
 
-            <div id="documentContainer">
-              {mergedDocs.map((doc) => (
-                <React.Fragment key={doc._id}>
-                  <div className="doc-row">
-                    <div className="file-containers d-flex align-items-center gap-4">
-                      {(!doc.uploads || doc.uploads.length === 0) && (
-                        <div className="d-flex align-items-center gap-4 innerfile-container" style={{ gap: '20px' }}>
-                          <div className="align-items-center gap-4 innerfile-container" style={{ gap: '20px' }}>
-                            <span className="title m-0 text-capitalize">{doc.Name}</span>
-                            
-                            <div className="actionsbtn pt-2">
-                              <label htmlFor={`${doc._id}docPopUp`} className="button upload-btn">
-                                Choose File
-                                <input
-                                  type="file"
-                                  id={`${doc._id}docPopUp`}
-                                  className="file-inputs fileInput"
-                                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-                                  onChange={(e) => handleFileChange(e, doc._id)}
-                                />
-                              </label>
-                            </div>
-                            <div id={`${doc._id}image-preview`} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                              {renderFilePreview(doc._id)}
-                            </div>
-                          </div>
-                          
-                          <button
-  className="upload-btn mt-3"
-  onClick={() => uploadFile(doc.Name, doc._id)}
-  disabled={uploadingDocId === doc._id}
->
-  {uploadingDocId === doc._id ? (
-    <span className="spinner-border spinner-border-sm text-light" role="status" />
-  ) : (
-    'Upload'
-  )}
-</button>
-
-                        </div>
-                      )}
-                      
-                      {doc.uploads?.length > 0 && doc.uploads[doc.uploads.length - 1].status === 'Pending' && (
-                        <>
-                          <span className="text-success">
-                            Your {doc.Name} Already uploaded please check the status by click on the check status button
-                          </span>
-                          <div className="d-flex flex-wrap align-items-center justify-content-end">
-                            <button
-                              className="btn btn-link collapsed py-0 mx-0 filter-docs"
-                              onClick={() => toggleStatusView(doc._id)}
-                              data-doc-id={doc._id}
-                              alt="Filter"
-                            >
-                              Check Status
-                            </button>
-                          </div>
-                        </>
-                      )}
-                      
-                      {doc.uploads?.length > 0 && doc.uploads[doc.uploads.length - 1].status === 'Verified' && (
-                        <>
-                          <span className="text-success">
-                            Your {doc.Name} has been verified. Please check the status by click on the check status button
-                          </span>
-                          <div className="d-flex flex-wrap align-items-center justify-content-end">
-                            <button
-                              className="btn btn-link collapsed py-0 mx-0 filter-docs"
-                              onClick={() => toggleStatusView(doc._id)}
-                              data-doc-id={doc._id}
-                              alt="Filter"
-                            >
-                              Check Status
-                            </button>
-                          </div>
-                        </>
-                      )}
-
-                      {doc.uploads?.length > 0 && doc.uploads[doc.uploads.length - 1].status === 'Rejected' && (
-                        <>
-                          <span className="text-success">
-                            Your {doc.Name} has been rejected due to "{doc.uploads[doc.uploads.length - 1].reason}". 
-                            Please upload a new document for verification.
-                          </span>
-                          
-                          <div className="add-doc-container">
-                            <button className="upload-btn" onClick={() => openPopup(doc._id)}>
-                              Upload New Document
-                            </button>
-                          </div>
-                          <div className="d-flex flex-wrap align-items-center justify-content-end">
-                            <button
-                              className="btn btn-link collapsed py-0 mx-0 filter-docs"
-                              onClick={() => toggleStatusView(doc._id)}
-                              data-doc-id={doc._id}
-                              alt="Filter"
-                            >
-                              Check Status
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Status Table */}
-                  <div id={`collapseOne${doc._id}`} style={{ display: 'none' }}>
-                    <div className="pl-xl-0 pr-xl-1 pl-lg-0 pr-lg-1 pl-md-0 pr-md-1 px-sm-0 px-0 mx-auto">
-                      <div className="table-content shadow-cashback shadow-cashback">
-                        <div className="tab_head font-weight-bolder py-1 px-1">
-                          Uploaded Document
-                        </div>
-                        
-                        <table className="table table-responsive">
-                          <thead>
-                            <tr className="tab_row docs--rows">
-                              <th scope="col" width="10%">S.No</th>
-                              <th scope="col" width="10%">Date</th>
-                              <th scope="col" width="20%">View</th>
-                              <th scope="col" width="35%">Verification Status</th>
-                              <th scope="col" width="30%">Reason (If rejected)</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {doc.uploads?.map((upload, index) => (
-                              <tr className="docs--rows" key={index}>
-                                <td>{index + 1}</td>
-                                <td>{moment(upload.uploadedAt).format('DD/MM/YYYY HH:mm:ss')}</td>
-                                <td>
-                                  <a
-                                    href={resolveMediaUrl(documentBaseUrl(), upload.fileUrl)}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="btn btn-primary"
-                                  >
-                                    VIEW
-                                  </a>
-                                </td>
-                                <td>
-                                  <span className="status">{upload.status}</span>
-                                </td>
-                                <td>
-                                  {upload.reason || 'NA'}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Popup for uploading new document */}
-                  <div id={`popup${doc._id}`} className="file-container2 trans_parent d-none">
-                    <div className="popupModel">
-                      <span onClick={() => closePopup(doc._id)} className="close">X</span>
-                      <div className="contents">
-                        <span className="title m-0">{doc.Name}</span>
-                        <p className="message">
-                          Select a file to upload from your computer or device.
-                        </p>
-
-                        <div className="actions">
-                          <label htmlFor={`${doc._id}docPopUp`} className="button upload-btn">
-                            Choose File
-                            <input
-                              type="file"
-                              id={`${doc._id}docPopUp`}
-                              className="file-input fileInput"
-                              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-                              onChange={(e) => handleFileChange(e, doc._id)}
-                            />
-                          </label>
-                        </div>
-                        <div id={`${doc._id}image-preview`} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                          {renderFilePreview(doc._id)}
-                        </div>
-                      </div>
-                      <button
-                        className="upload-btn upload-new-btn"
-                        onClick={() => uploadFile(doc.Name, doc._id)}
-                      >
-                        Upload
-                      </button>
-                    </div>
-                  </div>
-                </React.Fragment>
-              ))}
-            </div>
+      {documents.length > 0 && (
+        <div className="course-uploader-completion">
+          <div className="course-uploader-ring" style={{ '--document-completion': percentage + '%' }}>
+            <strong>{percentage}%</strong>
           </div>
-      
-      <style>{`
-        .trans_parent {
-          background-color: rgba(0, 0, 0, 0.5);
-          width: 100%;
-          height: 100%;
-          position: absolute;
-          z-index: 12;
-          top: 50%;
-          left: 50%;
-          transform: translate(-50%, -50%);
-        }
+          <div><h3>Documents Completed</h3><p>{uploaded} of {documents.length} documents uploaded</p></div>
+          <progress className="course-document-progress" max={documents.length} value={uploaded} aria-label="Documents completed" />
+          <span className="course-uploader-total"><FileText size={17} aria-hidden="true" />{documents.length} Documents Total</span>
+        </div>
+      )}
 
-        .popupModel {
-          position: relative;
-          background: white;
-          max-width: 400px;
-          margin: 85px auto;
-          padding: 20px;
-          border-radius: 8px;
-          box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
-          width: 100%;
-          text-align: center;
-        }
+      {notice && <p className="course-uploader-notice" role="status">{notice}</p>}
+      {refreshError && <p className="course-document-error" role="alert">The latest document status could not be refreshed.</p>}
+      {status === 'loading' && <p role="status">Loading required documents…</p>}
+      {status === 'error' && <EmptyState title="Could not load required documents" />}
+      {status === 'ready' && documents.length === 0 && <EmptyState title="No documents required for this course" />}
 
-        .contents > *,
-        .popupModel > * {
-          padding: 0.875em;
-        }
+      {documents.length > 0 && (
+        <div className="course-uploader-list">
+          <table className="course-document-table" aria-label="Required documents" role="table">
+            <thead role="rowgroup"><tr role="row">
+              <th scope="col" role="columnheader">#</th>
+              <th scope="col" role="columnheader">Required Document</th>
+              <th scope="col" role="columnheader">Description</th>
+              <th scope="col" role="columnheader">Status</th>
+              <th scope="col" role="columnheader">Action</th>
+            </tr></thead>
+            <tbody role="rowgroup">
+              {documents.map((doc, index) => (
+                <DocumentRow key={doc._id} doc={doc} index={index} file={files[doc._id]} error={errors[doc._id]}
+                  progress={upload?.id === doc._id ? upload.progress : undefined} busy={busy}
+                  onSelect={setFile} onRemove={removeFile} onUpload={uploadFiles} getFileUrl={getFileUrl} />
+              ))}
+            </tbody>
+          </table>
 
-        .title {
-          font-size: 1.25em;
-          font-weight: 600;
-          line-height: 1.2;
-          justify-content: center;
-        }
+          <footer className="course-uploader-footer">
+            <p><Info size={17} aria-hidden="true" /><span>PDF, DOC, DOCX, JPG and PNG accepted</span></p>
+            <div>
+              <button type="button" className="candidate-explore-button" disabled={!documents.some(doc => doc.uploads?.length)}
+                aria-expanded={showHistory} aria-controls={showHistory ? 'course-document-history' : undefined}
+                onClick={() => setShowHistory(value => !value)}>
+                <List size={17} aria-hidden="true" />{showHistory ? 'Hide Upload History' : 'View All Documents'}
+              </button>
+              <button type="button" className="candidate-explore-button candidate-explore-button--primary"
+                disabled={busy || (selected.length === 0 && uploaded === 0)} onClick={submitDocuments}>
+                <Send size={17} aria-hidden="true" />{busy ? 'Submitting…' : 'Submit Documents'}
+              </button>
+              {selected.length > 0 && <button type="button" className="candidate-explore-button" disabled={busy}
+                onClick={() => { setFiles({}); setErrors({}); }}>Clear Selection</button>}
+            </div>
+            {showSubmission && (
+              <p className="course-uploader-submission" role="status">
+                <Check size={17} aria-hidden="true" />
+                {awaitingReview ? 'Your uploaded documents are saved. Pending documents are awaiting verification.' : 'Your uploaded documents are saved.'}
+              </p>
+            )}
+          </footer>
+        </div>
+      )}
 
-        .message {
-          line-height: 1.2;
-          text-align: center;
-        }
-
-        .actions {
-          display: flex;
-          align-items: center;
-          flex-wrap: wrap;
-        }
-
-        .upload-btn {
-          background-color: transparent;
-          border: 0.125rem dashed hsla(223, 10%, 50%, 0.4);
-          flex: 1;
-          padding: 0.375rem 2rem;
-        }
-
-        .upload-btn:hover {
-          background-color: hsla(223, 10%, 60%, 0.2);
-        }
-
-        .upload-new-btn {
-          position: relative;
-          z-index: 13;
-        }
-
-        .close {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          background-color: rgb(226, 94, 54);
-          height: 30px;
-          width: 30px;
-          border-radius: 50%;
-          position: absolute;
-          right: 10px;
-          top: 10px;
-          color: #fff;
-          font-weight: bold;
-          cursor: pointer;
-          z-index: 13;
-        }
-
-        .result {
-          margin-top: 4px;
-          background-color: rgba(0, 140, 255, 0.062);
-          display: flex;
-          align-items: center;
-          position: relative;
-          border-radius: 1em;
-        }
-
-        .file-uploaded {
-          font-weight: 300;
-        }
-
-        .file-uploaded::before {
-          position: absolute;
-          content: "X";
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          background-color: rgba(26, 7, 1, 0.212);
-          height: 30px;
-          width: 30px;
-          border-radius: 50%;
-          right: 10px;
-          top: 10px;
-          color: rgb(255, 255, 255);
-          font-weight: bold;
-          cursor: pointer;
-        }
-
-        .file-uploaded:hover::before {
-          background-color: rgba(233, 40, 6, 0.664);
-        }
-
-        .uploader-container {
-          background-color: #ffffff;
-          border-radius: 12px;
-          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
-          overflow: hidden;
-          margin: 20px auto;
-          max-width: 900px;
-        }
-
-        .uploader-header {
-          background: linear-gradient(135deg, #6b45a9, #e83a5f);
-          color: white;
-          padding: 20px;
-          text-align: center;
-          font-size: 24px;
-          font-weight: 600;
-        }
-
-        .doc-row {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 15px;
-          padding: 25px;
-          border-bottom: 1px solid #eaeaea;
-          background-color: #f8f9fa;
-          transition: all 0.3s ease;
-        }
-
-        .doc-row:hover {
-          background-color: #f0f7ff;
-          transform: translateY(-2px);
-        }
-
-        .field-label {
-          display: block;
-          margin-bottom: 8px;
-          color: #2c3e50;
-          font-weight: 600;
-          font-size: 14px;
-          white-space: nowrap;
-        }
-
-        .file-containers {
-          flex: 1 1 250px;
-          position: relative;
-          gap: 40px;
-        }
-
-        .file-input-label {
-          display: block;
-          position: relative;
-          width: 100%;
-          height: 45px;
-          background-color: #f0f0f0;
-          border: 2px solid #e0e0e0;
-          border-radius: 6px;
-          text-align: center;
-          line-height: 45px;
-          cursor: pointer;
-          overflow: hidden;
-          color: #555;
-          font-weight: 500;
-          transition: all 0.3s;
-          margin: 0 !important;
-          transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.1s ease;
-        }
-
-        .file-input-label:hover {
-          background-color: #e8e8e8;
-          border-color: #d0d0d0;
-        }
-
-        .file-input-label:active {
-          transform: scale(0.98);
-        }
-
-        .file-input {
-          position: absolute;
-          top: 0;
-          left: 0;
-          width: 100%;
-          height: 100%;
-          opacity: 0;
-          cursor: pointer;
-        }
-
-        .upload-btn {
-          background: linear-gradient(135deg, #6b45a9, #e83a5f);
-          color: white;
-          border: none;
-          border-radius: 6px;
-          padding: 12px 15px;
-          font-size: 14px;
-          font-weight: 600;
-          cursor: pointer;
-          transition: all 0.3s;
-          box-shadow: 0 3px 10px rgba(107, 69, 169, 0.3);
-          transition: background 0.3s ease, transform 0.2s ease, box-shadow 0.3s ease;
-        }
-
-        .upload-btn:hover {
-          background: linear-gradient(135deg, #5d3b93, #d62e50);
-          box-shadow: 0 5px 15px rgba(232, 58, 95, 0.4);
-        }
-
-        .upload-btn:active {
-          transform: translateY(0);
-        }
-
-        .add-doc-container {
-          display: flex;
-          align-items: center;
-        }
-
-        #image-preview {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 10px;
-          margin-top: 15px;
-          min-height: 60px;
-        }
-
-        .preview-item {
-          position: relative;
-          display: inline-block;
-          margin-right: 10px;
-          margin-bottom: 10px;
-          transition: opacity 0.3s ease, transform 0.3s ease;
-        }
-
-        .preview-item img,
-        .preview-item video {
-          width: 80px;
-          height: 80px;
-          border-radius: 8px;
-          object-fit: cover;
-          border: 1px solid #ddd;
-          box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
-          transition: transform 0.2s ease;
-        }
-
-        .preview-item .preview-icon {
-          width: 80px;
-          height: 80px;
-          border-radius: 8px;
-          background-color: #f5f5f5;
-          border: 1px solid #ddd;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: #555;
-          font-weight: bold;
-          font-size: 12px;
-          text-align: center;
-          box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
-          transition: transform 0.2s ease, box-shadow 0.2s ease;
-        }
-
-        .remove-btn {
-          position: absolute;
-          top: -8px;
-          right: -8px;
-          background: #ff5252;
-          color: white;
-          border-radius: 50%;
-          width: 22px;
-          height: 22px;
-          font-size: 12px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          border: 2px solid white;
-          box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
-          transition: all 0.2s;
-          transition: background-color 0.2s ease, transform 0.2s ease;
-        }
-
-        .remove-btn:hover {
-          background: #ff0000;
-          transform: scale(1.1);
-        }
-
-        .file-name {
-          font-size: 12px;
-          color: #555;
-          max-width: 80px;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-          text-align: center;
-          margin-top: 5px;
-        }
-
-        .table-responsive {
-          overflow-x: auto;
-        }
-
-        @media (max-width: 768px) {
-          .upload-btn {
-            width: 100%;
-            margin-top: 15px;
-          }
-          .innerfile-container {
-            flex-direction: column;
-          }
-          .docs--rows th, .docs--rows td {
-            white-space: nowrap;
-          }
-        }
-      `}</style>
-    </>
+      {showHistory && <DocumentHistory documents={documents} getFileUrl={getFileUrl} />}
+    </section>
   );
-};
+}
 
-export default RequiredDocuments;
+export default function RequiredDocuments() {
+  const { courseId } = useParams();
+  return <CourseDocumentUploader key={courseId} courseId={courseId} />;
+}

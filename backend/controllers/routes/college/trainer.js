@@ -1279,7 +1279,37 @@ const mapAttendanceRowForClient = (record) => {
 		mobile: candidate.mobile || '-',
 		status: record.status || 'Not Marked',
 		remarks: record.remarks || '',
+		attendanceMode: record.attendanceMode || '',
+		periods: Array.isArray(record.periods)
+			? record.periods.map((period) => ({
+				name: period.name || '',
+				startTime: period.startTime || '',
+				endTime: period.endTime || '',
+				status: period.status || 'Not Marked',
+			}))
+			: [],
 	};
+};
+
+const normalizeAttendancePeriods = (periods) => {
+	if (!Array.isArray(periods)) return [];
+	const allowed = ['Present', 'Absent', 'Not Marked'];
+	return periods
+		.map((period) => ({
+			name: String(period?.name || '').trim(),
+			startTime: String(period?.startTime || '').trim(),
+			endTime: String(period?.endTime || '').trim(),
+			status: allowed.includes(period?.status) ? period.status : 'Not Marked',
+		}))
+		.filter((period) => period.name);
+};
+
+const statusFromPeriods = (periods, fallbackStatus) => {
+	const marked = periods.filter((period) => period.status === 'Present' || period.status === 'Absent');
+	if (!marked.length) return fallbackStatus;
+	if (periods.some((period) => period.status === 'Not Marked')) return 'Not Marked';
+	if (periods.every((period) => period.status === 'Present')) return 'Present';
+	return 'Absent';
 };
 
 router.get('/session-attendance/batch/:batchId', authorizeTrainingAccess, async (req, res) => {
@@ -1402,12 +1432,20 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 			});
 		}
 
+		const resolvedRows = [];
 		for (const row of rows) {
 			const appliedCourseId = String(row.appliedCourseId || row.id);
-			const status = allowedStatuses.includes(row.status) ? row.status : 'Not Marked';
+			const fallbackStatus = allowedStatuses.includes(row.status) ? row.status : 'Not Marked';
+			const periods = normalizeAttendancePeriods(row.periods);
+			const status = statusFromPeriods(periods, fallbackStatus);
+			const attendanceMode = row.attendanceMode === 'fixedSessions'
+				? 'fixedSessions'
+				: (row.attendanceMode === 'fullDay' ? 'fullDay' : '');
+			const periodMarked = periods.some((period) => period.status === 'Present' || period.status === 'Absent');
 			const enrollment = enrollmentById.get(appliedCourseId);
+			resolvedRows.push({ ...row, status });
 
-			if (status === 'Not Marked') {
+			if (status === 'Not Marked' && !periodMarked) {
 				await SessionAttendance.deleteOne({
 					session: sessionId,
 					appliedCourse: appliedCourseId,
@@ -1423,6 +1461,8 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 							batch: batchId,
 							candidate: enrollment._candidate?._id || enrollment._candidate,
 							status,
+							attendanceMode,
+							periods,
 							remarks: (row.remarks || '').trim(),
 							attendanceDate,
 							markedBy: user._id,
@@ -1444,8 +1484,8 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 			}
 		}
 
-		const present = rows.filter((row) => row.status === 'Present').length;
-		const absent = rows.filter((row) => row.status === 'Absent').length;
+		const present = resolvedRows.filter((row) => row.status === 'Present').length;
+		const absent = resolvedRows.filter((row) => row.status === 'Absent').length;
 		const total = rows.length;
 		const attendancePercent = total > 0 ? Number(((present / total) * 100).toFixed(1)) : 0;
 
@@ -1771,9 +1811,11 @@ const mapDailyReport = (doc) => {
 		reportDate: item.reportDateKey || '',
 		trainerId: item.trainer ? String(item.trainer) : '',
 		trainerName: item.trainerName || '',
+		projectId: item.project ? String(item.project) : '',
 		projectName: item.projectName || '',
 		location: item.centerName || '',
 		jobRole: item.jobRole || '',
+		courseId: item.course ? String(item.course) : '',
 		courseName: item.courseName || item.jobRole || '',
 		verticalName: item.verticalName || '',
 		templateId: item.template ? String(item.template) : '',

@@ -3,8 +3,11 @@ import { Bookmark, Calendar, MapPin, Users, X } from 'lucide-react';
 import { useClub } from '../../../../contexts/ClubContext';
 import { modeLabel } from '../../../../config/club/labels';
 import { studentCanActInClub } from '../../../../config/club/membership';
+import { useCandidateView } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
 
 export const ActivityDetailModal = ({ activity, onClose }) => {
+  const { inDashboard } = useCandidateView();
+  const details = React.useRef(null);
   const {
     state,
     mode,
@@ -14,6 +17,10 @@ export const ActivityDetailModal = ({ activity, onClose }) => {
     registerForActivity,
     cancelActivityRegistration,
   } = useClub();
+
+  React.useEffect(() => {
+    if (inDashboard && activity?.id) details.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [inDashboard, activity?.id]);
 
   if (!activity) return null;
 
@@ -29,11 +36,12 @@ export const ActivityDetailModal = ({ activity, onClose }) => {
 
   return (
     <div
-      className="fc-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
+      ref={details}
+      className={inDashboard ? 'candidate-dashboard-subsection' : 'fc-modal-backdrop'}
+      role={inDashboard ? 'region' : 'dialog'}
+      aria-modal={inDashboard ? undefined : true}
       aria-labelledby="activity-detail-modal-title"
-      onClick={onClose}
+      onClick={inDashboard ? undefined : onClose}
     >
       <div className="fc-modal-panel club-event-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="fc-modal-header">

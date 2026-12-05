@@ -8,6 +8,7 @@ import axios from 'axios';
 import { toast } from 'react-toastify';
 import { useWhatsAppContext } from '../../../../contexts/WhatsAppContext';
 import { useTranslation } from 'react-i18next';
+import './CollegeLayout.css';
 import {
   faUser, faUsers, faBookOpen, faPlusCircle, faEye, faShoppingCart, faChartLine, faUserFriends, faUserCheck, faBell,
   faHandshake, faTasks, faClipboardList, faFileUpload, faGraduationCap, faBuilding, faCalendarAlt, faCheckCircle,
@@ -721,7 +722,7 @@ function CollegeLayout({ children }) {
   }, [location.pathname]);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="college-layout-root min-h-screen flex flex-col">
       <style>{`
         @keyframes b2c-followup-badge-blink {
           0%, 100% { opacity: 1; filter: brightness(1); }
@@ -1658,6 +1659,14 @@ function CollegeLayout({ children }) {
                     </Link>
                   </li>
                   )}
+                  {(permissions?.permission_type === 'Admin' || permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_senior_trainer) && (
+                  <li className={`nav-item ${location.pathname === '/institute/new-training/attendance-configuration' ? 'active' : ''}`}>
+                    <Link to="/institute/new-training/attendance-configuration" onClick={() => handleSidebarClose()}>
+                      <FontAwesomeIcon icon={faCheckCircle} />
+                      <span className="menu-title">Attendance Config</span>
+                    </Link>
+                  </li>
+                  )}
                   {permissions?.permission_type === 'Admin' && (
                     <li className={`nav-item ${location.pathname === '/institute/meta-lead-ads' ? 'active' : ''}`}>
                       <Link to="/institute/meta-lead-ads" onClick={() => handleSidebarClose()}>
@@ -2173,6 +2182,9 @@ function CollegeLayout({ children }) {
   color: #333 !important;
   position: relative;
   width: 100%;
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
 }
 
 /* Regular menu items (without dropdown) */
@@ -2182,7 +2194,9 @@ function CollegeLayout({ children }) {
   border-left: 2px solid transparent;
   color: #666 !important;
   width: 100%;
-  display: block;
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
 }
 
 /* Active state for regular menu items */
@@ -2192,7 +2206,9 @@ function CollegeLayout({ children }) {
   color: #fff !important;
   font-weight: 500;
   width: 100%;
-  display: block;
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
 }
 
 .nav-item:not(.has-sub).active > a > span,

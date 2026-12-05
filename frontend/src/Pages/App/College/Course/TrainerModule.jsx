@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
+import {
+  applyBatchConfigToRows,
+  configWorkingDayMessage,
+  findAttendanceConfigForBatch,
+  rollupPeriodStatus,
+} from '../ProjectMangement/attendanceConfigStore';
 import TrainerTimetable from './TrainerTimetable';
 import DatePicker from 'react-date-picker';
 import 'react-date-picker/dist/DatePicker.css';
@@ -365,6 +372,8 @@ const mapApiAttendanceToClient = (groupedData = {}) => {
       mobile: row.mobile || '-',
       status: row.status || 'Not Marked',
       remarks: row.remarks || '',
+      attendanceMode: row.attendanceMode || '',
+      periods: Array.isArray(row.periods) ? row.periods : [],
       attendancePercent: '-',
     }));
   });
@@ -400,6 +409,13 @@ const getSessionAttendanceMeta = (session) => {
   }
 
   return { countable: true, reason: null, dateKey, label: '' };
+};
+
+const withConfigWorkingDay = (meta, config, session) => {
+  if (!meta?.countable) return meta;
+  const message = configWorkingDayMessage(config, parseSessionDateValue(session));
+  if (!message) return meta;
+  return { ...meta, countable: false, reason: 'not-working-day', label: message };
 };
 
 const getCountableSessions = (sessions = []) => (
@@ -1366,6 +1382,7 @@ const createSessionAttendanceRows = (session, students = [], existingRows = [], 
       name: student.name,
       mobile: student.mobile || '-',
       status: existing?.status || (useDummyStatuses ? dummyStatus : 'Not Marked'),
+      periods: Array.isArray(existing?.periods) ? existing.periods : [],
       remarks: existing?.remarks || '',
       attendancePercent: existing?.attendancePercent || student.attendance || '-',
       isDummy: !!student.isDummy || String(student.id).startsWith('ST'),
@@ -2459,6 +2476,8 @@ const AttendanceManagementModal = ({
   view,
   onViewChange,
   onStatusChange,
+  onPeriodStatusChange,
+  batchConfig = null,
   onClose,
   onSave,
   saving = false,
@@ -2868,6 +2887,27 @@ const AttendanceManagementModal = ({
                 <span>{(rows || []).length} students | {batchLabel} | {sessionDate}</span>
               </div>
               {sessionMeta?.label ? <p className="attendance-exclusion-note">{sessionMeta.label}</p> : null}
+              <p className="attendance-config-note">
+                {batchConfig ? (
+                  <>
+                    Using <strong>{batchConfig.name}</strong> configuration · {batchConfig.modeLabel}
+                    {batchConfig.mode === 'fullDay' && batchConfig.slots?.[0]
+                      ? ' · ' + (batchConfig.slots[0].startTime || '—') + ' to ' + (batchConfig.slots[0].endTime || '—')
+                      : ''}
+                    {batchConfig.mode === 'fixedSessions' && !batchConfig.slots?.length
+                      ? '. No periods are saved yet. Open Attendance Configuration and save this batch again.'
+                      : ''}
+                  </>
+                ) : (
+                  <>
+                    No attendance configuration for this batch.
+                    {' '}
+                    <Link to="/institute/new-training/attendance-configuration">Set it up</Link>
+                    {' '}
+                    so this session follows full day or fixed periods.
+                  </>
+                )}
+              </p>
               <div className="attendance-stat-grid">
                 <div className="attendance-stat-card attendance-stat-card--blue">
                   <strong>{stats.total}</strong>
@@ -2891,7 +2931,19 @@ const AttendanceManagementModal = ({
                   <thead>
                     <tr>
                       <th className="attendance-student-col">Student Information</th>
-                      <th>Status</th>
+                      {batchConfig?.mode === 'fixedSessions' && batchConfig.slots?.length ? (
+                        batchConfig.slots.map((slot) => (
+                          <th key={slot.name}>
+                            <span className="attendance-period-head">
+                              {slot.name}
+                              <small>{slot.startTime || '—'} to {slot.endTime || '—'}</small>
+                            </span>
+                          </th>
+                        ))
+                      ) : (
+                        <th>Status</th>
+                      )}
+                      {batchConfig?.mode === 'fixedSessions' && batchConfig.slots?.length ? <th>Overall</th> : null}
                       <th>Batch Attendance</th>
                     </tr>
                   </thead>
@@ -2899,23 +2951,56 @@ const AttendanceManagementModal = ({
                     {(rows || []).map((row, index) => (
                       <tr key={row.id} className="attendance-row">
                         <AttendanceStudentCell row={row} index={index} />
-                        <td>
-                          {readOnly ? (
+                        {batchConfig?.mode === 'fixedSessions' && batchConfig.slots?.length ? (
+                          batchConfig.slots.map((slot) => {
+                            const period = (row.periods || []).find((item) => item.name === slot.name);
+                            const status = period?.status || 'Not Marked';
+                            return (
+                              <td key={slot.name}>
+                                {readOnly ? (
+                                  <span className={`attendance-pill attendance-pill--${attendanceTone(status)}`}>
+                                    {status}
+                                  </span>
+                                ) : (
+                                  <select
+                                    className={`attendance-status-select attendance-status-select--${attendanceTone(status)}`}
+                                    value={status}
+                                    onChange={(event) => onPeriodStatusChange(row.id, slot.name, event.target.value)}
+                                  >
+                                    {ATTENDANCE_STATUSES.map((option) => (
+                                      <option key={option} value={option}>{option}</option>
+                                    ))}
+                                  </select>
+                                )}
+                              </td>
+                            );
+                          })
+                        ) : (
+                          <td>
+                            {readOnly ? (
+                              <span className={`attendance-pill attendance-pill--${attendanceTone(row.status)}`}>
+                                {row.status}
+                              </span>
+                            ) : (
+                              <select
+                                className={`attendance-status-select attendance-status-select--${attendanceTone(row.status)}`}
+                                value={row.status}
+                                onChange={(event) => onStatusChange(row.id, event.target.value)}
+                              >
+                                {ATTENDANCE_STATUSES.map((status) => (
+                                  <option key={status} value={status}>{status}</option>
+                                ))}
+                              </select>
+                            )}
+                          </td>
+                        )}
+                        {batchConfig?.mode === 'fixedSessions' && batchConfig.slots?.length ? (
+                          <td>
                             <span className={`attendance-pill attendance-pill--${attendanceTone(row.status)}`}>
                               {row.status}
                             </span>
-                          ) : (
-                            <select
-                              className={`attendance-status-select attendance-status-select--${attendanceTone(row.status)}`}
-                              value={row.status}
-                              onChange={(event) => onStatusChange(row.id, event.target.value)}
-                            >
-                              {ATTENDANCE_STATUSES.map((status) => (
-                                <option key={status} value={status}>{status}</option>
-                              ))}
-                            </select>
-                          )}
-                        </td>
+                          </td>
+                        ) : null}
                         <AttendancePercentCell
                           row={row}
                           students={students}
@@ -3273,9 +3358,13 @@ const SessionCard = ({
     }
   };
 
-  const sessionMeta = useMemo(
-    () => getSessionAttendanceMeta(activeSession),
+  const batchAttendanceConfig = useMemo(
+    () => findAttendanceConfigForBatch(activeSession?.batch || activeSession?.batchId),
     [activeSession]
+  );
+  const sessionMeta = useMemo(
+    () => withConfigWorkingDay(getSessionAttendanceMeta(activeSession), batchAttendanceConfig, activeSession),
+    [activeSession, batchAttendanceConfig]
   );
   const liveStats = useMemo(
     () => deriveSessionAttendanceStats(activeSession, attendanceRecordsBySession, students),
@@ -3422,7 +3511,11 @@ const SessionCard = ({
             className="sc-actions-item"
             role="menuitem"
             disabled={!canMarkAttendance}
-            title={sessionMeta.countable ? 'Mark attendance for this session' : sessionMeta.label}
+            title={sessionMeta.countable
+              ? (batchAttendanceConfig
+                ? 'Mark attendance · ' + batchAttendanceConfig.modeLabel
+                : 'Mark attendance for this session')
+              : sessionMeta.label}
             onClick={() => {
               if (!sessionMeta.countable) {
                 notify(sessionMeta.label || 'Attendance cannot be marked on Sunday.');
@@ -4666,9 +4759,13 @@ const TrainerModule = () => {
     [sessions, attendanceModal.sessionId, selectedSession]
   );
   const attendanceRows = attendanceRecordsBySession[attendanceModal.sessionId] || [];
+  const attendanceBatchConfig = useMemo(
+    () => findAttendanceConfigForBatch(attendanceSession?.batch || filters.batch),
+    [attendanceSession, filters.batch]
+  );
   const attendanceSessionMeta = useMemo(
-    () => getSessionAttendanceMeta(attendanceSession),
-    [attendanceSession]
+    () => withConfigWorkingDay(getSessionAttendanceMeta(attendanceSession), attendanceBatchConfig, attendanceSession),
+    [attendanceSession, attendanceBatchConfig]
   );
 
   const closeSessionPanel = () => {
@@ -4999,6 +5096,12 @@ const TrainerModule = () => {
     }
 
     const batchId = session?.batch || session?.batchId || filters.batch || '';
+    const batchConfig = findAttendanceConfigForBatch(batchId);
+    const dayMessage = configWorkingDayMessage(batchConfig, parseSessionDateValue(session));
+    if (dayMessage && view === 'summary') {
+      notify(dayMessage);
+      return;
+    }
     let attendanceStudents = (students || []).filter((student) => !student.isDummy && !String(student.id).startsWith('ST'));
 
     if (!attendanceStudents.length && batchId && token) {
@@ -5028,7 +5131,10 @@ const TrainerModule = () => {
       const existing = (prev[session.id] || []).filter((row) => !row.isDummy && !String(row.id).startsWith('ST'));
       return {
         ...prev,
-        [session.id]: createSessionAttendanceRows(session, attendanceStudents, existing),
+        [session.id]: applyBatchConfigToRows(
+          createSessionAttendanceRows(session, attendanceStudents, existing),
+          batchConfig
+        ),
       };
     });
     setAttendanceModal({
@@ -5071,6 +5177,18 @@ const TrainerModule = () => {
       )),
     }));
   };
+  const updateAttendancePeriod = (studentId, periodName, status) => {
+    setAttendanceRecordsBySession((prev) => ({
+      ...prev,
+      [attendanceModal.sessionId]: (prev[attendanceModal.sessionId] || []).map((row) => {
+        if (row.id !== studentId) return row;
+        const periods = (row.periods || []).map((period) => (
+          period.name === periodName ? { ...period, status } : period
+        ));
+        return { ...row, periods, status: rollupPeriodStatus(periods) };
+      }),
+    }));
+  };
   const saveAttendanceRows = async () => {
     if (!attendanceModal.sessionId) {
       notify('Unable to save attendance');
@@ -5097,6 +5215,8 @@ const TrainerModule = () => {
             appliedCourseId: row.appliedCourseId || row.id,
             status: row.status,
             remarks: row.remarks || '',
+            attendanceMode: attendanceBatchConfig?.mode || '',
+            periods: attendanceBatchConfig?.mode === 'fixedSessions' ? (row.periods || []) : [],
           })),
         },
         { headers: { 'x-auth': token } }
@@ -5119,6 +5239,7 @@ const TrainerModule = () => {
           return {
             ...row,
             status: saved?.status || 'Not Marked',
+            periods: Array.isArray(saved?.periods) ? saved.periods : (row.periods || []),
             remarks: saved?.remarks || '',
           };
         }),
@@ -5461,6 +5582,8 @@ const TrainerModule = () => {
           view={attendanceModal.view}
           onViewChange={setAttendanceView}
           onStatusChange={(studentId, status) => updateAttendanceRow(studentId, 'status', status)}
+          onPeriodStatusChange={updateAttendancePeriod}
+          batchConfig={attendanceBatchConfig}
           onClose={closeAttendanceModal}
           onSave={saveAttendanceRows}
           saving={attendanceSaving}
@@ -8542,6 +8665,29 @@ const PORTAL_CSS = `
     color: #b45309;
     font-size: 12px;
     font-weight: 700;
+  }
+  .attendance-config-note {
+    margin: 0 16px 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #fff1f4;
+    color: #9f1239;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .attendance-config-note a {
+    color: #be123c;
+    font-weight: 800;
+  }
+  .attendance-period-head {
+    display: grid;
+    gap: 2px;
+    line-height: 1.2;
+  }
+  .attendance-period-head small {
+    font-size: 10px;
+    font-weight: 600;
+    opacity: 0.85;
   }
   .sc-session-badge {
     display: inline-flex;

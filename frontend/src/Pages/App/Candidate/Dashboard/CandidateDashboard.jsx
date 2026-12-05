@@ -1,884 +1,925 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from "react-router-dom";
+﻿import React, { useRef } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowRight, BookOpen, BriefcaseBusiness, CalendarDays, Check, ChevronLeft, ChevronRight,
+  Circle, CircleCheck, Coins, GraduationCap, Play, Target, Trophy, UsersRound, Wallet,
+} from 'lucide-react';
+import { getCandidateProfileStrength } from '../../../../utils/getCandidateProfileStrength';
+import { resolveMediaUrl } from '../../../../utils/resolveMediaUrl';
+import { useCandidateDashboardData } from './useCandidateDashboardData';
 
+const marketingArtwork = '/Assets/course-marketing.jpg';
+const aiArtwork = '/Assets/course-ai.jpg';
+const webArtwork = '/Assets/course-web.jpg';
+const welcomeArtwork = '/Assets/candidate-welcome.jpg';
 
-import CandidateLayout from '../../../../Component/Layouts/App/Candidates'
-import CandidateHeader from '../../../../Component/Layouts/App/Candidates/CandidateHeader/CandidateHeader'
-import CandidateSidebar from '../../../../Component/Layouts/App/Candidates/CandidateSidebar/CandidateSidebar'
+const shortcuts = [
+  ['Courses', 'Build new skills', '/candidate/searchcourses', GraduationCap, 'purple'],
+  ['Jobs', 'Find opportunities', '/candidate/searchjob', BriefcaseBusiness, 'green'],
+  ['Clubs', 'Join communities', '/candidate/club/discover', UsersRound, 'magenta'],
+  ['Events', 'Participate & grow', '/candidate/candidateevent', CalendarDays, 'orange'],
+];
 
-const CandidateDashboard = () => {
-  const [openDropdown, setOpenDropdown] = useState(null);
+const courseArtwork = [
+  [/digital marketing/i, marketingArtwork, 'orange'],
+  [/\bai\b|artificial intelligence/i, aiArtwork, 'purple'],
+  [/web development/i, webArtwork, 'purple'],
+];
+const countFormatter = new Intl.NumberFormat('en-IN');
+const eventDay = new Intl.DateTimeFormat('en-IN', { day: '2-digit' });
+const eventMonth = new Intl.DateTimeFormat('en-IN', { month: 'short' });
+const eventTime = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit' });
 
-  const toggleDropdown = (menu) => {
-    setOpenDropdown((prev) => (prev === menu ? null : menu));
+function SectionHeading({ title, to, Icon, action }) {
+  return (
+    <div className="candidate-section-heading">
+      <h2>{Icon && <Icon size={19} aria-hidden="true" />}{title}</h2>
+      {action || (to && <Link to={to} aria-label={'View all ' + title.toLowerCase()}>View all <ArrowRight size={13} aria-hidden="true" /></Link>)}
+    </div>
+  );
+}
+
+function ListStatus({ rows, empty }) {
+  const message = rows === undefined ? 'Loading…' : rows === null ? 'Currently unavailable.' : empty;
+  return <p className="candidate-list-status">{message}</p>;
+}
+
+function CourseArtwork({ course }) {
+  const [, artwork, tone = 'purple'] = courseArtwork.find(([pattern]) => pattern.test(course.name || '')) || [];
+  const thumbnail = resolveMediaUrl(undefined, course.thumbnail);
+  return (
+    <div className={'candidate-course-artwork candidate-tone-' + tone}>
+      <GraduationCap size={37} aria-hidden="true" />
+      {artwork && <img className="candidate-course-illustration" src={artwork} alt="" loading="lazy" />}
+      {thumbnail && <img className="candidate-course-thumbnail" src={thumbnail} alt="" loading="lazy"
+        onError={(event) => { event.currentTarget.hidden = true; }} />}
+    </div>
+  );
+}
+
+function CourseShelf({ enrolled, catalog }) {
+  const shelf = useRef(null);
+  const learning = Boolean(enrolled?.length);
+  const source = learning ? enrolled : catalog;
+  const courses = (source || []).map(record => {
+    if (!learning) return { course: record, path: '/candidate/course/' + record._id };
+    const course = record._course;
+    const preview = catalog?.find(item => item._id === course?._id);
+    return { course: { ...preview, ...course }, path: '/candidate/enrolledCourses/' + course?._id, batch: record.batch?.name };
+  }).filter(({ course }) => course?._id).slice(0, 8);
+
+  const scroll = (direction) => {
+    const element = shelf.current;
+    element?.scrollBy({ left: direction * (element.firstElementChild?.offsetWidth + 12 || element.clientWidth) });
   };
-  const [expanded, setExpanded] = useState(true);
-  const [activeItem, setActiveItem] = useState('dashboard');
-  const [openSubmenu, setOpenSubmenu] = useState({
-    profile: false,
-    courses: false,
-    jobs: false,
-    wallet: false
-  });
 
-  const toggleSidebar = () => {
-    setExpanded(!expanded);
-  };
+  return (
+    <section className="candidate-course-section">
+      <SectionHeading title={learning ? 'Continue Learning' : 'Explore Courses'} to={learning ? '/candidate/enrolledCourses' : '/candidate/searchcourses'} />
+      {courses.length ? (
+        <div className="candidate-course-carousel">
+          {courses.length > 3 && <button type="button" className="candidate-course-prev" onClick={() => scroll(-1)} aria-label="Previous courses"><ChevronLeft size={18} /></button>}
+          <div className="candidate-course-shelf" ref={shelf}>
+            {courses.map(({ course, path, batch }, index) => (
+              <Link className="candidate-course-preview candidate-dashboard-card" to={path} key={course._id + '-' + index}>
+                <CourseArtwork course={course} />
+                <div>
+                  <span><strong>{course.name || 'Course'}</strong><small>{batch || course.sectors?.[0]?.name || 'View course details'}</small></span>
+                  <span className="candidate-course-play"><Play size={12} aria-hidden="true" /></span>
+                </div>
+              </Link>
+            ))}
+          </div>
+          {courses.length > 3 && <button type="button" className="candidate-course-next" onClick={() => scroll(1)} aria-label="Next courses"><ChevronRight size={18} /></button>}
+        </div>
+      ) : <ListStatus rows={source} empty="No courses available right now." />}
+    </section>
+  );
+}
 
-  const toggleSubmenu = (menu) => {
-    setOpenSubmenu({
-      ...openSubmenu,
-      [menu]: !openSubmenu[menu]
-    });
-  };
+function OpportunityList({ title, to, rows, empty, Icon, tone, action, listId, expanded, children }) {
+  return (
+    <section className="candidate-dashboard-card candidate-opportunity-list">
+      <SectionHeading title={title} to={to} action={action} />
+      <div id={listId} className={expanded ? 'candidate-opportunity-scroll' : undefined}
+        role={expanded ? 'region' : undefined} aria-label={expanded ? title : undefined} tabIndex={expanded ? 0 : undefined}>
+        {rows?.length ? rows.map(({ id, name, description, path }) => (
+          <Link key={id} to={path} className="candidate-opportunity">
+            <span className={'candidate-dashboard-icon candidate-tone-' + tone}><Icon size={19} aria-hidden="true" /></span>
+            <span className="candidate-opportunity-text"><strong>{name}</strong>{description && <small>{description}</small>}</span>
+            <ChevronRight size={16} aria-hidden="true" />
+          </Link>
+        )) : <ListStatus rows={rows} empty={empty} />}
+        {children}
+      </div>
+    </section>
+  );
+}
 
-  const handleItemClick = (item) => {
-    setActiveItem(item);
-  };
+function UpcomingEvents({ events }) {
+  const eventList = events?.map(event => ({
+    event, start: new Date(event.timing?.from), end: new Date(event.timing?.to),
+  })).filter(({ start, end }) => Number.isFinite(start.getTime()) && (Number.isFinite(end.getTime()) ? end : start) >= Date.now())
+    .sort((a, b) => a.start - b.start).slice(0, 2);
+  return (
+    <section className="candidate-dashboard-card candidate-upcoming-events">
+      <SectionHeading title="Upcoming Events" Icon={CalendarDays} to="/candidate/candidateevent" />
+      {eventList?.length ? eventList.map(({ event, start, end }) => (
+        <Link key={event._id} className="candidate-opportunity" to={`/candidate/candidateevent?event=${encodeURIComponent(event._id)}`}>
+          <span className="candidate-event-date"><small>{eventMonth.format(start)}</small><strong>{eventDay.format(start)}</strong></span>
+          <span className="candidate-opportunity-text">
+            <strong>{event.eventTitle || 'Event'}</strong>
+            <small>{eventTime.format(start)}{Number.isFinite(end.getTime()) && ' – ' + eventTime.format(end)}</small>
+          </span>
+        </Link>
+      )) : <ListStatus rows={events} empty="No upcoming events." />}
+    </section>
+  );
+}
 
-  // profile 
+function CandidateDashboard({ candidateName, candidateProfile, userCredit, refreshVersion }) {
+  const [showAllJobs, setShowAllJobs] = React.useState(false);
+  const jobListId = React.useId();
+  const { enrolled, courses, jobs, clubs, events, hasMoreJobs, jobsError, retryMoreJobs } =
+    useCandidateDashboardData(refreshVersion, showAllJobs);
+  const strength = candidateProfile ? getCandidateProfileStrength(candidateProfile) : null;
+  const appliedCourses = candidateProfile?.appliedCourses?.length;
+  const appliedJobs = candidateProfile?.appliedJobs?.length;
+  const stats = [
+    ['Applied Courses', appliedCourses, 'View applications', '/candidate/appliedCourses', BookOpen, 'purple'],
+    ['Applied Jobs', appliedJobs, 'View applications', '/candidate/appliedJobs', BriefcaseBusiness, 'red'],
+    ['My Coins', userCredit, 'View coins', '/candidate/Coins', Coins, 'orange'],
+    ['My Earnings', null, 'View details', '/candidate/myEarnings', Wallet, 'purple'],
+  ];
+  const jobRows = Array.isArray(jobs) ? jobs.filter(job => job?._id).slice(0, showAllJobs ? undefined : 2).map(job => ({
+    id: job._id, name: job.title || 'Job opening', path: '/candidate/job/' + job._id,
+    description: [job.displayCompanyName || job._company?.name || job._company?.[0]?.name,
+      job.city?.name || job.city?.[0]?.name || (typeof job.city === 'string' && job.city)].filter(Boolean).join(' · '),
+  })) : jobs;
+  const clubRows = Array.isArray(clubs) ? clubs.filter(club => club?._id).slice(0, 2).map(club => ({
+    id: club._id, name: club.name || 'Club', description: club.tagline || club.clubType,
+    path: '/candidate/club/clubs/' + club._id,
+  })) : clubs;
+  const goals = [
+    ['Start a course', Boolean(enrolled?.length), '/candidate/enrolledCourses'],
+    ['Apply to 5 jobs', appliedJobs >= 5, '/candidate/searchjob', appliedJobs == null ? null : Math.min(appliedJobs, 5) + ' / 5'],
+    ['Explore clubs', false, '/candidate/club/discover'],
+  ];
 
+  return (
+    <div className="candidate-dashboard">
+      <div className="candidate-dashboard-primary">
+        <section className="candidate-welcome" aria-labelledby="candidate-welcome-title">
+          <img className="candidate-welcome-art" src={welcomeArtwork} alt="" />
+          <div className="candidate-welcome-copy">
+            <h1 id="candidate-welcome-title">Welcome back{candidateName ? ', ' + candidateName.trim().split(/\s+/)[0] : ''}! <span aria-hidden="true">👋</span></h1>
+            <p>Explore. Learn. Connect. Grow.</p>
+            <div className="candidate-welcome-links">
+              {[['Learn new skills', shortcuts[0][2]], ['Find opportunities', shortcuts[1][2]], ['Join clubs', shortcuts[2][2]]].map(([name, path]) => (
+                <Link to={path} key={path}><Check size={13} aria-hidden="true" />{name}</Link>
+              ))}
+            </div>
+            <Link className="candidate-dashboard-button" to="/candidate/searchcourses">Explore Now <ArrowRight size={15} aria-hidden="true" /></Link>
+          </div>
+        </section>
 
+        <nav className="candidate-shortcuts" aria-label="Explore opportunities">
+          {shortcuts.map(([title, description, path, Icon, tone]) => (
+            <Link className={'candidate-shortcut candidate-tone-' + tone} key={path} to={path}>
+              <Icon size={25} aria-hidden="true" />
+              <span><strong>{title}</strong><small>{description}</small></span>
+              <ArrowRight className="candidate-shortcut-arrow" size={16} aria-hidden="true" />
+            </Link>
+          ))}
+        </nav>
 
-  return (<>
+        <div className="candidate-stats" aria-label="Candidate summary">
+          {stats.map(([name, value, action, path, Icon, tone]) => (
+            <Link className={'candidate-dashboard-card candidate-stat candidate-tone-' + tone} to={path} key={path}>
+              <span className="candidate-dashboard-icon"><Icon size={21} aria-hidden="true" /></span>
+              <span className="candidate-stat-info">
+                <span>{name}</span>
+                {Number.isFinite(value) && <strong>{countFormatter.format(value)}</strong>}
+                <span className="candidate-stat-action">{action} <ArrowRight size={12} aria-hidden="true" /></span>
+              </span>
+            </Link>
+          ))}
+        </div>
 
-      <div className="">
-      {false && (<>
-            <a href="/candidate/cashback" className='d-md-block d-sm-none d-none'>
-              <div className="height-structure bannerCan">
-                <img src="/Assets/images/candidate-dashboardnew.jpg" alt="" />
-                {/* <!-- <h5 className="mb-2">Welcome <span className="font-italic text-primary" id="user-name"></span></h5> --> */}
+        <CourseShelf enrolled={enrolled} catalog={courses} />
+        <div className={'candidate-opportunity-grid' + (showAllJobs ? ' candidate-opportunity-grid--expanded' : '')}>
+          <OpportunityList title="Latest Job Opportunities" rows={jobRows}
+            empty="No job opportunities right now." Icon={BriefcaseBusiness} tone="purple" expanded={showAllJobs} listId={jobListId}
+            action={<button type="button" className="candidate-opportunity-toggle" aria-expanded={showAllJobs} aria-controls={jobListId}
+              onClick={() => setShowAllJobs(expanded => !expanded)}>
+              {showAllJobs ? 'Show less' : 'View all'}
+              {showAllJobs ? <ChevronLeft size={13} aria-hidden="true" /> : <ArrowRight size={13} aria-hidden="true" />}
+            </button>}>
+            {showAllJobs && hasMoreJobs && (
+              <div className="candidate-opportunity-progress">
+                <span role="status">{jobsError ? 'More jobs couldn’t be loaded.' : 'Loading more jobs…'}</span>
+                {jobsError && <button className="candidate-opportunity-toggle" type="button" onClick={retryMoreJobs}>Retry</button>}
               </div>
-            </a>
-            <a href="/candidate/cashback" className='d-md-none d-sm-block d-bock'>
-              <div className="height-structure bannerCan">
-                <img src="/Assets/images/mobile-banner-candidate.jpg" alt="" />
-                {/* <!-- <h5 className="mb-2">Welcome <span className="font-italic text-primary" id="user-name"></span></h5> --> */}
-              </div>
-            </a>
+            )}
+          </OpportunityList>
+          <OpportunityList title="Explore Clubs" to="/candidate/club/discover" rows={clubRows}
+            empty="No clubs available right now." Icon={UsersRound} tone="red" />
+        </div>
+      </div>
 
-            <section id="profile_status" className="mt-3 mb-xl-0 mb-lg-0 mb-md-0 mb-sm-0 mb-0">
-              <div className="row">
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-12">
-                  <a href="/candidate/cashback">
-                    <div className="card">
-                      <div className="card-body profile_step_col-new done shadow card-yellow yellow-ribbon px-0 py-3">
-                        <div className="row">
-                          <div className="col-6 text-center">
-                            <img src="/Assets/images/icons/wallet-t.png" className="img-fluid px-1" />
-                          </div>
-                          <div className="col-6 px-0 ">
-                            <h5 className="pt-1 mb-0 candid-box">My Earnings /</h5>
-                            <p className=" profile-status ">मेरी कमाई
-                            </p>
+      <aside className="candidate-dashboard-secondary" aria-label="Candidate account and events">
+        <section className="candidate-dashboard-card candidate-profile-card">
+          {strength !== null && (
+            <div className="candidate-profile-ring" style={{ '--candidate-strength': strength + '%' }}
+              role="img" aria-label={'Profile strength ' + strength + '%'}><strong aria-hidden="true">{strength}%</strong></div>
+          )}
+          <div>
+            <h2>Profile Strength</h2>
+            <p>Complete your profile to get better opportunities.</p>
+            <Link className="candidate-dashboard-button" to="/candidate/myprofile">Explore Profile <ArrowRight size={14} aria-hidden="true" /></Link>
+          </div>
+        </section>
+        <section className="candidate-dashboard-card candidate-goals">
+          <SectionHeading title="Your Goals" Icon={Target} />
+          {goals.map(([title, done, path, progress]) => (
+            <Link to={path} key={title} className="candidate-goal">
+              {done ? <CircleCheck size={19} aria-label="Complete" /> : <Circle size={18} aria-hidden="true" />}
+              <span>{title}</span>{progress && <strong>{progress}</strong>}
+            </Link>
+          ))}
+        </section>
+        <UpcomingEvents events={events} />
 
-                          </div>
-                        </div>
-                        <div className="bg-stripfour">
-                          <p className="mt-4 mb-0 candid-box candid-boxtext text-center text-white citric">
-                            ₹ 15
-                          </p>
-                        </div>
-                        <div className="fixed-at-corner__corner fixed-at-corner__corner--br">
-                          <img src="/Assets/images/icons/go-arrow.png" className="img-fluid" />
-                        </div>
-                      </div>
-
-                    </div>
-                  </a>
-                </div>
-
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-12">
-                  <a href="/candidate/InterestedCompanies">
-                    <div className="card">
-                      <div className="card-body profile_step_col-new done shadow card-green green-ribbon px-0 py-3 ">
-                        <div className="row">
-                          <div className="col-6 text-center">
-
-                            <img src="/Assets/images/icons/job-alloc.png" className="img-fluid px-1" />
-
-
-                          </div>
-                          <div className="col-6 px-0">
-                            <h5 className="pt-1 mb-0 candid-box">Shortlisting /</h5>
-                            <p className=" profile-status ">शॉर्टलिस्टिंग</p>
-
-                          </div>
-                        </div>
-                        <div className="bg-stripone">
-                          <p className="mt-4 mb-0 candid-box candid-boxtext text-center pt-0 text-white citric">
-                            0
-                          </p>
-                        </div>
-                        <div className="fixed-at-corner__corner fixed-at-corner__corner--br">
-                          <img src="/Assets/images/icons/go-arrow.png" className="img-fluid" />
-                        </div>
-
-                      </div>
-                    </div>
-                  </a>
-                </div>
-
-
-
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-12">
-                  <a href="/candidate/searchjob">
-                    <div className="card">
-                      <div className="card-body profile_step_col-new done org-ribbon shadow job-pink px-0 py-3">
-                        <div className="row">
-                          <div className=" col-6 text-center">
-
-                            <img src="/Assets/images/icons/jobinhandt.png" className="img-fluid px-1" />
-
-
-                          </div>
-                          <div className=" col-6 px-0">
-                            <h5 className="pt-1 mb-0 candid-box">Available Jobs
-                              /</h5>
-                            <p className=" profile-status ">उपलब्ध नौकरियां
-                            </p>
-
-                          </div>
-                        </div>
-                        <div className="bg-striptwo">
-                          <p className="mt-4 mb-0 candid-box candid-boxtext text-center text-white citric">
-                            200
-                          </p>
-                        </div>
-                        <div className="fixed-at-corner__corner fixed-at-corner__corner--br purple-ribbon">
-                          <img src="/Assets/images/icons/go-arrow.png" className="img-fluid " />
-                        </div>
-
-                      </div>
-                    </div>
-                  </a>
-                </div>
-
-                <div className="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-12">
-                  <a href="/candidate/Coins">
-                    <div className="card">
-                      <div className="card-body profile_step_col-new done org-ribbon shadow mipie-blue text-white px-0 py-3">
-                        <div className="row">
-                          <div className=" col-6 text-center">
-
-                            <img src="/Assets/images/icons/coins-stack.png" className="img-fluid px-1" />
-
-
-                          </div>
-                          <div className=" col-6 px-0">
-                            <h5 className="pt-1 mb-0 candid-box">Coins /</h5>
-                            <p className=" profile-status "> सिक्के
-                            </p>
-
-                          </div>
-                        </div>
-                        <div className="bg-stripthree">
-                          <p className="mt-4 mb-0 candid-box candid-boxtext text-center text-white citric">
-                            200
-                          </p>
-                        </div>
-                        <div className="fixed-at-corner__corner fixed-at-corner__corner--br org-ribbon">
-                          <img src="/Assets/images/icons/go-arrow.png" className="img-fluid" />
-                        </div>
-
-                      </div>
-                    </div>
-                  </a>
-                </div>
-              </div>
-
-            </section>
-      </>)}
-            <section id="jobs_update">
-              <div className="row">
-                <div className="col-xl-6 col-lg-6 col-md-6 col-sm-12 col-12 mb-xl-0 mb-lg-0 mb-md-sm-0 mb-0 candidate-card">
-                  <div className="card mt-1 mb-2">
-                    <div className="col-xl-12 p-3">
-                      <div className="row">
-                        <div className="col-xl-8 col-lg-8 col-md-8 col-sm-8 col-8 my-auto ">
-                          <h4 className="card-title mb-0" id="wrapping-bottom">Interested Companies / इच्छुक कंपनियां</h4>
-                        </div>
-                        <div className="col-xl-4 col-lg-4 col-md-4 col-sm-4 col-4 text-right my-auto">
-                          <a href="/candidate/InterestedCompanies" className="btn btn-outline-primary btn-sm waves-effect waves-light viewAllBtn">View All</a>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="card-content">
-                      <div className="table-responsive">
-                        <table className="table table-hover-animation mb-0 table-hover">
-                          <thead>
-                            <tr>
-                              <th>Date &amp; Time</th>
-                              <th>Company</th>
-                              <th>Industry</th>
-                              <th>City</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td colSpan="4">No companies yet</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="col-xl-6 col-lg-6 col-md-6 col-sm-12 col-12 mb-xl-0 mb-lg-0 mb-md-sm-0 mb-0 candidate-card">
-                  <div className="card mt-1 mb-2">
-                    <div className="col-xl-12 p-3">
-                      <div className="row">
-                        <div className="col-xl-8 col-lg-8 col-md-8 col-sm-8 col-8 my-auto ">
-                          <h4 className="card-title mb-0" id="wrapping-bottom">Latest Applied Jobs / नवीनतम लागू नौकरियां</h4>
-                        </div>
-                        <div className="col-xl-4 col-lg-4 col-md-4 col-sm-4 col-4 text-right my-auto">
-                          <a href="/candidate/appliedJobs" className="btn btn-outline-primary btn-sm waves-effect waves-light viewAllBtn">View All</a>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="card-content">
-                      <div className="table-responsive">
-                        <table className="table table-hover-animation mb-0 table-hover">
-                          <thead>
-                            <tr>
-                              <th>Company</th>
-                              <th>Industry</th>
-                              <th>City</th>
-                              <th>State</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td>Focal Skill Development Pvt Ltd</td>
-                              <td>Consumer Retail &amp; Hospitality</td>
-                              <td>Chandigarh</td>
-                              <td>Chandigarh</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="col-xl-6 col-lg-6 col-md-6 col-sm-12 col-12 mb-xl-0 mb-lg-0 mb-md-sm-0 mb-0 candidate-card">
-                  <div className="card mt-1 mb-2">
-                    <div className="col-xl-12 p-3">
-                      <div className="row">
-                        <div className="col-xl-8 col-lg-8 col-md-8 col-sm-8 col-8 my-auto ">
-                          <h4 className="card-title mb-0">Available Courses / उपलब्ध कोर्स</h4>
-                        </div>
-                        <div className="col-xl-4 col-lg-4 col-md-4 col-sm-4 col-4 text-right my-auto">
-                          <a href="/candidate/searchcourses" className="btn btn-outline-primary btn-sm waves-effect waves-light viewAllBtn">View All</a>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="card-content">
-                      <div className="table-responsive">
-                        <table className="table table-hover-animation mb-0 table-hover">
-                          <thead>
-                            <tr>
-                              <th>Course</th>
-                              <th>Sector</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td colSpan="2">No courses yet</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="col-xl-6 col-lg-6 col-md-6 col-sm-12 col-12 mb-xl-0 mb-lg-0 mb-md-sm-0 mb-0 candidate-card">
-                  <div className="card mt-1 mb-2">
-                    <div className="col-xl-12 p-3">
-                      <div className="row">
-                        <div className="col-xl-8 col-lg-8 col-md-8 col-sm-8 col-8 my-auto ">
-                          <h4 className="card-title mb-0">Applied Courses / आवेदन किए कोर्स</h4>
-                        </div>
-                        <div className="col-xl-4 col-lg-4 col-md-4 col-sm-4 col-4 text-right my-auto">
-                          <a href="/candidate/appliedCourses" className="btn btn-outline-primary btn-sm waves-effect waves-light viewAllBtn">View All</a>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="card-content">
-                      <div className="table-responsive">
-                        <table className="table table-hover-animation mb-0 table-hover">
-                          <thead>
-                            <tr>
-                              <th>Course</th>
-                              <th>Sector</th>
-                              <th>Date</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td colSpan="3">No courses yet</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-<style>
-  {
-    `
- html body .content .content-wrapper {
-    padding: calc(2.2rem - 0.4rem) 2.2rem 0;
-    margin-top: 6rem;
+        <section className="candidate-dashboard-card candidate-rewards-card">
+          <Trophy size={44} aria-hidden="true" />
+          <h2>Earn Rewards &amp; Achievements</h2>
+          <Link className="candidate-dashboard-button" to="/candidate/myAchievement">View Achievements <ArrowRight size={15} aria-hidden="true" /></Link>
+        </section>
+      </aside>
+      <style>{dashboardStyles}</style>
+    </div>
+  );
 }
 
-    #profile_status a{
-    width: 100%;
-}
-#profile_status img{
-    width: 90%;
-}
-.candid-box {
-    color: #FC2B5A;
-    font-weight: 600;
-    font-size: 13px;
-  }
-  
-  .candid-boxtext {
-    font-weight: 500;
-  
-  }
-  .special-name{
-    padding-left: 0!important;
-  }
-  
-  .candid-head {
-    font-weight: 600;
-  
-  }
-  
-  .profile-status {
-    color: #000;
-    padding-top: 5px;
-    font-weight: 500;
-  
-  }
-  
-  .profile-status:hover {
-    color: #FC2B5A;
-  }
-  
-  .profile_all:after {
-    content: "";
-    position: absolute;
-    margin: -36px;
-    width: 110px;
-    height: 170px;
-    transform: rotate(228deg);
-    background-color: #FC2B5A;
-    right: 0px;
-    z-index: -9;
-    -webkit-box-shadow: -5px -5px 13px 0px rgb(0 0 0 / 75%);
-    -moz-box-shadow: -5px -5px 13px 0px rgba(0, 0, 0, 0.75);
-    box-shadow: -5px -5px 13px 0px rgb(0 0 0 / 75%);
-  }
-  
-  .profile_step_col-new {
-    border-radius: 10px;
-    filter: drop-shadow(2.5px 4.33px 4.5px rgba(0, 0, 0, 0.07));
-    background-color: #fff;
-  
-  }
-  
-  .profile_step_col-new:after {
-    content: "";
-    position: absolute;
-    margin: -36px;
-    width: 110px;
-    height: 170px;
-    transform: rotate(228deg);
-    background-color: #FC2B5A;
-    right: 0px;
-    z-index: -9;
-    -webkit-box-shadow: -5px -5px 13px 0px rgba(0, 0, 0, 0.75);
-    -moz-box-shadow: -5px -5px 13px 0px rgba(0, 0, 0, 0.75);
-    box-shadow: -5px -5px 13px 0px rgba(0, 0, 0, 0.75);
-  }
-  
-  .profile_step_col-new {
-    position: relative;
-    overflow: hidden;
-  }
-  
-  .profile_step_col-new .due:after {
-    background-color: #FC2B5A;
-  }
-  
-  .profile_step_col-new.due:after {
-    background-color: #c8c8c8 !important;
-  }
-  
-  .blue-card {
-    background-color: #a0e3ff;
-  }
-  
-  .tag-blue::after {
-    background-color: #6bc6ea !important;
-  }
-  
-  .card-green {
-    background-color: #b0f7b7;
-  }
-  
-  .card-yellow {
-    background-color: #ffeaab;
-  }
-  
-  .card-purple {
-    background-color: #c2c6ff;
-  
-  }
-  
-  .org-ribbon::after {
-    background-color: #ff8d53;
-  }
-  
-  .blue-ribbon::after {
-    z-index: 1;
-    background-color: #68c8ed;
-  }
-  
-  .green-ribbon::after {
-    z-index: 1;
-    background-color: #61e26d;
-  }
-  
-  .org-ribbon::after {
-    z-index: 1;
-    background-color: #ff8d53;
-  }
-  
-  .bg-file {
-    background-color: #ee7d43;
-  }
-  
-  .bg-stripone {
-    background-color: #3dc34a;
-  
-  }
-  
-  .bg-striptwo {
-    background-color: #e77070;
-  }
-  
-  .bg-stripthree {
-    background-color: #38b2e5;
-  }
-  
-  .bg-stripfour {
-    background-color: #d4b34f;
-  }
-  
-  .hifun {
-    position: relative;
-    top: 11px;
-  }
-  
-  /********   z index for overlap ******/
-  .fixed-at-corner__corner.fixed-at-corner__corner--br {
-    position: absolute;
-    bottom: 13px;
-    z-index: 2;
-    right: 3px;
-  }
-  
-  /************* end *****************/
-  .yellow-ribbon::after {
-    z-index: 1;
-    background-color: #eece6b;
-  }
-  .job-pink{
-    background-color: #ffcbcb;
-  }
-
-  .job-pink::after{
-    background-color: #ff7878;
-  }
-
-  .mipie-blue{
-background-color: #a0e3ff;
-  }
-  .mipie-blue::after{
-background-color: #64ccf3;
-  }
-  .full-btn{
-    width: 100%;
-  }
-  .card .card-title {
-    font-size: 1rem !important;
-}
-.pt-1, .py-1 {
-    padding-top: 1rem !important;
-}
-.btn[class*="btn-outline-"].btn-sm {
-    padding-top: calc(0.5rem - 1px);
-    padding-bottom: calc(0.5rem - 1px);
-}
-.btn-outline-primary {
-    border: 1px solid #FC2B5A;
-    background-color: transparent;
-    color: #FC2B5A;
-}
-.candidate-card {
-    overflow-x: auto;
-    overflow-y: hidden;
-    white-space: nowrap;
-}
-.text-right{
-    text-align: right;
-}
-.table-responsive::-webkit-scrollbar {
-    width: 1px; 
-    height: 2px;
+const dashboardStyles = `
+.candidate-dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(218px, 29%);
+  gap: 16px;
+  max-width: 1560px;
+  margin: 0 auto;
+  color: var(--candidate-ink);
 }
 
-.table-responsive::-webkit-scrollbar-track {
-    background: #f1f1f1; /* Scroll bar background */
-}
-
-.table-responsive::-webkit-scrollbar-thumb {
-    background: #c96c43; /* Scroll bar color */
-    border-radius: 4px;
-}
-
-.table-responsive::-webkit-scrollbar-thumb:hover {
-    background: #a15234; /* Hover effect */
-}
-
-
-/* // sidebar  */
-/* Main sidebar container */
-.main-menu {
-  background-color: #fff;
-  color: #6e6b7b;
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 230px;
-  height: 100vh;
-  z-index: 1000;
-  transition: all 0.3s ease;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-  overflow-y: auto;
-}
-
-.main-menu.collapsed {
-  width: 80px;
-}
-
-/* Navbar header */
-.navbar-header {
-  height: 60px;
-  padding: 0.35rem 1rem;
+.candidate-dashboard-primary,
+.candidate-dashboard-secondary {
   display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+
+.candidate-dashboard a {
+  text-decoration: none;
+}
+
+.candidate-dashboard svg {
+  flex-shrink: 0;
+}
+
+.candidate-welcome {
+  position: relative;
+  display: flex;
+  align-items: center;
+  isolation: isolate;
+  min-height: clamp(182px, 16vw, 238px);
+  padding: clamp(15px, 2vw, 30px);
+  overflow: hidden;
+  border-radius: 17px;
+  background:
+    radial-gradient(ellipse at 81% 152%, rgb(255 113 151 / 29%) 0 47%, transparent 47.4%),
+    radial-gradient(ellipse at 78% -52%, rgb(255 118 153 / 19%) 0 48%, transparent 48.4%),
+    linear-gradient(110deg, #29076e 0%, #670d77 37%, #c21052 72%, #ff3551 100%);
+  color: #fff;
+}
+
+.candidate-welcome-art {
+  position: absolute;
+  inset: auto 0 0 auto;
+  width: min(41%, 335px);
+  height: 100%;
+  object-fit: cover;
+  object-position: right top;
+  z-index: -1;
+  mask-image: linear-gradient(to right, transparent, #000 32%, #000 95%, transparent),
+    linear-gradient(to bottom, transparent, #000 7%);
+  mask-composite: intersect;
+}
+
+.candidate-welcome::after {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: -1;
+  width: min(41%, 335px);
+  background: radial-gradient(ellipse at top right, #fb284e, transparent 72%);
+  mix-blend-mode: color;
+  opacity: 0.65;
+  pointer-events: none;
+  content: '';
+}
+
+.candidate-welcome-copy {
+  max-width: 73%;
+  overflow-wrap: anywhere;
+}
+
+.candidate-welcome h1 {
+  margin: 0 0 5px;
+  color: inherit;
+  font-size: clamp(1.45rem, 2.55vw, 2.3rem);
+  font-weight: 750;
+  line-height: 1.12;
+}
+
+.candidate-welcome p {
+  margin: 0 0 9px;
+  color: #fff;
+  font-size: clamp(0.8rem, 1.2vw, 1rem);
+}
+
+.candidate-welcome-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.candidate-welcome-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 18px;
+  color: #27234d;
+  background: #fff;
+  font-size: 0.69rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.candidate-welcome-links svg {
+  color: #078661;
+}
+
+.candidate-dashboard-button {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-bottom: 1px solid #f0f0f0;
+  gap: 6px;
+  min-height: 33px;
+  padding: 5px 12px;
+  border-radius: 20px;
+  background: #fff;
+  color: var(--candidate-purple);
+  font-size: 0.81rem;
+  font-weight: 700;
+  transition: box-shadow 160ms ease;
 }
 
-/* Logo */
-.logocs {
-  max-height: 35px;
-  transition: all 0.3s ease;
+.candidate-dashboard-button:hover {
+  box-shadow: 0 0 0 2px rgb(164 16 90 / 28%);
 }
 
-/* Main menu content */
-.main-menu-content {
-  padding: 10px 0;
-  overflow-y: auto;
+.candidate-welcome :is(a, button):focus-visible {
+  outline-color: #fff;
 }
 
-/* Navigation */
-.navigation {
-  padding: 0;
-  margin: 0;
-  list-style: none;
+.candidate-tone-green { --candidate-tone-bg: #e2f7e9; --candidate-tone-ink: #087940; }
+.candidate-tone-purple { --candidate-tone-bg: var(--candidate-purple-tint); --candidate-tone-ink: #4b0a85; }
+.candidate-tone-orange { --candidate-tone-bg: #fdf1e3; --candidate-tone-ink: #ae4800; }
+.candidate-tone-magenta { --candidate-tone-bg: #fbe4f7; --candidate-tone-ink: #830b8e; }
+.candidate-tone-red { --candidate-tone-bg: #fce8ee; --candidate-tone-ink: #b80134; }
+
+.candidate-shortcuts,
+.candidate-stats,
+.candidate-opportunity-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.navigation li {
-  position: relative;
-  white-space: nowrap;
-  margin-bottom: 2px;
-}
-
-.navigation > li {
-  padding: 0 10px;
-}
-
-/* Navigation links */
-.navigation li a {
+.candidate-shortcut {
   display: flex;
   align-items: center;
-  padding: 10px 15px;
-  color: #6e6b7b;
-  text-decoration: none;
-  transition: all 0.3s ease;
-  border-radius: 5px;
-  font-size: 14px;
-}
-
-.navigation li a:hover {
-  background-color: rgba(115, 103, 240, 0.1);
-  color: #7367f0;
-}
-
-/* Active Dashboard */
-.navigation li.active > a {
-  background-color: #ff3366;
-  color: #fff;
-  font-weight: 500;
-}
-
-/* Icons */
-.navigation li a i {
-  margin-right: 15px;
-  font-size: 1rem;
-  width: 20px;
-  text-align: center;
-  color: inherit;
-}
-
-/* Arrow indicator for dropdown */
-.nav-item.has-sub > a:after {
-  content: '\f054';
-  font-family: 'Font Awesome 5 Free';
-  font-weight: 900;
-  position: absolute;
-  right: 15px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 10px;
-  transition: transform 0.3s ease;
-  color: #494949;
-}
-
-.nav-item.has-sub.open > a:after {
-  transform: translateY(-50%) rotate(90deg);
-}
-
-/* Submenu styles */
-.menu-content {
-  max-height: 0;
-  overflow: hidden;
-  transition: max-height 0.3s cubic-bezier(0, 1, 0, 1);
-  padding-left: 10px;
-  list-style: none;
-  margin-left: 25px;
-}
-
-.menu-content.show {
-  max-height: 1000px;
-  transition: max-height 0.5s ease-in;
-}
-
-/* Submenu items */
-.menu-content li a {
-  padding: 8px 15px 8px 10px;
-  font-size: 13px;
-}
-
-/* Special styles for dashboard */
-.navigation .active{
-  background-color: #ff3366;
-
-}
-/* .navigation li:first-child a {
-  background-color: #ff3366;
-  color: #fff;
-} */
-
-/* Collapsed sidebar adjustments */
-.collapsed .navigation li a span {
-  display: none;
-}
-
-.collapsed .nav-item.has-sub > a:after {
-  display: none;
-}
-
-.collapsed .menu-content {
-  display: none;
-}
-
-/* Style for dropdown sections */
-.nav-item.has-sub > a {
-  position: relative;
-}
-#profile_status {
-  list-style-type: none;
-  counter-reset: number;
-  position: relative;
-  display: block;
-  z-index: 2;
-}
-#profile_status::before {
-  content: "";
-  width: 100%;
-  border-top: 2px dashed #c9c9c9;
-  display: inline-block;
-  position: absolute;
-  top: 42%;
-  z-index: -1;
-}
-.card {
-  margin-bottom: 2.2rem;
-  border: none;
-  border-radius: 0.5rem;
-  box-shadow: 0px 4px 25px 0px rgba(0, 0, 0, 0.1);
-  transition: all .3sease-in-out;
-}
-.card {
-  position: relative;
-  display: flex
-;
-  flex-direction: column;
+  gap: 8px;
   min-width: 0;
-  word-wrap: break-word;
-  background-color: #fff;
-  background-clip: border-box;
-  border: 1px solid rgba(34, 41, 47, 0.125);
-  border-radius: 0.5rem;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--candidate-tone-bg);
+  color: var(--candidate-tone-ink);
+  box-shadow: 0 4px 10px rgb(32 35 86 / 6%);
+  transition: box-shadow 160ms ease;
 }
-.main-menu.menu-light .navigation li.hover>a {
-  padding-left: 25px;
-  transition: padding 0.35sease 0s !important;
+
+.candidate-shortcut:hover {
+  color: var(--candidate-tone-ink);
+  box-shadow: inset 0 0 0 1px var(--candidate-tone-ink);
 }
-.main-menu.menu-light .navigation li a {
-  color: #565656;
-  padding: 10px 10px 10px 10px;
-  line-height: 1.45;
-  transition: padding 0.35sease 0s !important;
+
+.candidate-shortcut strong,
+.candidate-shortcut small {
+  display: block;
+  line-height: 1.28;
 }
-.table-hover-animation tbody tr:hover {
-  transform: translateY(-4px);
+
+.candidate-shortcut strong {
+  color: var(--candidate-ink);
+  font-size: 0.9rem;
 }
-.table-hover tbody tr:hover {
-  color: #626262;
-  background-color: rgba(34, 41, 47, 0.075);
+
+.candidate-shortcut small {
+  color: var(--candidate-muted);
+  font-size: 0.7rem;
 }
-.table-hover-animation tbody tr {
-    transition: all 0.25s ease;
-    background-color: #fff;
+
+.candidate-shortcut-arrow {
+  margin-left: auto;
 }
-.btn-outline-primary {
-  border: 1px solid #FC2B5A!important;
-  background-color: transparent!important;
-  color: #FC2B5A!important;
+
+.candidate-dashboard-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--candidate-border);
+  border-radius: var(--candidate-card-radius);
+  background: #fff;
+  box-shadow: var(--candidate-card-shadow);
+  transition: border-color 160ms ease, color 160ms ease;
 }
-.btn-outline-primary:hover {
-  background-color: rgba(115, 103, 240, 0.08)!important;
-  color: #FC2B5A!important;
+
+.candidate-dashboard-icon {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--candidate-tone-bg);
+  color: var(--candidate-tone-ink);
 }
-.btn[class*="btn-outline-"].btn-sm {
-  padding-top: calc(0.5rem - 1px);
-  padding-bottom: calc(0.5rem - 1px);
+
+.candidate-stat {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-height: 85px;
+  padding: 9px;
+  color: var(--candidate-ink);
 }
-.bannerCan{
+
+.candidate-stat:hover,
+.candidate-course-preview:hover {
+  border-color: #da99b6;
+  color: var(--candidate-link);
+}
+
+.candidate-stat-info {
+  display: flex;
+  min-width: 0;
+  min-height: 65px;
+  flex-direction: column;
+  align-items: flex-start;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.candidate-stat-info strong {
+  margin-top: 4px;
+  font-size: clamp(1.13rem, 1.7vw, 1.5rem);
+  font-weight: 750;
+}
+
+.candidate-stat-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: auto;
+  padding-top: 5px;
+  color: var(--candidate-link);
+  font-size: 0.69rem;
+}
+
+.candidate-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 7px;
+}
+
+.candidate-section-heading h2,
+.candidate-profile-card h2,
+.candidate-rewards-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--candidate-ink);
+  font-size: clamp(0.89rem, 1.32vw, 1.12rem);
+  font-weight: 750;
+  line-height: 1.18;
+}
+
+.candidate-section-heading h2 svg {
+  color: var(--candidate-purple);
+}
+
+.candidate-section-heading > a,
+.candidate-opportunity-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--candidate-link);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.candidate-opportunity-toggle {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+}
+
+.candidate-section-heading > a:hover,
+.candidate-opportunity-toggle:hover {
+  text-decoration: underline;
+}
+
+.candidate-course-carousel {
+  position: relative;
+}
+
+.candidate-course-shelf {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 24px) / 3);
+  gap: 12px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: #ba3a75 #f3eaf0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .candidate-dashboard :is(.candidate-dashboard-button, .candidate-shortcut, .candidate-dashboard-card) {
+    transition: none;
+  }
+
+  .candidate-course-shelf {
+    scroll-behavior: auto;
+  }
+}
+
+.candidate-course-preview {
+  overflow: hidden;
+  padding: 0;
+  scroll-snap-align: start;
+  color: var(--candidate-ink);
+}
+
+.candidate-course-artwork {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(73px, 8.6vw, 145px);
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--candidate-tone-bg), #f8edf6);
+  color: var(--candidate-tone-ink);
+}
+
+.candidate-course-artwork img {
+  position: absolute;
+  inset: auto 0 0;
   width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.bannerCan img {
+
+.candidate-course-artwork .candidate-course-illustration {
+  height: 147%;
+  object-position: center bottom;
+}
+
+.candidate-course-preview > div:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 8px;
+}
+
+.candidate-course-preview strong,
+.candidate-course-preview small,
+.candidate-opportunity-text strong,
+.candidate-opportunity-text small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.candidate-course-preview strong,
+.candidate-opportunity-text strong {
+  font-size: 0.79rem;
+  line-height: 1.25;
+}
+
+.candidate-course-preview small,
+.candidate-opportunity-text small {
+  margin-top: 2px;
+  color: var(--candidate-muted);
+  font-size: 0.7rem;
+  line-height: 1.25;
+}
+
+.candidate-course-play {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 1px solid #b42c62;
+  border-radius: 50%;
+  color: var(--candidate-link);
+}
+
+.candidate-course-carousel > button {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  translate: 0 -50%;
+  border: 1px solid var(--candidate-border);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--candidate-purple);
+}
+
+.candidate-course-prev { left: 4px; }
+.candidate-course-next { right: 4px; }
+
+.candidate-opportunity-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.candidate-opportunity-grid--expanded { align-items: start; }
+
+.candidate-opportunity-scroll {
+  max-height: min(44dvh, 340px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--candidate-link) var(--candidate-soft);
+  scrollbar-width: thin;
+  padding-inline-end: 6px;
+}
+
+.candidate-opportunity-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--candidate-border);
+  color: var(--candidate-muted);
+  font-size: 0.7rem;
+}
+
+.candidate-opportunity,
+.candidate-goal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--candidate-border);
+  color: var(--candidate-ink);
+}
+
+.candidate-opportunity:hover,
+.candidate-goal:hover {
+  color: var(--candidate-purple);
+}
+
+.candidate-opportunity > svg:last-child,
+.candidate-goal > strong {
+  margin-left: auto;
+  color: var(--candidate-purple);
+}
+
+.candidate-profile-card {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1vw, 15px);
+}
+
+.candidate-profile-card p {
+  margin: 5px 0 8px;
+  color: var(--candidate-muted);
+  font-size: 0.77rem;
+  line-height: 1.24;
+}
+
+.candidate-profile-ring {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(55px, 6.7vw, 91px);
+  aspect-ratio: 1;
+  padding: 7px;
+  border-radius: 50%;
+  background: conic-gradient(
+    #51208d 0%,
+    #992064 min(50%, var(--candidate-strength)),
+    #e61945 var(--candidate-strength),
+    #ebdfef 0
+  );
+}
+
+.candidate-profile-ring strong {
+  display: grid;
+  place-items: center;
   width: 100%;
-  object-fit: contain;
-  border-radius: 15px;
-}
-/* Media Queries for Mobile Responsiveness */
-@media (max-width:1199.99px){
-  #profile_status img {
-    width: 60%;
+  height: 100%;
+  border-radius: 50%;
+  background: #fff;
+  font-size: clamp(1rem, 1.85vw, 1.52rem);
 }
 
+.candidate-profile-card .candidate-dashboard-button,
+.candidate-rewards-card .candidate-dashboard-button {
+  background: var(--candidate-gradient);
+  color: #fff;
 }
-@media (max-width: 991.98px) {
-  .main-menu {
-    transform: translateX(-100%);
+
+.candidate-goal {
+  font-size: 0.79rem;
+}
+
+.candidate-goal svg {
+  color: #8791b3;
+}
+
+.candidate-goal svg[aria-label] {
+  color: #0a866b;
+}
+
+.candidate-event-date {
+  display: grid;
+  place-content: center;
+  min-width: 35px;
+  min-height: 37px;
+  flex: none;
+  border-radius: 8px;
+  background: #fae6f3;
+  color: #8e124e;
+  line-height: 1;
+  text-align: center;
+}
+
+.candidate-event-date small {
+  font-size: 0.63rem;
+}
+
+.candidate-list-status {
+  margin: 5px 0 0;
+  color: var(--candidate-muted);
+  font-size: 0.79rem;
+}
+
+.candidate-course-section > .candidate-list-status {
+  padding: 15px;
+  border: 1px solid var(--candidate-border);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.candidate-rewards-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 17px 10px;
+  background:
+    radial-gradient(ellipse at 10% 105%, #ebd2ef 0 42%, transparent 42.5%),
+    linear-gradient(135deg, #f6edf9, #fbdeed);
+  text-align: center;
+}
+
+.candidate-rewards-card h2 {
+  color: var(--candidate-purple);
+}
+
+.candidate-rewards-card > svg {
+  color: #b77408;
+}
+
+@media (max-width: 1280px) {
+  .candidate-shortcut-arrow {
+    display: none;
   }
-  
-  .main-menu.expanded {
-    transform: translateX(0);
-  }}
+}
 
-
-  /* user profile section  */
-
-
-    `
+@media (max-width: 899px) {
+  .candidate-dashboard {
+    grid-template-columns: minmax(0, 1fr);
   }
-</style>
 
-<style>{
-`
-.form-control {
-    padding: 0.6rem 0.7rem;
-    height: 40px;
-}
-.card .card-header {
-    display: flex
-;
-    align-items: center;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    border-bottom: none;
-    padding: 1.5rem 1.5rem 0;
-    background-color: transparent;
-}
-.card .card-header .card-title {
-    margin-bottom: 0;
-}
-.card .card-title {
-    font-size: 1rem !important;
-    
-}
-.card .card-title {
-    font-weight: 500;
-    letter-spacing: 0.05rem;
-    font-size: 1.32rem;
-    margin-bottom: 0.5rem;
-}
-    .breadcrumb-item a {
-    color: #FC2B5A;
-        }
-`
-}</style>
-
-<style>
-  {
-    `
-   
-    @media (max-width:768px){
-    
-    .viewAllBtn{
-    font-size: 12px;
-    margin: 6px;
-    width: min-content !important;
-    }
-
-    .card{
-      margin-bottom: 1.5rem !important;
-      }
-    }`
+  .candidate-dashboard-secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-</style>
-          </div>
-      
-   </>
 
-  )
+  .candidate-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-export default CandidateDashboard
+@media (max-width: 620px) {
+  .candidate-dashboard-primary,
+  .candidate-dashboard-secondary {
+    gap: 11px;
+  }
+
+  .candidate-welcome {
+    min-height: 148px;
+    border-radius: 13px;
+  }
+
+  .candidate-welcome-art {
+    object-position: 68% center;
+  }
+
+  .candidate-welcome-copy {
+    max-width: 72%;
+  }
+
+  .candidate-welcome h1 {
+    font-size: clamp(1.08rem, 5vw, 1.45rem);
+  }
+
+  .candidate-welcome-links {
+    display: none;
+  }
+
+  .candidate-shortcuts {
+    gap: 6px;
+  }
+
+  .candidate-shortcut {
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 3px;
+  }
+
+  .candidate-shortcut strong {
+    font-size: 0.74rem;
+  }
+
+  .candidate-shortcut small {
+    display: none;
+  }
+
+  .candidate-shortcut > svg:first-child {
+    width: 21px;
+    height: 21px;
+  }
+
+  .candidate-stat {
+    min-height: 70px;
+  }
+
+  .candidate-stat-info {
+    min-height: 50px;
+  }
+
+  .candidate-course-shelf {
+    grid-auto-columns: min(85%, 260px);
+  }
+
+  .candidate-course-artwork {
+    height: 87px;
+  }
+
+  .candidate-opportunity-grid,
+  .candidate-dashboard-secondary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+`;
+
+export default CandidateDashboard;

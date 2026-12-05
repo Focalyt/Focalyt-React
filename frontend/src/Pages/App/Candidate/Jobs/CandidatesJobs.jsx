@@ -192,116 +192,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import moment from 'moment';
+import { Filter, Map as MapIcon, List } from 'lucide-react';
+import { JobCard } from './JobCard';
+import { EmptyState, SkeletonLoader } from '../Partials/CandidateExplore';
+import { useCandidateViewState } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
+import { CandidateDialog } from '../../../../Component/Layouts/App/Candidates/CandidatePortalViews';
 import { resolveMediaUrl } from '../../../../utils/resolveMediaUrl';
 
-const CANDIDATE_JOB_THUMB = "/Assets/public_assets/images/newjoblisting/course_img.svg";
+const defaultFilters = {
+  name: '', qualification: '', experience: '', industry: '', jobType: '',
+  minSalary: '', techSkills: '', state: '', distance: 'all', jobView: 'list'
+};
 
-function formatCandidateJobExperience(job) {
-  const years = Number(job?.experience) || 0;
-  const months = Number(job?.experienceMonths) || 0;
-  if (years === 0 && months === 0) return "Fresher";
-  const parts = [];
-  if (years > 0) parts.push(`${years} ${years === 1 ? "Year" : "Years"}`);
-  if (months > 0) parts.push(`${months} ${months === 1 ? "Month" : "Months"}`);
-  return parts.join(" ") || "Fresher";
-}
-
-function candidateJobLocation(job) {
-  const city = Array.isArray(job?.city) ? job.city[0]?.name : job?.city?.name;
-  const state = Array.isArray(job?.state) ? job.state[0]?.name : job?.state?.name;
-  if (city && state) return `(${city}, ${state})`;
-  return city || state || "NA";
-}
-
-function CandidateSearchJobCard({ job, bucketUrl, onPlayVideo, onShare }) {
-  const company = job.displayCompanyName || job._company?.[0]?.name || "";
-  const qualification = job.qualifications?.[0]?.name || job._qualification?.name || "N/A";
-  const expLabel = formatCandidateJobExperience(job);
-  const loc = candidateJobLocation(job);
-  const work = job.work || "N/A";
-  const lastDate = job.validity
-    ? moment(job.validity).utcOffset("+05:30").format("DD MMM YYYY")
-    : "NA";
-  const badgeLabel = job.courseType === "coursejob" ? "Course + Jobs" : "Jobs";
-  const thumbUrl = job.jobVideoThumbnail
-    ? resolveMediaUrl(bucketUrl, job.jobVideoThumbnail) || CANDIDATE_JOB_THUMB
-    : CANDIDATE_JOB_THUMB;
-
-  return (
-    <article className="csj-card">
-      <div className="csj-thumb">
-        {job.jobVideo ? (
-          <button
-            type="button"
-            className="csj-thumb-media"
-            data-bs-toggle="modal"
-            data-bs-target="#videoModal"
-            onClick={() => onPlayVideo(job.jobVideo)}
-            aria-label={`Play video for ${job.title || "job"}`}
-          >
-            <img src={thumbUrl} alt={job.title || "Job"} />
-            <img src="/Assets/public_assets/images/newjoblisting/play.svg" alt="" className="csj-play" />
-          </button>
-        ) : (
-          <img src={thumbUrl} alt={job.title || "Job"} />
-        )}
-        <div className="csj-verified">
-          <span className="csj-wave csj-wave-1" />
-          <span className="csj-wave csj-wave-2" />
-          <span className="csj-wave csj-wave-3" />
-          <img src="/Assets/public_assets/images/verified.png" alt="" className="csj-verified-img" />
-        </div>
-        <div className="csj-badge">{badgeLabel}</div>
-      </div>
-
-      <div className="csj-body">
-        <div className="csj-title" title={job.title || "Job"}>{job.title || "Job"}</div>
-        {company ? <div className="csj-company" title={company}>({company})</div> : null}
-
-        <div className="csj-details">
-          <div className="csj-cell" title={`Qualification: ${qualification}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 8-4.1V15h2V8L12 3zm-6 9.2V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.8l-6 3-6-3z"/></svg>
-            <span>{qualification}</span>
-          </div>
-          <div className="csj-cell" title={`Experience: ${expLabel}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 .01 20.01A10 10 0 0 0 12 2zm1 11H7v-2h4V6h2v7z"/></svg>
-            <span>{expLabel}</span>
-          </div>
-          <div className="csj-cell" title={`Location: ${loc}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>
-            <span>{loc}</span>
-          </div>
-          <div className="csj-cell" title={`Work: ${work}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11h-5v-6H9v6H4zm7 0v-4h2v4h-2z"/></svg>
-            <span>{work}</span>
-          </div>
-          <div className="csj-cell csj-cell-wide" title={`Last date for apply: ${lastDate}`}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h3v18H4V4h3V2zm12 8H5v10h14V10zM5 8h14V6H5v2z"/></svg>
-            <span>{lastDate}</span>
-          </div>
-        </div>
-
-        <div className="csj-actions">
-          <Link className="csj-btn csj-btn-fill" to={`/candidate/job/${job._id}`}>Apply Now</Link>
-          <button
-            type="button"
-            className="csj-btn csj-btn-outline"
-            onClick={() => onShare(job._id, job.title, company)}
-          >
-            Share
-          </button>
-        </div>
-      </div>
-
-      {/* <div className="csj-footer">
-        <Link to={`/candidate/job/${job._id}`} className="csj-learn">
-          <span>Learn More</span>
-          <img src="/Assets/public_assets/images/link.png" alt="" />
-        </Link>
-      </div> */}
-    </article>
-  );
+function readJobFilters(search) {
+  const params = new URLSearchParams(search);
+  return Object.fromEntries(Object.entries(defaultFilters).map(([key, fallback]) => [key, params.get(key) ?? fallback]));
 }
 
 const CandidatesJobs = () => {
@@ -315,9 +220,13 @@ const CandidatesJobs = () => {
   // State variables
   const [jobs, setJobs] = useState([]);
   const [totalPages, setTotalPages] = useState(1);
-  const [page, setPage] = useState(1);
-  const [isMapView, setIsMapView] = useState(false);
-  const [filterCollapsed, setFilterCollapsed] = useState(true);
+  const [rememberedSearch, setRememberedSearch] = useCandidateViewState('jobs:query', '');
+  const search = location.search || rememberedSearch;
+  const params = new URLSearchParams(search);
+  const page = Number(params.get('page')) || 1;
+  const isMapView = params.get('jobView') === 'map';
+  const [filterCollapsed, setFilterCollapsed] = useCandidateViewState('jobs:filtersCollapsed', true);
+  const [jobsStatus, setJobsStatus] = useState('loading');
   const [formOptions, setFormOptions] = useState({
     allQualification: [],
     allIndustry: [],
@@ -325,31 +234,14 @@ const CandidatesJobs = () => {
     skills: []
   });
 
-  // Filter form data
-  const [filterData, setFilterData] = useState({
-    name: '',
-    qualification: '',
-    experience: '',
-    industry: '',
-    jobType: '',
-    minSalary: '',
-    techSkills: '',
-    state: '',
-    distance: 'all',
-    jobView: 'list'
-  });
+  const [filterData, setFilterData] = useState(() => readJobFilters(search));
   const [videoSrc, setVideoSrc] = useState("");
-  const videoRef = useRef(null);
+  const [videoError, setVideoError] = useState(false);
 
 
   const handleVideoClick = (videoUrl) => {
+    setVideoError(false);
     setVideoSrc(resolveMediaUrl(bucketUrl, videoUrl));
-    setTimeout(() => {
-      if (videoRef.current) {
-        videoRef.current.load();
-        videoRef.current.play();
-      }
-    }, 300); // delay to ensure modal is open
   };
 
   // Share job function
@@ -452,93 +344,53 @@ const CandidatesJobs = () => {
     }
   }, [location.search]);
 
-  // Parse query parameters on component mount
   useEffect(() => {
-    const queryParams = new URLSearchParams(location.search);
-    const newFilterData = { ...filterData };
+    if (location.search) setRememberedSearch(location.search);
+  }, [location.search, setRememberedSearch]);
 
-    // Update filter data from query params
-    for (const [key, value] of queryParams.entries()) {
-      if (key === 'page') {
-        setPage(parseInt(value) || 1);
-      } else if (key in newFilterData) {
-        newFilterData[key] = value;
-      }
-    }
-
-    // Set map view if specified in query params
-    if (newFilterData.jobView === 'map') {
-      setIsMapView(true);
-    }
-
-    setFilterData(newFilterData);
-
-    // Load form options
-    fetchFormOptions();
-  }, [location.search]);
-
-  // Fetch jobs when filter data or page changes
   useEffect(() => {
-    fetchJobs();
-  }, [filterData, page]);
+    setFilterData(readJobFilters(search));
+    const controller = new AbortController();
+    setJobsStatus('loading');
+    setJobs([]);
+    setTotalPages(1);
+    const query = new URLSearchParams(search);
+    query.set('page', page);
 
-  // Initialize Google Maps when map view is activated
+    axios.get(backendUrl + '/candidate/searchjob?' + query, {
+      headers: { 'x-auth': localStorage.getItem('token') || '' },
+      signal: controller.signal,
+    }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setJobs(data.jobs || []);
+      setTotalPages(data.totalPages || 1);
+      setJobsStatus('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setJobsStatus('error');
+    });
+    return () => controller.abort();
+  }, [backendUrl, page, search]);
+
   useEffect(() => {
-    if (isMapView && window.google && mapRef.current) {
-      initMap();
-    }
-  }, [isMapView, jobs]);
-
-  // Fetch form options for dropdowns
-  const fetchFormOptions = async () => {
-    try {
-      const response = await axios.get(`${backendUrl}/candidate/form-options`);
-      if (response.data) {
-        setFormOptions({
-          allQualification: response.data.qualifications || [],
-          allIndustry: response.data.industries || [],
-          allStates: response.data.states || [],
-          skills: response.data.skills || []
+    const controller = new AbortController();
+    axios.get(backendUrl + '/candidate/form-options', { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted && data) setFormOptions({
+          allQualification: data.qualifications || [],
+          allIndustry: data.industries || [],
+          allStates: data.states || [],
+          skills: data.skills || []
         });
-      }
-    } catch (error) {
-      console.error('Error fetching form options:', error);
-    }
-  };
-
-  // Fetch jobs based on filter criteria
-  const fetchJobs = async () => {
-    try {
-      const params = new URLSearchParams();
-      console.log("api hitting");
-
-      // Add filters to params
-      for (const [key, value] of Object.entries(filterData)) {
-        if (value) {
-          params.append(key, value);
-        }
-      }
-
-      // Add pagination
-      params.append('page', page);
-
-      // const response = await axios.get(`${backendUrl}/candidate/searchjob?${params.toString()}`);
-      const response = await axios.get(`${backendUrl}/candidate/searchjob?${params.toString()}`, {
-        headers: {
-          'x-auth': localStorage.getItem('token') || '', // token must be present
-        },
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) console.error('Error fetching form options:', error);
       });
-      
-      console.log("response from localhost", response.data)
-      if (response.data) {
-        console.log("Fetched Jobs:", response.data.jobs);
-        setJobs(response.data.jobs || []);
-        setTotalPages(response.data.totalPages || 1);
-      }
-    } catch (error) {
-      console.error('Error fetching jobs:', error);
-    }
-  };
+    return () => controller.abort();
+  }, [backendUrl]);
+
+  useEffect(() => {
+    if (isMapView && jobsStatus === 'ready' && window.google && mapRef.current) initMap();
+  }, [isMapView, jobsStatus, search]);
 
   // Initialize Google Maps
   const initMap = () => {
@@ -549,7 +401,7 @@ const CandidatesJobs = () => {
         const params = new URLSearchParams();
 
         // Add filters to params
-        for (const [key, value] of Object.entries(filterData)) {
+        for (const [key, value] of Object.entries(readJobFilters(search))) {
           if (value) {
             params.append(key, value);
           }
@@ -677,46 +529,22 @@ const CandidatesJobs = () => {
     navigate(`${location.pathname}?${params.toString()}`);
   };
 
-  // Handle reset button click
   const handleReset = () => {
+    setRememberedSearch('');
+    setFilterData(defaultFilters);
     navigate('/candidate/searchjob');
-    setFilterData({
-      name: '',
-      qualification: '',
-      experience: '',
-      industry: '',
-      jobType: '',
-      minSalary: '',
-      techSkills: '',
-      state: '',
-      distance: 'all',
-      jobView: 'list'
-    });
-    setPage(1);
-    setIsMapView(false);
   };
 
-  // Toggle between map and list view
   const toggleMapView = () => {
-    const newIsMapView = !isMapView;
-    setIsMapView(newIsMapView);
-
-    setFilterData(prev => ({
-      ...prev,
-      jobView: newIsMapView ? 'map' : 'list'
-    }));
-
-    // Update query params
-    const params = new URLSearchParams(location.search);
-    params.set('jobView', newIsMapView ? 'map' : 'list');
-    navigate(`${location.pathname}?${params.toString()}`);
+    const query = new URLSearchParams(search);
+    query.set('jobView', isMapView ? 'list' : 'map');
+    navigate(location.pathname + '?' + query);
   };
 
-  // Handle pagination
   const handlePageChange = (newPage) => {
-    const params = new URLSearchParams(location.search);
-    params.set('page', newPage);
-    navigate(`${location.pathname}?${params.toString()}`);
+    const query = new URLSearchParams(search);
+    query.set('page', newPage);
+    navigate(location.pathname + '?' + query);
   };
 
   // Generate pagination component
@@ -809,56 +637,27 @@ const CandidatesJobs = () => {
           <div className="col-xl-12 col-lg-12">
             <div id="accordion">
               <div className="card mt-xl-0 mt-lg-0 mt-md-0 mt-sm-2 mt-2 mb-0">
-                <div className="card-header fliter-block py-1" id="headingOne">
-                  <div className="row">
-                    <div className="col-xl-4 col-lg-4 col-md-4 col-sm-7 col-6 my-auto">
-                      <h5 className="mt-1">Search Job / नौकरी खोजें</h5>
-                    </div>
-
-                    <div className="col-xl-8 col-lg-8 col-md-8 col-sm-5 col-6 text-right my-auto">
-                      <div className="d-flex flex-wrap align-items-center justify-content-end gap-3">
-                        <img
-                          src={isMapView ? "/Assets/images/icons/map.png" : "/Assets/images/icons/map.png"}
-                          // src={isMapView ? "/Assets/images/icons/map.png" : "/images/icons/listing.png"} 
-                          onClick={toggleMapView}
-                          className="btn btn-link collapsed py-0 mx-0 px-1 list" style={{border: 'none!important'}}
-                          id="view"
-                          alt="View toggle"
-                        />
-                        <img
-                          src="/Assets/images/filtern.png"
-                          className="btn btn-link collapsed py-0 mx-0"
-                          onClick={() => setFilterCollapsed(!filterCollapsed)} style={{border: 'none!important'}}
-                          id="filter-img"
-                          alt="Filter"
-                        />
-                      </div>
-                    </div>
-                  </div>
+                <div className="candidate-explore-filters candidate-job-toolbar">
+                  <label>Company name
+                    <input type="search" name="name" value={filterData.name} onChange={handleInputChange}
+                      maxLength={25} form="candidate-job-filters" />
+                  </label>
+                  <button className="candidate-explore-button candidate-explore-button--primary" type="submit" form="candidate-job-filters">Search</button>
+                  <button className="candidate-explore-button" type="button" onClick={() => setFilterCollapsed(!filterCollapsed)}
+                    aria-expanded={!filterCollapsed} aria-controls="candidate-job-filter-panel"><Filter size={16} /> Filters</button>
+                  <button className="candidate-explore-button" type="button" onClick={toggleMapView}>
+                    {isMapView ? <List size={16} /> : <MapIcon size={16} />}{isMapView ? 'List view' : 'Map view'}
+                  </button>
                 </div>
 
-                <div id="collapseOne" className={`collapse ${!filterCollapsed ? 'show' : ''}`}>
+                <div id="candidate-job-filter-panel" className="candidate-job-filter-panel" data-expanded={!filterCollapsed}>
                   <div className="card-body px-1 py-0">
                     <div className="card border border-top-1">
                       <div id="filter">
                         <div className="card-content">
                           <div className="card-body" style={{ padding: '1.5rem' }}>
-                            <form onSubmit={handleSubmit}>
+                            <form id="candidate-job-filters" onSubmit={handleSubmit}>
                               <div className="row my-0 mx-0" id="allFields">
-                                {/* Company Name */}
-                                <div className="filterSearchJob col-xl-3 col-lg-3 col-md-3 col-sm-6 col-12">
-                                  <label>Company Name</label>
-                                  <input
-                                    type="text"
-                                    name="name"
-                                    className="form-control"
-                                    id="username"
-                                    value={filterData.name}
-                                    onChange={handleInputChange}
-                                    maxLength="25"
-                                  />
-                                </div>
-
                                 {/* Minimum Qualification */}
                                 <div className="filterSearchJob col-xl-3 col-lg-3 col-md-3 col-sm-6 col-12">
                                   <label>Minimum Qualification</label>
@@ -1101,72 +900,14 @@ const CandidatesJobs = () => {
       </section>
 
       {/* Jobs listing section */}
-      <section className="searchjobspage" style={{ display: isMapView ? 'none' : 'block' }}>
-        <div className="csj-page">
-          {jobs && jobs.length > 0 ? (
-            <div className="csj-grid">
-              {jobs.map((job) => (
-                <CandidateSearchJobCard
-                  key={job._id}
-                  job={job}
-                  bucketUrl={bucketUrl}
-                  onPlayVideo={handleVideoClick}
-                  onShare={handleShareJob}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="csj-empty">
-              <h3>No jobs found</h3>
-              <p>Try adjusting your search or filters.</p>
-            </div>
-          )}
-          <style>{`
-.csj-page { --csj-cyan: #1ba7ff; --csj-red: #ff2daa; --csj-navy: #0d2146; --csj-navy-2: #163565; --csj-bg: #f6f8fc; --csj-surface: #fff; --csj-text: #102033; --csj-muted: #5b6b7c; --csj-border: rgba(4, 25, 45, .12); padding: 8px 0 4px; }
-.csj-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
-@media (min-width: 768px) { .csj-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 1200px) { .csj-grid { grid-template-columns: repeat(3, 1fr); } }
-.csj-card { background: var(--csj-surface); border: 1px solid color-mix(in srgb, var(--csj-accent, var(--csj-cyan)) 22%, var(--csj-border)); border-radius: 16px; overflow: hidden; position: relative; display: flex; flex-direction: column; min-height: 100%; box-shadow: 0 10px 28px color-mix(in srgb, var(--csj-accent, var(--csj-cyan)) 12%, rgba(0,0,0,.06)); transition: transform .25s ease, box-shadow .25s ease; }
-.csj-card:hover { transform: translateY(-3px); box-shadow: 0 14px 36px color-mix(in srgb, var(--csj-accent, var(--csj-cyan)) 18%, rgba(0,0,0,.08)); }
-.csj-grid .csj-card:nth-child(4n + 1) { --csj-accent: var(--csj-cyan); border-radius: 14px 20px 14px 16px; }
-.csj-grid .csj-card:nth-child(4n + 2) { --csj-accent: var(--csj-red); border-radius: 18px 12px 22px 14px; }
-.csj-grid .csj-card:nth-child(4n + 3) { --csj-accent: color-mix(in srgb, var(--csj-cyan) 55%, var(--csj-red)); border-radius: 12px 18px 14px 20px; }
-.csj-grid .csj-card:nth-child(4n) { --csj-accent: color-mix(in srgb, var(--csj-red) 70%, #7c3aed); border-radius: 18px 14px 16px 18px; }
-.csj-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: linear-gradient(90deg, var(--csj-accent, var(--csj-cyan)), color-mix(in srgb, var(--csj-accent, var(--csj-cyan)) 35%, transparent)); z-index: 2; pointer-events: none; }
-.csj-thumb { height: 160px; background: #eef3f8; position: relative; overflow: visible; }
-.csj-thumb > img, .csj-thumb-media img:first-child { width: 100%; height: 100%; object-fit: cover; display: block; }
-.csj-thumb-media { display: block; width: 100%; height: 100%; padding: 0; border: none; background: transparent; cursor: pointer; position: relative; overflow: hidden; }
-.csj-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 52px; height: 52px; z-index: 1; pointer-events: none; }
-.csj-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(11,18,32,.35)); pointer-events: none; }
-.csj-verified { position: absolute; top: 10px; right: 7px; width: 15px; height: 15px; z-index: 4; pointer-events: none; }
-.csj-verified-img { position: absolute; top: 50%; left: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%); border-radius: 50%; object-fit: contain; z-index: 2; animation: csj-pulse 2s ease-in-out infinite; box-shadow: 0 2px 8px rgba(0,0,0,.2), 0 0 12px rgba(76,175,80,.45); }
-.csj-wave { position: absolute; top: 50%; left: 50%; width: 60px; height: 60px; border-radius: 50%; border: 2px solid rgba(76,175,80,.6); transform: translate(-50%, -50%); pointer-events: none; animation: csj-wave 2s cubic-bezier(.25,.46,.45,.94) infinite; }
-.csj-wave-2 { animation-delay: .7s; border-color: rgba(76,175,80,.4); }
-.csj-wave-3 { animation-delay: 1.4s; border-color: rgba(76,175,80,.3); }
-@keyframes csj-pulse { 0%, 100% { transform: translate(-50%, -50%) scale(1); } 50% { transform: translate(-50%, -50%) scale(1.08); } }
-@keyframes csj-wave { 0% { opacity: .7; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(3); } }
-.csj-badge { position: absolute; left: 12px; top: 12px; z-index: 3; font-size: 10px; font-weight: 600; text-transform: uppercase; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--csj-border); background: rgba(255,255,255,.92); color: var(--csj-text); }
-.csj-body { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 6px; text-align: center; }
-.csj-title { font-size: 18px; font-weight: 700; color: var(--csj-text); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.csj-company { font-size: 13px; font-weight: 600; color: var(--csj-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.csj-details { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; }
-.csj-cell { display: flex; align-items: center; gap: 6px; background: var(--csj-bg); border: 1px solid var(--csj-border); border-radius: 10px; padding: 8px; min-width: 0; }
-.csj-cell svg { width:18px; height:18px; min-width:18px; flex:0 0 18px; display:block; fill:#0d2146; }
-.csj-cell span { font-size: 11px; font-weight: 500; color: var(--csj-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.csj-cell-wide { grid-column: 1 / -1; }
-.csj-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.csj-btn { border-radius: 50px; font-weight: 600; padding: 8px 10px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; width: 100%; }
-.csj-btn-fill { background: var(--csj-navy); color: #fff; border: 1px solid var(--csj-navy); }
-.csj-btn-fill:hover { background: var(--csj-navy-2); color: #fff; }
-.csj-btn-outline { background: #fff; color: var(--csj-navy); border: 1px solid var(--csj-navy); }
-.csj-btn-outline:hover { background: var(--csj-navy-2); color: #fff; border-color: var(--csj-navy-2); }
-.csj-footer { background: var(--csj-navy); text-align: center; padding: 8px 10px; margin-top: auto; }
-.csj-learn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; color: #fff; font-size: 13px; font-weight: 600; }
-.csj-learn img { width: 18px; height: auto; display: block; }
-.csj-empty { text-align: center; padding: 48px 16px; color: var(--csj-muted); }
-.csj-empty h3 { color: var(--csj-text); margin-bottom: 8px; }
-`}</style>
-        </div>
+      <section className="searchjobspage candidate-job-list" style={{ display: isMapView ? 'none' : 'block' }}>
+        {jobsStatus === 'loading' ? <SkeletonLoader label="Loading jobs" /> :
+          jobsStatus === 'error' ? <EmptyState title="Jobs are temporarily unavailable" /> :
+            jobs.length > 0 ? (
+              <div className="candidate-listing-grid">
+                {jobs.map(job => <JobCard key={job._id} job={job} bucketUrl={bucketUrl} onPlayVideo={handleVideoClick} onShare={handleShareJob} />)}
+              </div>
+            ) : <EmptyState title="No jobs found">Try adjusting your search or filters.</EmptyState>}
 
         {/* Pagination */}
         {renderPagination()}
@@ -1252,34 +993,12 @@ const CandidatesJobs = () => {
         </div>
       </div>
 
-      {/* Video Modal */}
-      <div
-        className="modal fade"
-        id="videoModal"
-        tabIndex="-1"
-        aria-labelledby="videoModalTitle"
-        aria-hidden="true"
-        onClick={() => setVideoSrc("")}
-      >
-        <div className="modal-dialog modal-dialog-centered" role="document">
-          <div className="modal-content p-0">
-            <button
-              type="button"
-              className="close"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-            >
-              <span aria-hidden="true">&times;</span>
-            </button>
-            <div className="modal-body p-0 text-center embed-responsive">
-              <video ref={videoRef} controls className="video-fluid text-center" key={videoSrc}>
-                <source src={videoSrc} type="video/mp4" />
-                Your browser does not support the video tag.
-              </video>
-            </div>
-          </div>
-        </div>
-      </div>
+      <CandidateDialog open={Boolean(videoSrc)} title="Job video" onClose={() => setVideoSrc('')}>
+        {videoSrc && !videoError && (
+          <video src={videoSrc} controls autoPlay playsInline className="video-fluid" onError={() => setVideoError(true)} />
+        )}
+        {videoError && videoSrc && <p role="alert">This video could not be played.</p>}
+      </CandidateDialog>
 
       <style>
         {

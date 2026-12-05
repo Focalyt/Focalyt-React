@@ -88,7 +88,70 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage }).single('file');
 
+/** One card per student; each job stays selectable for status/follow-up (like B2C cross-sale tabs). */
+const buildJobApplicationTab = (application, companyFallbackName = '') => {
+  const plain = application && application.toObject ? application.toObject() : application;
+  const job = plain?._job || {};
+  const jobTitle = String(job.title || '').trim();
+  const displayCompanyName = String(job.displayCompanyName || companyFallbackName || '').trim();
+  const label = jobTitle || displayCompanyName || 'Job unavailable';
+  const performance = plain.performance || {
+    statusId: '',
+    status: 'Not set',
+    aiStatus: 'N/A',
+    subStatusId: '',
+    subStatus: 'N/A',
+    milestone: '',
+  };
+  return {
+    id: plain?._id ? String(plain._id) : '',
+    jobId: job._id ? String(job._id) : '',
+    jobTitle: jobTitle || 'Job unavailable',
+    displayCompanyName,
+    label,
+    tooltip: [displayCompanyName, jobTitle].filter(Boolean).join(' · ') || label,
+    performance,
+    companyFollowups: Array.isArray(plain.companyFollowups) ? plain.companyFollowups : [],
+  };
+};
 
+const groupApplicationsByCandidate = (applications = [], { companyFallbackName = '' } = {}) => {
+  const byCandidate = new Map();
+  for (const application of applications) {
+    const plain = application && application.toObject ? application.toObject() : application;
+    if (!plain) continue;
+    const candidateId = plain._candidate && (plain._candidate._id || plain._candidate);
+    if (!candidateId) continue;
+    const key = String(candidateId);
+    const jobApp = buildJobApplicationTab(plain, companyFallbackName);
+    if (!byCandidate.has(key)) {
+      byCandidate.set(key, {
+        ...plain,
+        jobApplications: jobApp.id ? [jobApp] : [],
+        applicationIds: plain._id ? [plain._id] : [],
+      });
+      continue;
+    }
+    const existing = byCandidate.get(key);
+    if (jobApp.id && !existing.jobApplications.some((item) => item.id === jobApp.id)) {
+      existing.jobApplications.push(jobApp);
+    }
+    if (plain._id) existing.applicationIds.push(plain._id);
+  }
+  return Array.from(byCandidate.values()).map((item) => {
+    const primary = (item.jobApplications && item.jobApplications[0]) || null;
+    return {
+      ...item,
+      companyName: primary
+        ? (primary.displayCompanyName || primary.jobTitle)
+        : (companyFallbackName || 'Job unavailable'),
+      jobLabels: (item.jobApplications || []).map((job) => job.label),
+      companyFollowups: primary ? primary.companyFollowups : (item.companyFollowups || []),
+      performance: primary ? primary.performance : item.performance,
+      _id: primary ? primary.id : item._id,
+    };
+  });
+};
 
 const apiKey = process.env.MIPIE_RAZORPAY_KEY
 const razorSecretKey = process.env.MIPIE_RAZORPAY_SECRET
@@ -97,11 +160,9 @@ router.route('/')
   .get(async (req, res) => {
     let user = req.session.user
     if (user && user.role === 1) {
-      res.redirect("/company/dashboard");
+      return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/dashboard`);
     }
-    else {
-      res.redirect("/company/login");
-    }
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
   })
 
 router.route("/dashboard").get(isCompany, async (req, res) => {
@@ -145,7 +206,8 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     };
 
     const applicationQuery = { _company: company._id, isDeleted: false };
-    if (filters.job) applicationQuery._job = filters.job;
+    // Aggregate $match does not cast strings → ObjectIds (unlike Model.find).
+    if (filters.job) applicationQuery._job = new mongoose.Types.ObjectId(filters.job);
 
     const nowIst = moment().utcOffset('+05:30');
     let appliedFrom = null;
@@ -205,7 +267,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     }));
     const performanceTotal = performanceCounts.reduce((sum, row) => sum + row.count, 0);
     if (!performanceChips.some((chip) => chip._id === filters.status)) filters.status = '';
-    if (filters.status) applicationQuery.leadStatus = filters.status;
+    if (filters.status) applicationQuery.leadStatus = new mongoose.Types.ObjectId(filters.status);
 
     let populate = [
       {
@@ -230,10 +292,31 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     ];
 
 
-    let appliedCandidates = await AppliedJobs.find(applicationQuery)
-      .populate(populate)
-      .sort({ createdAt: -1 })
-      .limit(5);
+    const perPage = 20;
+    const requestedPage = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const uniqueCandidates = await AppliedJobs.aggregate([
+      { $match: applicationQuery },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: '$_candidate',
+          latestAt: { $first: '$createdAt' },
+          applicationIds: { $push: '$_id' },
+        },
+      },
+      { $sort: { latestAt: -1 } },
+    ]);
+    const candidatesTotal = uniqueCandidates.length;
+    const totalPages = Math.max(1, Math.ceil(candidatesTotal / perPage));
+    const page = Math.min(requestedPage, totalPages);
+    const pageSlice = uniqueCandidates.slice(perPage * (page - 1), perPage * page);
+    const pageApplicationIds = pageSlice.flatMap((row) => row.applicationIds || []);
+
+    let appliedCandidates = pageApplicationIds.length
+      ? await AppliedJobs.find({ _id: { $in: pageApplicationIds } })
+        .populate(populate)
+        .sort({ createdAt: -1 })
+      : [];
 
     const candidateIds = appliedCandidates
       .map((application) => application._candidate && application._candidate._id)
@@ -246,10 +329,12 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       }).select('candidate status job comment eventDate concernedPerson')
       : [];
     const hiringByCandidate = new Map(hiringRows.map((row) => [String(row.candidate), row]));
+    const unmaskedIds = new Set((company.unmasked || []).map((id) => String(id)));
     appliedCandidates = appliedCandidates.map((application) => {
-      const hiringStatus = application._candidate
-        ? hiringByCandidate.get(String(application._candidate._id))
-        : null;
+      const candidateId = application._candidate && application._candidate._id
+        ? String(application._candidate._id)
+        : '';
+      const hiringStatus = candidateId ? hiringByCandidate.get(candidateId) : null;
       const plain = application.toObject ? application.toObject() : application;
       const statusDoc = plain.leadStatus && plain.leadStatus.title ? plain.leadStatus : null;
       const subStatus = statusDoc && plain.leadSubstatus
@@ -259,7 +344,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
         ...plain,
         hiringStatus: hiringStatus || null,
         hiringDate: hiringStatus && hiringStatus.eventDate ? moment(hiringStatus.eventDate).utcOffset('+05:30').format('YYYY-MM-DD') : '',
-        masked: !hiringStatus,
+        masked: !(hiringStatus || (candidateId && unmaskedIds.has(candidateId))),
         performance: {
           statusId: statusDoc ? String(statusDoc._id) : '',
           status: statusDoc ? statusDoc.title : 'Not set',
@@ -270,8 +355,11 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
         },
       };
     });
+    appliedCandidates = groupApplicationsByCandidate(appliedCandidates, {
+      companyFallbackName: company.name,
+    });
 
-    let qualifications = await Qualification.find({ status: true, isDeleted: false }).select('_id name').sort({ name: 1 });
+    let qualifications = await Qualification.find({ status: true, isDeleted: false }).select('_id name').sort({ level: 1, name: 1 });
     const menu = "dashboard";
     res.render(`${req.vPath}/app/corporate/dashboard`, {
       company,
@@ -286,6 +374,10 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       filters,
       performanceChips,
       performanceTotal,
+      page,
+      perPage,
+      totalPages,
+      candidatesTotal,
     });
   } catch (error) {
     console.log(error);
@@ -430,7 +522,7 @@ router.get("/search-candidates", isCompany, async (req, res) => {
 router.get("/list-candidates", isCompany, async (req, res) => {
   let data = req.query;
   const menu = "list-candidates";
-  const qualification = await Qualification.find({ status: true }).sort({ basic: -1 })
+  const qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 })
   const company = await Company.findOne({
     _concernPerson: req.session.user._id,
   });
@@ -603,14 +695,29 @@ router.get("/candidate/shortlisted", isCompany, async (req, res) => {
 
     let countCandidates = await HiringStatus.aggregate([
       { '$match': filter },
+      // Normalize string ObjectIds so lookup still finds the candidate.
+      {
+        '$addFields': {
+          _candidateId: {
+            $convert: {
+              input: '$candidate',
+              to: 'objectId',
+              onError: '$candidate',
+              onNull: null,
+            },
+          },
+        },
+      },
       {
         '$lookup': {
           from: 'candidates',
-          localField: 'candidate',
+          localField: '_candidateId',
           foreignField: '_id',
           as: 'candidate'
         }
       },
+      // Drop orphan shortlist rows (deleted/missing candidates → "Candidate unavailable").
+      { '$match': { 'candidate.0': { $exists: true } } },
       { '$match': candidateFilter },
       {
         '$lookup': {
@@ -618,6 +725,14 @@ router.get("/candidate/shortlisted", isCompany, async (req, res) => {
           localField: 'candidate.0.qualifications.0.subQualification',
           foreignField: '_id',
           as: 'subQual'
+        }
+      },
+      {
+        '$lookup': {
+          from: 'vacancies',
+          localField: 'job',
+          foreignField: '_id',
+          as: 'jobDocs'
         }
       },
       {
@@ -637,6 +752,7 @@ router.get("/candidate/shortlisted", isCompany, async (req, res) => {
               cond: { $eq: ["$$item._company", company._id] }
             }
           },
+          'job': { $arrayElemAt: ['$jobDocs', 0] },
           'candidate': 1,
           'status': 1,
           'subQual': 1,
@@ -657,7 +773,7 @@ router.get("/candidate/shortlisted", isCompany, async (req, res) => {
     }
     const totalPages = Math.ceil(count / perPage);
 
-    const qualification = await Qualification.find({ status: true }).sort({ basic: -1 }).select('_id name')
+    const qualification = await Qualification.find({ status: true }).select('_id name').sort({ level: 1, name: 1 })
     res.render(`${req.vPath}/app/corporate/shortlistedCandidates`, {
       menu,
       candidates: countCandidates[0].data,
@@ -753,9 +869,10 @@ router
 router.get("/login", async (req, res) => {
   let user = req.session.user
   if (user && user.role == 1) {
-    res.redirect("/company/dashboard");
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/dashboard`);
   }
-  res.render(`${req.vPath}/app/corporate/login`);
+  console.log('req.vPath',req.vPath)
+  return res.render(`${req.vPath}/app/corporate/login`);
 });
 router.get("/get-all-candidates", [isCompany], async (req, res) => {
   const candidates = await CandidateRegister.find({});
@@ -780,81 +897,145 @@ router.get(
   "/get-candidate-details",
   [isCompany, authenti],
   async (req, res) => {
-    let { userId } = req.query;
-    console.log('userId',userId)
-    userId = mongoose.Types.ObjectId.isValid(userId)
-        ? new mongoose.Types.ObjectId(userId)
-        : userId;
-    const candidates = await CandidateProfile.findOne({ _id: userId });
-    console.log('candidates',candidates)
-    const concernedPersonId = req.user._id;
-    console.log('concernedPersonId',concernedPersonId)
-    const companyDetails = await Company.findOne({ _concernPerson: concernedPersonId, status: true, isDeleted: false });
-    if (!companyDetails) {
-      return res.status(404).send({ status: false, msg: 'Company not found!' })
-    }
-    console.log('companyDetails',companyDetails)
-    let coins = await CoinsAlgo.findOne({})
+    try {
+      let { userId } = req.query;
+      if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+        return res.status(400).send({ status: false, msg: 'Invalid candidate.' });
+      }
+      const candidateObjectId = new mongoose.Types.ObjectId(userId);
+      const candidates = await CandidateProfile.findOne({ _id: candidateObjectId });
+      if (!candidates) {
+        return res.status(404).send({ status: false, msg: 'Candidate not found!' });
+      }
 
-    if (companyDetails.creditLeft < coins.shortlist) {
-      console.log("Please Subscribe to Unmask More!")
-      return res
-        .status(400)
-        .send({ status: false, msg: "Please Subscribe to Unmask More!" });
-    }
-    else if (companyDetails.unmasked && companyDetails.unmasked.includes(userId)) {
-      return res.send({ status: false, msg: 'Already Unmasked!' })
-    }
-    else {
-      let jobCoins = await CoinsAlgo.findOne()
-      let shortlist = await Company.findOneAndUpdate(
-        { _concernPerson: concernedPersonId },
-        { $addToSet: { unmasked: userId }, $inc: { creditLeft: - jobCoins.shortlist } },
-        { upsert: true, new: true }
+      const concernedPersonId = req.user._id;
+      const companyDetails = await Company.findOne({
+        _concernPerson: concernedPersonId,
+        status: true,
+        isDeleted: false,
+      });
+      if (!companyDetails) {
+        return res.status(404).send({ status: false, msg: 'Company not found!' });
+      }
+
+      const alreadyUnmasked = (companyDetails.unmasked || []).some(
+        (id) => String(id) === String(candidateObjectId)
       );
-      if (!shortlist) {
+      const existingHiring = await HiringStatus.findOne({
+        candidate: candidateObjectId,
+        company: companyDetails._id,
+        isDeleted: false,
+      }).select('_id');
+
+      // Already unlocked: sync flags if needed, never charge again.
+      if (alreadyUnmasked || existingHiring) {
+        if (!alreadyUnmasked) {
+          await Company.findOneAndUpdate(
+            { _id: companyDetails._id },
+            { $addToSet: { unmasked: candidateObjectId } }
+          );
+        }
+        if (!existingHiring) {
+          await HiringStatus.findOneAndUpdate(
+            { candidate: candidateObjectId, company: companyDetails._id, isDeleted: false },
+            {
+              $setOnInsert: {
+                candidate: candidateObjectId,
+                company: companyDetails._id,
+                status: 'shortlisted',
+                isDeleted: false,
+              },
+            },
+            { upsert: true, new: true }
+          );
+        }
+        return res.status(200).send({
+          status: true,
+          alreadyUnmasked: true,
+          name: candidates.name,
+          email: candidates.email,
+          mobile: candidates.mobile,
+        });
+      }
+
+      const coins = await CoinsAlgo.findOne({});
+      if (!coins || companyDetails.creditLeft < coins.shortlist) {
         return res
           .status(400)
-          .send({ status: false, msg: "Unmasking Failed!" });
-      } else {
-        await HiringStatus.create({ candidate: userId, company: companyDetails._id, status: 'shortlisted' })
-        await checkCandidateCashBack(candidates)
-        await candidateHiringStatusCashBack(candidates, candidateCashbackEventName.shortlisted)
-        let phone = '91' + candidates.mobile.toString();
-        let num = parseInt(phone)
-        let body = {
-          flow_id: msg91ShortlistedTemplate,
-          recipients: [
-            {
-              mobiles: num,
-              candidatename: candidates.name,
-              companyname: companyDetails.name
-            }
-          ]
-
-        }
-        const data = sendSms(body);
-        let notificationData = {
-          title: 'Shortlisting',
-          message: `Congratulations! ${companyDetails.name} has shortlisted your profile.__बधाई हो! आपको ${companyDetails.name} कंपनी ने शॉर्टलिस्ट किया है`,
-          _candidate: userId,
-          source: 'System'
-        }
-        await sendNotification(notificationData)
+          .send({ status: false, msg: 'Please Subscribe to Unmask More!' });
       }
+
+      const shortlist = await Company.findOneAndUpdate(
+        {
+          _concernPerson: concernedPersonId,
+          creditLeft: { $gte: coins.shortlist },
+        },
+        {
+          $addToSet: { unmasked: candidateObjectId },
+          $inc: { creditLeft: -coins.shortlist },
+        },
+        { new: true }
+      );
+      if (!shortlist) {
+        return res.status(400).send({ status: false, msg: 'Unmasking Failed!' });
+      }
+
+      await HiringStatus.findOneAndUpdate(
+        { candidate: candidateObjectId, company: companyDetails._id, isDeleted: false },
+        {
+          $setOnInsert: {
+            candidate: candidateObjectId,
+            company: companyDetails._id,
+            status: 'shortlisted',
+            isDeleted: false,
+          },
+        },
+        { upsert: true, new: true }
+      );
+
+      await checkCandidateCashBack(candidates);
+      await candidateHiringStatusCashBack(candidates, candidateCashbackEventName.shortlisted);
+
+      if (candidates.mobile) {
+        const phone = '91' + String(candidates.mobile);
+        const num = parseInt(phone, 10);
+        if (Number.isFinite(num)) {
+          sendSms({
+            flow_id: msg91ShortlistedTemplate,
+            recipients: [
+              {
+                mobiles: num,
+                candidatename: candidates.name,
+                companyname: companyDetails.name,
+              },
+            ],
+          });
+        }
+      }
+
+      await sendNotification({
+        title: 'Shortlisting',
+        message: `Congratulations! ${companyDetails.name} has shortlisted your profile.__बधाई हो! आपको ${companyDetails.name} कंपनी ने शॉर्टलिस्ट किया है`,
+        _candidate: candidateObjectId,
+        source: 'System',
+      });
+      await sendNotification({
+        title: 'Candidate Status Update',
+        message: `You have shortlisted ${candidates.name}`,
+        _company: companyDetails._id,
+        source: 'System',
+      });
+
+      return res.status(200).send({
+        status: true,
+        name: candidates.name,
+        email: candidates.email,
+        mobile: candidates.mobile,
+      });
+    } catch (error) {
+      console.log('get-candidate-details error', error);
+      return res.status(500).send({ status: false, msg: 'Unmasking Failed!' });
     }
-    let dataNew = {
-      title: 'Candidate Status Update',
-      message: `You have shortlisted ${candidates.name}`,
-      _company: companyDetails._id,
-      source: 'System'
-    }
-    await sendNotification(dataNew)
-    res.status(200).send({
-      name: candidates.name,
-      email: candidates.email,
-      mobile: candidates.mobile
-    });
   }
 );
 router.get('/candidate/:candidateId/card-details', [isCompany], require('./candidateCardDetails'));
@@ -930,7 +1111,7 @@ router.get("/candidate/:candidateId", [isCompany], async (req, res) => {
     masked = false;
   }
 
-  const qualification = await Qualification.find({ status: true }).sort({ basic: -1 })
+  const qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 })
   const jobs = await Vacancy.find({ _company: company._id, status: true })
   let coins = await CoinsAlgo.findOne({})
   res.render(`${req.vPath}/app/corporate/candidateProfile`, {
@@ -985,7 +1166,7 @@ router.get("/newcandidate/:candidateId", [isCompany], async (req, res) => {
 
   console.log('masked', masked)
 
-  const qualification = await Qualification.find({ status: true }).sort({ basic: -1 })
+  const qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 })
   const jobs = await Vacancy.find({ _company: company._id, status: true })
   let coins = await CoinsAlgo.findOne({})
   res.render(`${req.vPath}/app/corporate/candidateProfile_copy`, {
@@ -1233,7 +1414,7 @@ router.get("/jobs/:id", isCompany, async (req, res) => {
   ];
 
   let appliedCandidates = await AppliedJobs.find({ _job: req.params.id }).populate(populateForCandidate)
-  let qualifications = await Qualification.find({ status: true }).select('_id name');
+  let qualifications = await Qualification.find({ status: true }).select('_id name').sort({ level: 1, name: 1 });
   console.log('appliedCandidates', appliedCandidates)
   res.render(`${req.vPath}/app/corporate/view-jd`, { menu, jd, appliedCandidates, qualifications });
 });
@@ -1272,7 +1453,7 @@ router.get('/editJobs/:id', isCompany, async (req, res) => {
     const industry = await Industry.find({ status: true });
     const coinsRequired = await CoinsAlgo.findOne().select("contactcoins")
     const jobCategory = await JobCategory.find({ status: true });
-    const qualification = await Qualification.find({ status: true });
+    const qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 });
     const techskills = await Skill.find({ type: 'technical', status: true });
     const nontechskills = await Skill.find({ type: 'non technical', status: true });
     const subQualification = await SubQualification.find({ status: true });
@@ -1570,7 +1751,7 @@ router
       const coinsRequired = await CoinsAlgo.findOne().select("contactcoins")
       const industry = await Industry.find({ status: true });
       const jobCategory = await JobCategory.find({ status: true });
-      const qualification = await Qualification.find({ status: true });
+      const qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 });
       const subQualification = await SubQualification.find({ status: true });
       const state = await State.find({ countryId: "101" });
       const techskills = await Skill.find({ type: "technical", status: true });
@@ -2193,13 +2374,26 @@ router.get('/onGoingHiring', [isCompany], async (req, res) => {
     let ongoingCandidates = await HiringStatus.aggregate([
       { '$match': filter },
       {
+        '$addFields': {
+          _candidateId: {
+            $convert: {
+              input: '$candidate',
+              to: 'objectId',
+              onError: '$candidate',
+              onNull: null,
+            },
+          },
+        },
+      },
+      {
         '$lookup': {
           from: 'candidates',
-          localField: 'candidate',
+          localField: '_candidateId',
           foreignField: '_id',
           as: 'candidate'
         }
       },
+      { '$match': { 'candidate.0': { $exists: true } } },
       { '$match': candidateFilter },
       {
         '$lookup': {
@@ -2232,7 +2426,7 @@ router.get('/onGoingHiring', [isCompany], async (req, res) => {
       }
     ])
 
-    let qualifications = await Qualification.find({ status: true }).select('_id name')
+    let qualifications = await Qualification.find({ status: true }).select('_id name').sort({ level: 1, name: 1 })
     res.render(`${req.vPath}/app/corporate/onGoingHiring`, {
       menu,
       ongoingCandidates,
@@ -2504,9 +2698,7 @@ router.put("/checkvoucher", [isCompany, authenti], async (req, res) => {
 })
 router.get('/nearbyCandidates', [isCompany], async (req, res) => {
   try {
-    let qualification = await Qualification.find({ status: true }).sort({
-      basic: -1,
-    });
+    let qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 });
     let subQualification = await SubQualification.find({ status: true })
     let skills = await Skill.find({ status: true })
     let state = await State.find({ countryId: "101", status: { $ne: false } });
@@ -2656,6 +2848,12 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
             select: 'name',
             model: 'Qualification'
           }]
+      },
+      {
+        path: 'leadStatus',
+        select: 'title milestone substatuses',
+        model: 'CompanyStatus',
+        populate: { path: 'milestone', select: 'title', model: 'CompanyMilestone' },
       }
     ];
 
@@ -2663,56 +2861,83 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
     const page = p || 1;
     const perPage = 20;
 
-    let count = await AppliedJobs.countDocuments({ _company: company._id })
-    const totalPages = Math.ceil(count / perPage);
-    let appliedCandidates = await AppliedJobs.find({ _company: company._id })
-      .populate(populate)
-      .skip(perPage * page - perPage)
-      .limit(perPage)
-      .sort({ createdAt: -1 })
+    // Unique students (one card each), newest application first.
+    const uniqueCandidates = await AppliedJobs.aggregate([
+      { $match: { _company: company._id, isDeleted: { $ne: true } } },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: '$_candidate',
+          latestAt: { $first: '$createdAt' },
+          applicationIds: { $push: '$_id' },
+        },
+      },
+      { $sort: { latestAt: -1 } },
+    ]);
+    const count = uniqueCandidates.length;
+    const totalPages = Math.ceil(count / perPage) || 1;
+    const pageSlice = uniqueCandidates.slice(perPage * page - perPage, perPage * page);
+    const pageApplicationIds = pageSlice.flatMap((row) => row.applicationIds || []);
 
-    
+    let appliedCandidates = pageApplicationIds.length
+      ? await AppliedJobs.find({ _id: { $in: pageApplicationIds } })
+        .populate(populate)
+        .sort({ createdAt: -1 })
+      : [];
+
     // अब हर candidate के लिए hiringStatus और masked flag जोड़ें
-    
+    const appliedCandidatesWithMasked = await Promise.all(
+      appliedCandidates.map(async (applied) => {
+        const candidate = applied._candidate;
+        let masked = false;
+        let hiringStatus = null;
 
-const appliedCandidatesWithMasked = await Promise.all(
-  appliedCandidates.map(async (applied) => {
-    const candidate = applied._candidate;
-    let masked = false;
+        if (!candidate) {
+          masked = true;
+        } else {
+          const candidateId = mongoose.Types.ObjectId.isValid(candidate._id)
+            ? new mongoose.Types.ObjectId(candidate._id)
+            : candidate._id;
 
-    if (!candidate) {
-      masked = true;
-    } else {
-      // isValid को function की तरह कॉल करें
-      const candidateId = mongoose.Types.ObjectId.isValid(candidate._id)
-        ? new mongoose.Types.ObjectId(candidate._id)
-        : candidate._id;
+          const companyId = mongoose.Types.ObjectId.isValid(company._id)
+            ? new mongoose.Types.ObjectId(company._id)
+            : company._id;
 
-      const companyId = mongoose.Types.ObjectId.isValid(company._id)
-        ? new mongoose.Types.ObjectId(company._id)
-        : company._id;
+          hiringStatus = await HiringStatus.findOne({
+            candidate: candidateId,
+            company: companyId,
+            isDeleted: false
+          });
 
-      const hiringStatus = await HiringStatus.findOne({
-        candidate: candidateId,
-        company: companyId,
-        isDeleted: false
-      });
+          if (!hiringStatus) {
+            masked = true;
+          }
+        }
 
-      if (!hiringStatus) {
-        masked = true;
-      }
-    }
+        const plain = applied.toObject ? applied.toObject() : applied;
+        const statusDoc = plain.leadStatus && plain.leadStatus.title ? plain.leadStatus : null;
+        const subStatus = statusDoc && plain.leadSubstatus
+          ? (statusDoc.substatuses || []).find((item) => String(item._id) === String(plain.leadSubstatus))
+          : null;
+        return {
+          ...plain,
+          masked,
+          hiringStatus: hiringStatus || null,
+          performance: {
+            statusId: statusDoc ? String(statusDoc._id) : '',
+            status: statusDoc ? statusDoc.title : 'Not set',
+            aiStatus: 'N/A',
+            subStatusId: subStatus ? String(subStatus._id) : '',
+            subStatus: subStatus ? subStatus.title : 'N/A',
+            milestone: statusDoc && statusDoc.milestone && statusDoc.milestone.title ? statusDoc.milestone.title : '',
+          },
+        };
+      })
+    );
 
-    return {
-      ...applied.toObject ? applied.toObject() : applied,
-      masked
-    };
-  })
-);
-
-appliedCandidates = appliedCandidatesWithMasked;
-
-    
+    appliedCandidates = groupApplicationsByCandidate(appliedCandidatesWithMasked, {
+      companyFallbackName: company.name,
+    });
 
     return res.render(`${req.vPath}/app/corporate/interestedCandidates.ejs`, {
       menu,
