@@ -141,13 +141,38 @@ const CollegeLogin = () => {
         setShowNewPassword(!showNewPassword);
     };
 
+    const loginErrorText = (payload, fallback = 'Login failed') =>
+        payload?.error || payload?.message || fallback;
+
     const handleLogin = async () => {
+        const trimmedInput = String(userInput || '').trim();
+
         if (loginMethod === 'password') {
-            // Existing password login
+            if (!trimmedInput) {
+                setSuccessMessage('');
+                setErrorMessage('Please enter mobile number or email');
+                return;
+            }
+            if (!password) {
+                setSuccessMessage('');
+                setErrorMessage('Please enter your password');
+                return;
+            }
+
+            const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedInput);
+            if (!isEmail) {
+                const digits = trimmedInput.replace(/\D/g, '');
+                if (digits.slice(-10).length !== 10) {
+                    setSuccessMessage('');
+                    setErrorMessage('Enter a valid 10-digit mobile number or email');
+                    return;
+                }
+            }
+
             const body = {
-                userInput,
+                userInput: trimmedInput,
                 password,
-                module: 'college'
+                module: 'college',
             };
 
             try {
@@ -156,29 +181,37 @@ const CollegeLogin = () => {
                 if (verifyRes.data.status === true) {
                     setErrorMessage('');
                     setSuccessMessage('Password verified');
-                    sessionStorage.setItem("user", JSON.stringify(verifyRes.data.userData));
+                    sessionStorage.setItem('user', JSON.stringify(verifyRes.data.userData));
                     if (returnUrl) {
-                        // window.location.href = decodeURIComponent(returnUrl);
                         navigate(decodeURIComponent(returnUrl));
                     } else {
                         window.location.href = getInstituteHomePath(verifyRes.data.userData?.permissions);
                     }
                 } else {
                     setSuccessMessage('');
-                    setErrorMessage('Login failed !!!');
+                    setErrorMessage(loginErrorText(verifyRes.data));
                 }
-
             } catch (err) {
-                console.error("Error in login:", err);
-                setErrorMessage('Login failed !!!');
+                console.error('Error in login:', err);
+                setSuccessMessage('');
+                setErrorMessage(loginErrorText(err.response?.data, 'Login failed. Please try again.'));
             }
         } else {
-            // OTP login
-            // Verify OTP here
+            if (!trimmedInput) {
+                setSuccessMessage('');
+                setErrorMessage('Please enter mobile number or email');
+                return;
+            }
+            if (!otp) {
+                setSuccessMessage('');
+                setErrorMessage('Please enter OTP');
+                return;
+            }
+
             try {
                 const body = {
-                    userInput,
-                    otp
+                    userInput: trimmedInput,
+                    otp,
                 };
 
                 const verifyRes = await axios.post(`${backendUrl}/api/otpCollegeLogin`, body);
@@ -186,29 +219,20 @@ const CollegeLogin = () => {
                 if (verifyRes.data.status === true) {
                     setErrorMessage('');
                     setSuccessMessage('OTP verified');
-                    sessionStorage.setItem("user", JSON.stringify(verifyRes.data.userData));
+                    sessionStorage.setItem('user', JSON.stringify(verifyRes.data.userData));
                     if (returnUrl) {
-                        // window.location.href = decodeURIComponent(returnUrl);
                         navigate(decodeURIComponent(returnUrl));
                     } else {
                         navigate(getInstituteHomePath(verifyRes.data.userData?.permissions));
                     }
                 } else {
                     setSuccessMessage('');
-                    console.log('response', verifyRes)
-                    setErrorMessage(
-                        verifyRes.data?.message ||
-                            verifyRes.data?.error ||
-                            'OTP verification failed !!!'
-                    );
+                    setErrorMessage(loginErrorText(verifyRes.data, 'OTP verification failed'));
                 }
             } catch (err) {
-                console.error("Error in OTP verification:", err);
-                setErrorMessage(
-                    err.response?.data?.message ||
-                        err.response?.data?.error ||
-                        'OTP verification failed !!!'
-                );
+                console.error('Error in OTP verification:', err);
+                setSuccessMessage('');
+                setErrorMessage(loginErrorText(err.response?.data, 'OTP verification failed'));
             }
         }
     };

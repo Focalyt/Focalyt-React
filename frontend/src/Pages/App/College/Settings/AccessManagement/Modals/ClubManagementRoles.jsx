@@ -33,6 +33,7 @@ const CLUB_ACTIONS = [
   { id: 'schedule_activity', label: 'Schedule Activities', keys: ['activities.schedule'] },
   { id: 'register_activity', label: 'Register For Activity', keys: ['activities.register'] },
   { id: 'prepare_budget', label: 'Prepare Activity Budget', keys: ['budgets.create'] },
+  { id: 'request_budget', label: 'Request Activity Budget', keys: ['budgets.request'] },
   { id: 'approve_budget', label: 'Approve Activity Budget', keys: ['budgets.approve'] },
 ];
 
@@ -64,6 +65,7 @@ const ROLE_ACTION_DEFAULTS = {
     'activities.register': true,
     'registrations.approve': true,
     'budgets.create': true,
+    'budgets.request': false,
     'budgets.approve': true,
   }),
   can_be_club_se: withViews({
@@ -81,6 +83,7 @@ const ROLE_ACTION_DEFAULTS = {
     'activities.recommend': true,
     'activities.register': false,
     'budgets.create': true,
+    'budgets.request': true,
     'budgets.approve': false,
   }),
 };

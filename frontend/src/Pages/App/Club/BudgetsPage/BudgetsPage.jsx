@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Can } from '../Components/cms/Can';
 import { StatusBadge } from '../Components/cms/StatusBadge';
 import { useClub } from '../../../../contexts/ClubContext';
 import { usePermission } from '../hooks/usePermission';
 import { staffManageableClubs } from '../../../../services/club/clubLiveState';
+import { formatInr } from '../../../../config/club/budgetCategories';
 
 export const BudgetsPage = () => {
   const { state, upsertBudget, workflowBudget } = useClub();
@@ -16,6 +17,11 @@ export const BudgetsPage = () => {
     clubId: manageableClubs[0]?.id || '',
   });
   const clubName = (id) => state.clubs.find((club) => club.id === id)?.name || '—';
+  const activityNameById = useMemo(() => {
+    const map = new Map();
+    (state.activities || []).forEach((act) => map.set(String(act.id), act.title));
+    return map;
+  }, [state.activities]);
 
   const submitBudget = (requestedBy) => {
     upsertBudget({
@@ -31,11 +37,13 @@ export const BudgetsPage = () => {
       <div className="club-list-page__header">
         <div>
           <h1>Budgets</h1>
-          <p>Prepare, request, recommend, and approve club spend.</p>
+          <p>
+            Sales Engineers and students request spend. Institute decides and can approve; Club Admin / SSE can also approve.
+          </p>
         </div>
       </div>
 
-      {!can('budgets.create') && (
+      {(!can('budgets.create') || (can('budgets.request') && !can('budgets.approve'))) && (
       <Can permission="budgets.request">
         <form
           className="club-list-page__panel"
@@ -96,6 +104,7 @@ export const BudgetsPage = () => {
       </Can>
       )}
 
+      {can('budgets.create') && can('budgets.approve') ? (
       <Can permission="budgets.create">
         <form
           className="club-list-page__panel"
@@ -154,13 +163,14 @@ export const BudgetsPage = () => {
           </button>
         </form>
       </Can>
+      ) : null}
 
       <div className="admin-table-wrap">
         <table className="admin-table">
           <thead>
             <tr>
               <th>Budget</th>
-              <th>Club</th>
+              <th>Club / Activity</th>
               <th>Amount</th>
               <th>Status</th>
               <th>Actions</th>
@@ -170,20 +180,43 @@ export const BudgetsPage = () => {
             {(state.budgets || []).length === 0 ? (
               <tr>
                 <td colSpan={5} className="club-list-page__empty">
-                  No budgets yet.
+                  No budgets yet. Create one here, or attach funding when you create an activity.
                 </td>
               </tr>
             ) : (
               state.budgets.map((budget) => {
                 const status = String(budget.status || 'Draft');
+                const activityTitle = budget.activityId
+                  ? activityNameById.get(String(budget.activityId))
+                  : '';
+                const linePreview =
+                  Array.isArray(budget.lineItems) && budget.lineItems.length
+                    ? budget.lineItems
+                        .slice(0, 2)
+                        .map((item) => item.category)
+                        .join(' · ')
+                    : '';
                 return (
                   <tr key={budget.id}>
                     <td>
                       <div className="club-list-page__name">{budget.title}</div>
                       <div className="club-list-page__meta">{budget.purpose || '—'}</div>
+                      {linePreview ? (
+                        <div className="club-list-page__meta">
+                          {linePreview}
+                          {budget.lineItems.length > 2 ? ` +${budget.lineItems.length - 2} more` : ''}
+                        </div>
+                      ) : null}
                     </td>
-                    <td>{clubName(budget.clubId)}</td>
-                    <td>₹{budget.amount || 0}</td>
+                    <td>
+                      <div>{clubName(budget.clubId)}</div>
+                      {activityTitle ? (
+                        <div className="club-list-page__meta">Activity · {activityTitle}</div>
+                      ) : (
+                        <div className="club-list-page__meta">General club spend</div>
+                      )}
+                    </td>
+                    <td>{formatInr(budget.amount || 0)}</td>
                     <td>
                       <StatusBadge status={status} />
                     </td>

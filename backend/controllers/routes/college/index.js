@@ -971,65 +971,86 @@ router.route("/login")
 
 	.post(async (req, res) => {
 		try {
-
 			const { userInput, password } = req.body;
+			const rawInput = String(userInput || '').trim();
+			const rawPassword = String(password || '');
 
-			let query = {
-				$or: []
-			};
-
-			const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userInput);
-
-			// If it's email
-			if (isEmail) {
-				query.$or.push({ email: String(userInput).toLowerCase().trim(), role: 2 });
-			} else {
-				// Assume it's mobile — convert to number
-				const mobileNumber = Number(userInput);
-				query.$or.push({ mobile: mobileNumber, role: 2 });
+			if (!rawInput) {
+				return res.json({ status: false, error: 'Please enter mobile number or email' });
+			}
+			if (!rawPassword) {
+				return res.json({ status: false, error: 'Please enter your password' });
 			}
 
+			const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawInput);
+			let query;
+
+			if (isEmail) {
+				query = { email: rawInput.toLowerCase(), role: 2 };
+			} else {
+				const digits = rawInput.replace(/\D/g, '');
+				const mobileNumber = Number(digits.slice(-10));
+				if (!/^\d{10}$/.test(digits.slice(-10)) || Number.isNaN(mobileNumber)) {
+					return res.json({
+						status: false,
+						error: 'Enter a valid 10-digit mobile number or email',
+					});
+				}
+				// Match both number and string mobile storage shapes.
+				query = {
+					role: 2,
+					$or: [{ mobile: mobileNumber }, { mobile: String(mobileNumber) }],
+				};
+			}
 
 			const user = await User.findOne(query);
 
-
 			if (!user) {
-				return res.json({ status: false, error: "User not found" });
+				return res.json({ status: false, error: 'User not found' });
 			}
 
-			const isMatch = user.validPassword(password);
-
+			const isMatch = user.validPassword(rawPassword);
 			if (!isMatch) {
-				return res.json({ status: false, error: "Wrong password" });
-
+				return res.json({ status: false, error: 'Wrong password' });
 			}
+
 			const userId = new mongoose.Types.ObjectId(user._id);
-			// const college = await College.findOne({ _concernPerson: { $in: [{ _id: userId }] } }, "name");
-			const college = await College.findOne({
-				_concernPerson: { $elemMatch: { _id: userId } }
-			}, "name _concernPerson");
+			const college = await College.findOne(
+				{ _concernPerson: { $elemMatch: { _id: userId } } },
+				'name _concernPerson'
+			);
 
-			if (!college || college === null) {
-				return res.json({ status: false, message: 'Missing College!' });
+			if (!college) {
+				return res.json({
+					status: false,
+					error: 'No college is linked to this account. Contact your admin.',
+				});
+			}
 
-			};
-			// Extract isDefaultAdmin from _concernPerson
 			const concernPersonData = (college._concernPerson || []).find(
 				(p) => p?._id && String(p._id) === String(userId)
 			);
 			const isDefaultAdmin = Boolean(concernPersonData?.isDefaultAdmin);
 			const token = await user.generateAuthToken();
 
-
-			userData = {
-				_id: user._id, name: user.name, role: 2, email: user.email, mobile: user.mobile, collegeName: college.name, collegeId: college._id, token, isDefaultAdmin, googleAuthToken: user.googleAuthToken, permissions: user.permissions
+			const userData = {
+				_id: user._id,
+				name: user.name,
+				role: 2,
+				email: user.email,
+				mobile: user.mobile,
+				collegeName: college.name,
+				collegeId: college._id,
+				token,
+				isDefaultAdmin,
+				googleAuthToken: user.googleAuthToken,
+				permissions: user.permissions,
 			};
 
-			return res.json({ status: true, message: "Login successful", userData });
-
+			return res.json({ status: true, message: 'Login successful', userData });
 		} catch (err) {
-			console.log('====================>!err ', err.message)
-			return res.send({ status: false, error: err.message });
+			console.log('====================>!err ', err.message);
+			return res.json({ status: false, error: err.message || 'Login failed' });
 		}
 	});
 

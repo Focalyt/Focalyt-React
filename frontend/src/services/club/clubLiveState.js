@@ -402,9 +402,17 @@ export function mapLiveCmsToState(_prev, payload = {}, assignedColleges = []) {
   const budgets = (payload.budgets || []).map((b) => ({
     id: asId(b._id),
     clubId: asId(b.clubId),
+    activityId: asId(b.activityId),
     title: b.title,
     amount: b.amount || 0,
     purpose: b.purpose || '',
+    lineItems: Array.isArray(b.lineItems)
+      ? b.lineItems.map((item) => ({
+          category: item.category || 'Other',
+          description: item.description || '',
+          amount: Number(item.amount) || 0,
+        }))
+      : [],
     status: b.status || 'Draft',
     requestedBy: b.requestedBy || b.submittedByName || '',
     recommendedBy: b.recommendedBy || '',

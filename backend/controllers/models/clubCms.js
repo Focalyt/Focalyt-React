@@ -263,13 +263,24 @@ const clubChatMessageSchema = new Schema(
   { timestamps: true }
 );
 
+const clubBudgetLineItemSchema = new Schema(
+  {
+    category: { type: String, default: 'Other', trim: true },
+    description: { type: String, default: '', trim: true },
+    amount: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
 const clubBudgetSchema = new Schema(
   {
     clubId: { type: ObjectId, ref: 'Club' },
     collegeId: { type: ObjectId, ref: 'College' },
+    activityId: { type: ObjectId, ref: 'ClubActivity', default: null },
     title: { type: String, required: true, trim: true },
     amount: { type: Number, default: 0 },
     purpose: { type: String, default: '' },
+    lineItems: { type: [clubBudgetLineItemSchema], default: [] },
     status: { type: String, default: 'Draft' },
     requestedBy: { type: String, default: '' },
     recommendedBy: { type: String, default: '' },
