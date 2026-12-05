@@ -1538,6 +1538,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { CandidateDialog } from '../../../../Component/Layouts/App/Candidates/CandidatePortalViews';
+import { useCandidateView } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
+import { SkeletonLoader } from '../Partials/CandidateExplore';
 import { trackMetaConversion } from "../../../../utils/conversionTrakingRoutes";
 
 import { useParams, Link, useSearchParams } from 'react-router-dom';
@@ -1554,6 +1557,7 @@ import { resolveMediaUrl } from '../../../../utils/resolveMediaUrl';
 
 
 const CandidateViewJobs = () => {
+  const { refreshDashboard } = useCandidateView();
   const { JobId } = useParams();
   const [searchParams] = useSearchParams();
   const fromOffer = searchParams.get('fromOffer') === 'true';
@@ -1830,7 +1834,7 @@ const CandidateViewJobs = () => {
     document.body.classList.remove('modal-open');
     document.getElementsByClassName('modal-backdrop')[0]?.remove();
   };
-  const fetchJobDetails = async () => {
+  const fetchJobDetails = async (openInitialAction = true) => {
     try {
       console.log('jobId', JobId)
       const response = await axios.get(`${backendUrl}/candidate/job/${JobId}`, {
@@ -1862,12 +1866,12 @@ const CandidateViewJobs = () => {
       setLoading(false);
       
       // If redirected from job offer acceptance, automatically apply for the job
-      if (fromOffer && !data.isApplied && data.canApply) {
+      if (openInitialAction && fromOffer && !data.isApplied && data.canApply) {
         // Auto-apply after a short delay to ensure page is loaded
         setTimeout(() => {
           applyJob();
         }, 500);
-      } else if (autoOpenApply && !data.isApplied) {
+      } else if (openInitialAction && autoOpenApply && !data.isApplied) {
         setTimeout(() => {
           setShowApplyModal(true);
         }, 300);
@@ -1914,6 +1918,7 @@ const CandidateViewJobs = () => {
           eventName: "JobApply",
           sourceUrl: window.location.href,
         });
+        refreshDashboard?.();
         setIsApplied(true);
         setShowApplyModal(false);
         setShowAfterApplyModal(true);
@@ -2090,6 +2095,7 @@ const CandidateViewJobs = () => {
         setShowRegisterModal(false);
         setShowCongratulationModal(true); 
         setIsRegisterInterview(true);
+        refreshDashboard?.();
         setShowAfterApplyModal(false);
         
         setIsApplied(true);
@@ -2177,7 +2183,10 @@ const CandidateViewJobs = () => {
         }
       });
 
-      window.location.reload();
+      setShowRedeemModal(false);
+      setShowCoinOfferModal(false);
+      refreshDashboard?.();
+      fetchJobDetails(false);
     } catch (error) {
       console.error('Error processing payment status:', error);
     }
@@ -2205,7 +2214,10 @@ const CandidateViewJobs = () => {
         return handlePayment();
       } else if (response.data.status && response.data.amount === 0) {
         setVoucherMessage({ type: 'success', message: response.data.message });
-        window.location.reload();
+        setShowRedeemModal(false);
+        setShowCoinOfferModal(false);
+        refreshDashboard?.();
+        fetchJobDetails(false);
       } else {
         setVoucherMessage({ type: 'error', message: response.data.message });
         setVoucherCode('');
@@ -2228,14 +2240,14 @@ const CandidateViewJobs = () => {
 
       setReviewed(true);
       setShowFeedbackModal(false);
-      window.location.reload();
+      fetchJobDetails(false);
     } catch (error) {
       console.error('Error sending review:', error);
     }
   };
 
   if (loading) {
-    return <div className="loading">Loading...</div>;
+    return <SkeletonLoader label="Loading job details" />;
   }
 
   if (!jobDetails) {
@@ -2282,7 +2294,7 @@ const CandidateViewJobs = () => {
   return (
     <>
 
-      <section className="ml-3">
+      <section className="ml-3 candidate-detail-page">
         <div className="container-fluid px-1">
           <div className="card">
             <div className="card-body">
@@ -2783,127 +2795,44 @@ const CandidateViewJobs = () => {
 
       {/* Modals */}
 
-      {/* Apply Job Modal */}
-      {showApplyModal && (
-        <div className="modal fade show" style={{ display: 'block' }} id="apply">
-          <div className="modal-dialog modal-dialog-centered">
-            {canApply ? (
-              <div className="modal-content">
-                <div className="modal-header">
-                  <h5 className="modal-title text-white text-uppercase">Apply Now</h5>
-                  <button type="button" className="close" onClick={() => setShowApplyModal(false)}>
-                    <span aria-hidden="true">&times;</span>
-                  </button>
-                </div>
-                <div className="modal-body pt-1" id="popup-body">
-                  <h5 className="pb-1 mb-0 py-2">
-                    Before applying for this position, please make sure that you have thoroughly reviewed all the
-                    details. / इस पद के लिए आवेदन करने से पहले, कृपया सुनिश्चित करें कि आपने सभी विवरणों की पूरी
-                    समीक्षा की है।
-                  </h5>
-                </div>
-                <div className="modal-footer">
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    onClick={applyJob}
-                  >
-                    Apply
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={() => setShowApplyModal(false)}
-                  >
-                    <i className="fas fa-times d-block d-lg-none"></i>
-                    <span className="d-none d-lg-block">Cancel</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="modal-content">
-                <div className="modal-header">
-                  <h5 className="modal-title text-white text-uppercase">Complete Profile</h5>
-                  <button type="button" className="close" onClick={() => setShowApplyModal(false)}>
-                    <span aria-hidden="true">&times;</span>
-                  </button>
-                </div>
-                <div className="modal-body">
-                  <p>Please complete your profile before applying for this job.</p>
-                  {/* Profile completion form would go here */}
-                </div>
-                <div className="row">
-
-
-                  <div className="form-group mb-2">
-                    <select onChange={(e) => setSex(e.target.value)} className="form-control" value={sex}>
-                      <option value="">Your Gender / आपका लिंग</option>
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                    </select>
-                  </div>
-
-                  <div className="form-group  mb-2">
-                    <input onChange={(e) => setDob(e.target.value)} type="date" className="form-control" placeholder="Date of Birth / जन्म तिथि" value={dob} />
-                  </div>
-
-                  <div className="form-group mb-2">
-                    <select onChange={(e) => setTotalExperience(e.target.value)} className="form-control" value={totalExperience}>
-                      <option value="">Experience / अनुभव</option>
-                      <option value="0">Fresher</option>
-                      <option value="1">1</option>
-                      <option value="2">2</option>
-                      <option value="3">3</option>
-                      <option value="4">4</option>
-                      <option value="5">5</option>
-                      <option value="6">6</option>
-                      <option value="7">7</option>
-                      <option value="8">8</option>
-                      <option value="9">9</option>
-                      <option value="10">10</option>
-                      <option value="11">11</option>
-                      <option value="12">12</option>
-                      <option value="13">13</option>
-                      <option value="14">14</option>
-                      <option value="15">15</option>
-
-                    </select>
-                  </div>
-                  <div className="form-group mb-2">
-                    <select onChange={(e) => setHighestQualification(e.target.value)} className="form-control" value={highestQualification} >
-                      <option value="">Highest Qualification / उच्चतम योग्यता</option>
-                      {highestQualificationdata.map((q) => (
-                        <option value={q._id}>{q.name}</option>))}
-
-
-                    </select>
-                  </div>
-                  <div className="form-group mb-2">
-                    <input
-                      type="text"
-                      className="form-control"
-                      id="address-location"
-                      placeholder="City/ शहर"
-                      value={candidate.personalInfo.currentAddress.fullAddress}
-
-                      onChange={(e) => setAddress(e.target.value)}
-
-                    />
-
-
-                  </div>
-
-                </div>
-                <div className="modal-footer">
-                  <div className="modal-footer">
-                    <button onClick={() => handleProfileSubmit()} id='updateAndApply' className="btn btn-primary" >Update and Apply</button>
-                  </div>
-                </div>
-              </div>
-            )}
+      <CandidateDialog open={showApplyModal} title={canApply ? 'Apply for job' : 'Complete profile'}
+        onClose={() => setShowApplyModal(false)} footer={<>
+          <button type="button" className="candidate-explore-button" onClick={() => setShowApplyModal(false)}>Cancel</button>
+          <button type="button" className="candidate-explore-button candidate-explore-button--primary"
+            onClick={canApply ? applyJob : handleProfileSubmit}>{canApply ? 'Apply' : 'Update and apply'}</button>
+        </>}>
+        {showApplyModal && (canApply ? (
+          <p>Review the job details before submitting your application for {jobDetails.title}.</p>
+        ) : (
+          <div className="candidate-profile-fields">
+            <p>Complete your profile before applying for this job.</p>
+            <label>Gender
+              <select className="form-control" value={sex} onChange={event => setSex(event.target.value)}>
+                <option value="">Select gender</option><option>Male</option><option>Female</option>
+              </select>
+            </label>
+            <label>Date of birth
+              <input className="form-control" type="date" value={dob} onChange={event => setDob(event.target.value)} />
+            </label>
+            <label>Experience
+              <select className="form-control" value={totalExperience ?? ''} onChange={event => setTotalExperience(event.target.value)}>
+                <option value="">Select experience</option><option value="0">Fresher</option>
+                {Array.from({ length: 15 }, (_, i) => i + 1).map(year => <option key={year} value={year}>{year}</option>)}
+              </select>
+            </label>
+            <label>Highest qualification
+              <select className="form-control" value={highestQualification} onChange={event => setHighestQualification(event.target.value)}>
+                <option value="">Select qualification</option>
+                {highestQualificationdata.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label>City
+              <input className="form-control" id="address-location"
+                value={address || ''} onChange={event => setAddress(event.target.value)} />
+            </label>
           </div>
-        </div>
-      )}
+        ))}
+      </CandidateDialog>
 
 {showReferralKycModal && (
         <div className="modal fade show" style={{ display: 'block' }} id="referralKyc">
@@ -3414,7 +3343,7 @@ const CandidateViewJobs = () => {
                   className="close"
                   onClick={() => {
                     setShowAfterApplyModal(false);
-                    window.location.reload();
+                    fetchJobDetails(false);
                   }}
                 >
                     <span aria-hidden="true">&times;</span>
@@ -3457,7 +3386,8 @@ const CandidateViewJobs = () => {
                   document.getElementById('completeRegistration').style.display = 'none';
                   document.body.classList.remove('modal-open');
                   document.getElementsByClassName('modal-backdrop')[0]?.remove();
-                  window.location.reload();
+                  setShowCongratulationModal(false);
+                  fetchJobDetails(false);
                 }}
               >
                 <span aria-hidden="true">&times;</span>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { buildCourseApplyTarget, usePublicApply } from "../../../Component/PublicApplyModal/PublicApplyModal";
 
@@ -38,6 +39,7 @@ function DetailRow({ icon, label, children, scroll }) {
 
 export default function CourseDetailsModal({ courseId, previewCourse, bucketUrl, onClose }) {
   const { openApply } = usePublicApply();
+  const navigate = useNavigate();
   const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -91,6 +93,11 @@ export default function CourseDetailsModal({ courseId, previewCourse, bucketUrl,
     openApply(buildCourseApplyTarget(shown, bucketUrl));
   };
 
+  const exploreJobs = () => {
+    onClose();
+    navigate("/opportunities");
+  };
+
   return createPortal(
     <div className="cdm-backdrop" onClick={onClose} role="presentation">
       <div
@@ -104,13 +111,18 @@ export default function CourseDetailsModal({ courseId, previewCourse, bucketUrl,
           ×
         </button>
         <div className="cdm-head">
-          <div>
+          <div className="cdm-head-text">
             <h3 id="cdm-title">{title}</h3>
             {sector ? <p>{sector}</p> : null}
           </div>
-          <button type="button" className="cdm-apply" onClick={apply}>
-            APPLY NOW
-          </button>
+          <div className="cdm-head-actions">
+            <button type="button" className="cdm-apply" onClick={apply}>
+              APPLY NOW
+            </button>
+            <button type="button" className="cdm-explore" onClick={exploreJobs}>
+              EXPLORE JOBS
+            </button>
+          </div>
         </div>
 
         <div className="cdm-body">
@@ -197,9 +209,30 @@ export default function CourseDetailsModal({ courseId, previewCourse, bucketUrl,
           padding: 22px 56px 16px 22px;
           background: #fff;
         }
-        .cdm-head h3 { margin: 0; font-size: 20px; color: #0f2744; }
-        .cdm-head p { margin: 4px 0 0; color: #5b7390; font-size: 14px; }
-        .cdm-apply {
+        .cdm-head-text {
+          min-width: 0;
+          flex: 1 1 auto;
+        }
+        .cdm-head h3 {
+          margin: 0;
+          font-size: 20px;
+          color: #0f2744;
+          line-height: 1.3;
+        }
+        .cdm-head p {
+          margin: 4px 0 0;
+          color: #5b7390;
+          font-size: 14px;
+          line-height: 1.35;
+        }
+        .cdm-head-actions {
+          display: flex;
+          flex-shrink: 0;
+          align-items: center;
+          gap: 10px;
+        }
+        .cdm-apply,
+        .cdm-explore {
           flex-shrink: 0;
           border: none;
           border-radius: 10px;
@@ -208,7 +241,43 @@ export default function CourseDetailsModal({ courseId, previewCourse, bucketUrl,
           font-weight: 700;
           letter-spacing: 0.04em;
           cursor: pointer;
+          white-space: nowrap;
+        }
+        .cdm-apply {
           background: linear-gradient(90deg, #2f6bff, #e23b9a);
+        }
+        .cdm-explore {
+          background: #0f2744;
+        }
+        @media (max-width: 767.98px) {
+          .cdm-head {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 12px;
+            padding: 18px 44px 14px 16px;
+          }
+          .cdm-head-text {
+            width: 100%;
+          }
+          .cdm-head h3 {
+            font-size: 17px;
+          }
+          .cdm-head p {
+            font-size: 13px;
+          }
+          .cdm-head-actions {
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+          }
+          .cdm-apply,
+          .cdm-explore {
+            width: 100%;
+            padding: 10px 8px;
+            font-size: 12px;
+            text-align: center;
+          }
         }
         .cdm-body { overflow: auto; padding: 16px; }
         .cdm-status { margin: 12px 4px; color: #3e5876; }

@@ -7,6 +7,9 @@
   --candidate-muted: #4e4966;
   --candidate-border: #ede7f1;
   --candidate-surface: #f7f5fb;
+  --candidate-card-radius: 14px;
+  --candidate-card-shadow: 0 4px 11px rgb(32 35 86 / 6%);
+  --candidate-purple-tint: #f0e7fa;
   --candidate-sidebar-width: clamp(198px, 16vw, 246px);
   --candidate-rail-width: 66px;
   --candidate-header-height: 68px;
@@ -220,7 +223,18 @@
 }
 
 .candidate-menu-details summary svg {
-  transition: rotate 150ms ease;
+  transition: rotate var(--candidate-motion-duration) var(--candidate-motion-easing);
+}
+
+@supports selector(details::details-content) {
+  .candidate-menu-details { interpolate-size: allow-keywords; }
+  .candidate-menu-details::details-content {
+    height: 0;
+    overflow: clip;
+    transition: height var(--candidate-motion-duration) var(--candidate-motion-easing),
+      content-visibility var(--candidate-motion-duration) allow-discrete;
+  }
+  .candidate-menu-details[open]::details-content { height: auto; }
 }
 
 .candidate-menu-sublinks {

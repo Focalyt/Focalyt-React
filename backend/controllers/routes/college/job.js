@@ -81,11 +81,14 @@ const parseJobPayload = async (req, { includeFiles = true } = {}) => {
 
 	Object.keys(body).forEach((key) => {
 		if (SKIP_KEYS.has(key)) return;
+		if (ARRAY_KEYS.has(key)) {
+			// Allow empty arrays so stream can be cleared when UI shows Stream as empty.
+			jobDetails[key] = toArray(body[key]);
+			return;
+		}
 		if (body[key] === "" || body[key] == null) return;
 		if (key === "isContact" || key === "isFixed") {
 			jobDetails[key] = toBoolean(Array.isArray(body[key]) ? body[key][body[key].length - 1] : body[key]);
-		} else if (ARRAY_KEYS.has(key)) {
-			jobDetails[key] = toArray(body[key]);
 		} else {
 			jobDetails[key] = body[key];
 		}
@@ -172,6 +175,25 @@ const parseJobPayload = async (req, { includeFiles = true } = {}) => {
 
 	if (!jobDetails.displayCompanyName) {
 		jobDetails.displayCompanyName = req.college?.name || "";
+	}
+
+	// Keep only streams that belong to the selected qualification; drop mismatched leftovers.
+	if (Object.prototype.hasOwnProperty.call(jobDetails, "_subQualification")) {
+		const qualificationId = jobDetails._qualification;
+		const streamIds = toArray(jobDetails._subQualification).filter((id) =>
+			mongoose.Types.ObjectId.isValid(String(id))
+		);
+		if (!qualificationId || !streamIds.length) {
+			jobDetails._subQualification = [];
+		} else {
+			const validStreams = await SubQualification.find({
+				_id: { $in: streamIds },
+				_qualification: qualificationId,
+			})
+				.select("_id")
+				.lean();
+			jobDetails._subQualification = validStreams.map((item) => item._id);
+		}
 	}
 
 	if (!jobDetails._company) {

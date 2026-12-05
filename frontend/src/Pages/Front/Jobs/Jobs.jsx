@@ -1231,7 +1231,7 @@ Provide analysis in clear format.`;
       return;
     }
     const jobLinks = selectedJobsForShare.map(job => 
-      `${job.title || job.name} - ${window.location.origin}/candidate/login?returnUrl=/candidate/job/${job._id}`
+      `${job.title || job.name} - ${window.location.origin}/joblisting?job=${job._id}`
     ).join('\n');
     
     const shareText = `Check out these ${selectedJobsForShare.length} jobs:\n\n${jobLinks}`;
@@ -1612,8 +1612,11 @@ Provide analysis in clear format.`;
       console.warn("⚠️ Course object not found in courses array");
     }
     
-    // Use proper job details URL for rich preview (with Open Graph meta tags)
-    const jobUrl = `${window.location.origin}/jobdetailsmore/${courseId}`;
+    // Same-page deep link (opens modal on /joblisting)
+    const next = new URLSearchParams(searchParams);
+    next.set("job", courseId);
+    setSearchParams(next, { replace: true });
+    const jobUrl = `${window.location.origin}/joblisting?job=${courseId}`;
     console.log("Share URL:", jobUrl);
     console.log("Native Share API Available:", !!navigator.share);
     
@@ -1797,6 +1800,11 @@ Provide analysis in clear format.`;
                       bucketUrl={bucketUrl}
                       onPlayVideo={setVideoSrc}
                       onShare={handleShare}
+                      onLearnMore={(selectedJob) => {
+                        const next = new URLSearchParams(searchParams);
+                        next.set("job", selectedJob._id);
+                        setSearchParams(next, { replace: true });
+                      }}
                       onRequestCallback={(job) => setFormData((prev) => ({ ...prev, courseName: job.title || "" }))}
                     />
                 ))}

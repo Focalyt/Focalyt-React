@@ -206,7 +206,8 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     };
 
     const applicationQuery = { _company: company._id, isDeleted: false };
-    if (filters.job) applicationQuery._job = filters.job;
+    // Aggregate $match does not cast strings → ObjectIds (unlike Model.find).
+    if (filters.job) applicationQuery._job = new mongoose.Types.ObjectId(filters.job);
 
     const nowIst = moment().utcOffset('+05:30');
     let appliedFrom = null;
@@ -266,7 +267,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     }));
     const performanceTotal = performanceCounts.reduce((sum, row) => sum + row.count, 0);
     if (!performanceChips.some((chip) => chip._id === filters.status)) filters.status = '';
-    if (filters.status) applicationQuery.leadStatus = filters.status;
+    if (filters.status) applicationQuery.leadStatus = new mongoose.Types.ObjectId(filters.status);
 
     let populate = [
       {
@@ -694,14 +695,29 @@ router.get("/candidate/shortlisted", isCompany, async (req, res) => {
 
     let countCandidates = await HiringStatus.aggregate([
       { '$match': filter },
+      // Normalize string ObjectIds so lookup still finds the candidate.
+      {
+        '$addFields': {
+          _candidateId: {
+            $convert: {
+              input: '$candidate',
+              to: 'objectId',
+              onError: '$candidate',
+              onNull: null,
+            },
+          },
+        },
+      },
       {
         '$lookup': {
           from: 'candidates',
-          localField: 'candidate',
+          localField: '_candidateId',
           foreignField: '_id',
           as: 'candidate'
         }
       },
+      // Drop orphan shortlist rows (deleted/missing candidates → "Candidate unavailable").
+      { '$match': { 'candidate.0': { $exists: true } } },
       { '$match': candidateFilter },
       {
         '$lookup': {
@@ -709,6 +725,14 @@ router.get("/candidate/shortlisted", isCompany, async (req, res) => {
           localField: 'candidate.0.qualifications.0.subQualification',
           foreignField: '_id',
           as: 'subQual'
+        }
+      },
+      {
+        '$lookup': {
+          from: 'vacancies',
+          localField: 'job',
+          foreignField: '_id',
+          as: 'jobDocs'
         }
       },
       {
@@ -728,6 +752,7 @@ router.get("/candidate/shortlisted", isCompany, async (req, res) => {
               cond: { $eq: ["$$item._company", company._id] }
             }
           },
+          'job': { $arrayElemAt: ['$jobDocs', 0] },
           'candidate': 1,
           'status': 1,
           'subQual': 1,
@@ -2349,13 +2374,26 @@ router.get('/onGoingHiring', [isCompany], async (req, res) => {
     let ongoingCandidates = await HiringStatus.aggregate([
       { '$match': filter },
       {
+        '$addFields': {
+          _candidateId: {
+            $convert: {
+              input: '$candidate',
+              to: 'objectId',
+              onError: '$candidate',
+              onNull: null,
+            },
+          },
+        },
+      },
+      {
         '$lookup': {
           from: 'candidates',
-          localField: 'candidate',
+          localField: '_candidateId',
           foreignField: '_id',
           as: 'candidate'
         }
       },
+      { '$match': { 'candidate.0': { $exists: true } } },
       { '$match': candidateFilter },
       {
         '$lookup': {

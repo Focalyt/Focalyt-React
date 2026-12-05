@@ -1,20 +1,42 @@
-import React, { useState, useEffect } from 'react'
-import { Outlet } from "react-router-dom";
+import React, { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react'
+import { useOutlet } from "react-router-dom";
 import CandidateHeader from './CandidateHeader/CandidateHeader'
 import CandidateFooter from './CandidateFooter/CandidateFooter'
 import { useNavigate } from "react-router-dom";
 import User from './StepContainer/User';
 import axios from 'axios'
 import { CandidatePortalNavigation } from './CandidatePortalNavigation';
+import CandidateDashboard from '../../../../Pages/App/Candidate/Dashboard/CandidateDashboard';
+import { CandidateViewContext } from './CandidateViewContext';
+import { candidateSectionFor, CandidateWorkspaceViews, useDashboardSectionRoute } from './CandidatePortalViews';
 import './CandidateLayout.css';
 
 const desktopNavigationQuery = '(min-width: 1100px)';
 
-function CandidateLayout({ children }) {
+function CandidateLayout() {
   const navigate = useNavigate();
   const [user, setUser] = useState();
   const [candidateProfile, setCandidateProfile] = useState(null);
   const [userCredit, setUserCredit] = useState(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const refreshDashboard = useCallback(() => setRefreshVersion(version => version + 1), []);
+  const preferences = useRef(new Map());
+  const workspace = useRef(null);
+  const { section, location, isHome } = useDashboardSectionRoute();
+  const dashboardContext = { candidateName: user?.name, candidateProfile, userCredit };
+  const outlet = useOutlet(dashboardContext);
+  const inDashboard = Boolean(section);
+
+  const followCandidateAnchor = (event) => {
+    if ((!isHome && !inDashboard) || event.defaultPrevented || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const anchor = event.target.closest('a[href]');
+    if (!anchor || anchor.target || anchor.hasAttribute('download')) return;
+    const url = new URL(anchor.href, window.location.href);
+    if (url.origin !== window.location.origin || !candidateSectionFor(url.pathname)) return;
+    event.preventDefault();
+    navigate(url.pathname + url.search + url.hash);
+  };
   // popup model 
   const [showProfileForm, setShowProfileForm] = useState(false);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
@@ -57,17 +79,20 @@ function CandidateLayout({ children }) {
   // }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchProfile = async () => {
       try {
         const token = localStorage.getItem('token');
         if (!token) {
           navigate('/candidate/login');
+          return;
         }
 
         const response = await axios.get(`${backendUrl}/candidate/getProfile`, {
           headers: {
             'x-auth': token
-          }
+          },
+          signal: controller.signal
         });
 
         if (response.data.status) {
@@ -75,6 +100,7 @@ function CandidateLayout({ children }) {
           const data = response.data.data;
           const candidate = data.candidate;
           setCandidateProfile(candidate);
+          if (refreshVersion > 0) return;
 
           // Check if candidate has resume uploaded
           const hasResume = Array.isArray(candidate.personalInfo?.resume) && candidate.personalInfo.resume.length > 0;
@@ -91,12 +117,13 @@ function CandidateLayout({ children }) {
           }
         }
       } catch (error) {
-        console.error("Error fetching profile:", error);
+        if (!controller.signal.aborted) console.error("Error fetching profile:", error);
       }
     };
 
     fetchProfile();
-  }, [backendUrl]);
+    return () => controller.abort();
+  }, [backendUrl, refreshVersion]);
 
   useEffect(() => {
     const storedUser = sessionStorage.getItem('user');
@@ -110,6 +137,20 @@ function CandidateLayout({ children }) {
 
   const [isMobile, setIsMobile] = useState(() => !window.matchMedia(desktopNavigationQuery).matches);
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => !isMobile);
+  const mobileNavigationOpen = isMobile && isSidebarOpen;
+
+  useLayoutEffect(() => {
+    workspace.current.toggleAttribute('inert', mobileNavigationOpen);
+    if (!mobileNavigationOpen) return;
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') {
+        setIsSidebarOpen(false);
+        requestAnimationFrame(() => document.querySelector('.candidate-header .menu-toggle')?.focus());
+      }
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [mobileNavigationOpen]);
 
   useEffect(() => {
     const desktopNavigation = window.matchMedia(desktopNavigationQuery);
@@ -377,6 +418,7 @@ function CandidateLayout({ children }) {
       });
 
       if (res.data.status) {
+        refreshDashboard();
         alert('Profile saved successfully!');
 
       } else {
@@ -779,7 +821,9 @@ function CandidateLayout({ children }) {
   };
 
   return (
-    <div className={'candidate-portal' + (!isSidebarOpen ? ' candidate-portal--compact' : '')}>
+    <CandidateViewContext.Provider value={{ preferences: inDashboard ? preferences.current : undefined, inDashboard, refreshDashboard, refreshVersion }}>
+    <div className={'candidate-portal' + (!isSidebarOpen ? ' candidate-portal--compact' : '') +
+      (mobileNavigationOpen ? ' candidate-portal--mobile-nav-open' : '')} onClick={followCandidateAnchor}>
       <main className="flex flex-1">
 
         <CandidatePortalNavigation open={isSidebarOpen} isMobile={isMobile} name={user?.name} onClose={handleSidebarClose} />
@@ -789,14 +833,14 @@ function CandidateLayout({ children }) {
             tabIndex={isSidebarOpen ? 0 : -1} onClick={handleSidebarClose} />
         )}
 
-        <div className="candidate-workspace vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static"
+        <div ref={workspace} className="candidate-workspace vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static"
           data-open="click" data-menu="vertical-menu-modern" data-col="2-columns" id="inner_job_page">
 
           <div className="candidate-content app-content content">
             <div className="content-overlay"></div>
             <div className="header-navbar-shadow"></div>
             <CandidateHeader toggleSidebar={handleSidebarToggle} isSideBarOpen={isSidebarOpen}
-              profileImage={candidateProfile?.personalInfo?.image} onCreditLoad={setUserCredit} />
+              profileImage={candidateProfile?.personalInfo?.image} onCreditLoad={setUserCredit} refreshVersion={refreshVersion} />
             <div className="content-wrapper">
               {!showProfileForm && (
                 <div className="modal fade show popmodel"
@@ -817,7 +861,10 @@ function CandidateLayout({ children }) {
                 </div>
               )}
               <div className="content-body mb-4">
-                <Outlet context={{ candidateName: user?.name, candidateProfile, userCredit }} />
+                <CandidateWorkspaceViews section={section} location={location} isHome={isHome} navigate={navigate}
+                  dashboard={<CandidateDashboard {...dashboardContext} refreshVersion={refreshVersion} />}>
+                  {outlet}
+                </CandidateWorkspaceViews>
               </div>
               <CandidateFooter />
             </div>
@@ -1236,6 +1283,7 @@ span#notification {
         }
       </style>
     </div>
+    </CandidateViewContext.Provider>
   )
 
 }

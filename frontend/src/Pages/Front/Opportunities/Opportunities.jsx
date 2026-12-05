@@ -6,7 +6,9 @@ import { ChevronDown, ChevronUp, MapPin, Search, SlidersHorizontal } from "lucid
 import FrontLayout from "../../../Component/Layouts/Front";
 import { resolveMediaUrl } from "../../../utils/resolveMediaUrl";
 import { JobCard } from "../Jobs/Jobs";
+import JobDetailsModal from "../Jobs/JobDetailsModal";
 import { CourseCard } from "../Courses/Course";
+import CourseDetailsModal from "../Courses/CourseDetailsModal";
 import { EventCard } from "../Event/Event";
 import "./Opportunities.css";
 
@@ -400,8 +402,30 @@ function Opportunities() {
     if (results) results.scrollTop = 0;
   };
 
+  const linkedJobId = searchParams.get("job");
+  const linkedCourseId = searchParams.get("course");
+
+  const openJobOnPage = (jobId) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("type", "jobs");
+    next.set("job", jobId);
+    next.delete("course");
+    setSearchParams(next, { replace: true });
+    setType("jobs");
+  };
+
+  const openCourseOnPage = (courseId) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("type", "courses");
+    next.set("course", courseId);
+    next.delete("job");
+    setSearchParams(next, { replace: true });
+    setType("courses");
+  };
+
   const shareJob = async (jobId, jobTitle) => {
-    const url = `${window.location.origin}/jobdetailsmore/${jobId}`;
+    openJobOnPage(jobId);
+    const url = `${window.location.origin}/opportunities?type=jobs&job=${jobId}`;
     if (navigator.share) {
       try { await navigator.share({ title: jobTitle, text: `Check out this job: ${jobTitle}`, url }); return; } catch { /* cancelled */ }
     }
@@ -410,7 +434,8 @@ function Opportunities() {
   };
 
   const shareCourse = async (course) => {
-    const url = `${window.location.origin}/coursedetails/${course._id}`;
+    openCourseOnPage(course._id);
+    const url = `${window.location.origin}/opportunities?type=courses&course=${course._id}`;
     if (navigator.share) {
       try { await navigator.share({ title: course.name, text: `Check out this course: ${course.name}`, url }); return; } catch { /* cancelled */ }
     }
@@ -640,6 +665,7 @@ function Opportunities() {
                         bucketUrl={bucketUrl}
                         onPlayVideo={setVideoSrc}
                         onShare={shareJob}
+                        onLearnMore={(selectedJob) => openJobOnPage(selectedJob._id)}
                         onRequestCallback={(item) => setCallback((prev) => ({ ...prev, courseName: item.title || "" }))}
                         callbackLabel="Call"
                       />
@@ -651,6 +677,7 @@ function Opportunities() {
                         bucketUrl={bucketUrl}
                         onPlayVideo={setVideoSrc}
                         onShare={shareCourse}
+                        onLearnMore={(selectedCourse) => openCourseOnPage(selectedCourse._id)}
                         onRequestCallback={(item) => setCallback((prev) => ({ ...prev, courseName: item.name || "" }))}
                         callbackLabel="Call"
                       />
@@ -730,6 +757,32 @@ function Opportunities() {
             </div>
           </div>
         </div>
+
+        {linkedJobId ? (
+          <JobDetailsModal
+            jobId={linkedJobId}
+            previewJob={jobs.find((item) => String(item._id) === String(linkedJobId)) || null}
+            bucketUrl={bucketUrl}
+            onClose={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete("job");
+              setSearchParams(next, { replace: true });
+            }}
+          />
+        ) : null}
+
+        {linkedCourseId ? (
+          <CourseDetailsModal
+            courseId={linkedCourseId}
+            previewCourse={courses.find((item) => String(item._id) === String(linkedCourseId)) || null}
+            bucketUrl={bucketUrl}
+            onClose={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete("course");
+              setSearchParams(next, { replace: true });
+            }}
+          />
+        ) : null}
       </div>
     </FrontLayout>
   );

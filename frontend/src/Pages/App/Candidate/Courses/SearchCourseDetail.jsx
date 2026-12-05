@@ -1,11 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { BriefcaseBusiness, Building2, CalendarDays, Check, ChevronRight, Clock, GraduationCap, Monitor, Tag, Timer, UserRound } from 'lucide-react';
+import { CandidateDialog } from '../../../../Component/Layouts/App/Candidates/CandidatePortalViews';
+import { useCandidateView } from '../../../../Component/Layouts/App/Candidates/CandidateViewContext';
+import { ListingMedia, SkeletonLoader } from '../Partials/CandidateExplore';
 import { trackMetaConversion } from "../../../../utils/conversionTrakingRoutes";
 import moment from 'moment';
 import PopupModelApply from "../../../../Component/Layouts/App/Candidates/PopupModelApply/PopupModelApply"
 import { resolveMediaUrl } from '../../../../utils/resolveMediaUrl';
 const CourseDetails = () => {
+  const { refreshDashboard } = useCandidateView();
+  const [applyOpen, setApplyOpen] = useState(false);
 
   const { courseId } = useParams();
   const [searchParams] = useSearchParams();
@@ -29,7 +35,6 @@ const CourseDetails = () => {
 
   const videoRef = useRef(null);
   const didAutoOpenApply = useRef(false);
-  const navigate = useNavigate();
 
   const bucketUrl = process.env.REACT_APP_MIPIE_BUCKET_URL;
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
@@ -191,6 +196,7 @@ const CourseDetails = () => {
         }
       });
       setIsApplied(true);
+      refreshDashboard?.();
       await trackMetaConversion({
         eventName: "CourseApply",
         sourceUrl: window.location.href,
@@ -260,8 +266,9 @@ const CourseDetails = () => {
               currency: "INR"            // 🪙 currency in ISO format
             });
            
+            setCourse(previous => previous ? { ...previous, registrationStatus: 'Paid' } : previous);
+            refreshDashboard?.();
             setShowCongratulationModal(true);
-            document.body.classList.add('modal-open');
           }).catch(error => {
             console.error('Error processing payment status:', error);
           });
@@ -313,44 +320,25 @@ const CourseDetails = () => {
     document.getElementsByClassName('modal-backdrop')[0]?.remove();
   };
 
-  const closeApplyModal = () => {
-    const applyModal = document.getElementById('apply');
-    if (applyModal) {
-      applyModal.classList.remove('show');
-      applyModal.style.display = 'none';
-    }
-    document.querySelectorAll('.modal-backdrop').forEach((node) => node.remove());
-    document.body.classList.remove('modal-open');
-    document.body.style.removeProperty('overflow');
-    document.body.style.removeProperty('padding-right');
-  };
+  const closeApplyModal = () => setApplyOpen(false);
 
   const openApplyModal = () => {
     setNextbtnVisible(centerRequired);
-    const applyModal = document.getElementById('apply');
-    if (!applyModal) return;
-    applyModal.classList.add('show');
-    applyModal.style.display = 'block';
-    document.body.classList.add('modal-open');
-    document.body.style.overflow = 'hidden';
-    if (!document.querySelector('.modal-backdrop')) {
-      const backdrop = document.createElement('div');
-      backdrop.className = 'modal-backdrop fade show';
-      backdrop.addEventListener('click', closeApplyModal);
-      document.body.appendChild(backdrop);
-    }
+    setApplyOpen(true);
   };
 
   useEffect(() => {
     if (didAutoOpenApply.current) return;
     if (loading || !course || isApplied || !autoOpenApply) return;
-    didAutoOpenApply.current = true;
-    const timer = setTimeout(() => openApplyModal(), 250);
+    const timer = setTimeout(() => {
+      didAutoOpenApply.current = true;
+      openApplyModal();
+    }, 250);
     return () => clearTimeout(timer);
   }, [loading, course, isApplied, autoOpenApply, centerRequired]);
 
   if (loading) {
-    return <div className="loading">Loading...</div>;
+    return <SkeletonLoader label="Loading course details" />;
   }
 
   if (!course) {
@@ -415,6 +403,7 @@ const CourseDetails = () => {
 
       setCanApply(true);
       setIsApplied(true);
+      refreshDashboard?.();
 
       // ⛔️ CLOSE the complete profile modal
       closeApplyModal();
@@ -432,7 +421,7 @@ const CourseDetails = () => {
   return (
     <>
 
-      <section className="ml-3 course-detail-page">
+      <section className="ml-3 course-detail-page candidate-detail-page">
         <div className="container-fluid px-1">
           <div className="card">
             <div className="card-body">
@@ -583,9 +572,10 @@ const CourseDetails = () => {
                               <div className="carousel-inner">
                                 {course.photos.map((photo, i) => (
                                   <div key={i} className={`carousel-item ${i === 0 ? 'active' : ''}`}>
-                                    <img
+                                    <ListingMedia
                                       className="d-block w-100"
-                                      src={photo ? getFileUrl(photo) : '/Assets/public_assets/images/newjoblisting/course_img.svg'}
+                                      src={getFileUrl(photo)}
+                                      fallback='/Assets/public_assets/images/newjoblisting/course_img.svg'
                                       alt={`Slide ${i + 1}`}
                                     />
                                   </div>
@@ -596,7 +586,7 @@ const CourseDetails = () => {
                           {!course.photos?.length && (
                             <div className="carousel-inner">
                               <div className="carousel-item active">
-                                <img
+                                <ListingMedia
                                   src="/Assets/public_assets/images/newjoblisting/banner2.jpg"
                                   className="d-block w-100 rounded shadow"
                                   alt="Default course banner"
@@ -622,7 +612,7 @@ const CourseDetails = () => {
 
                       <div className="col-md-6 d-xl-block d-lg-block d-md-block d-sm-none d-none">
                         <div className="v_pal mt-sm-3 mt-md-0 mt-3">
-                          {course.videos && (
+                          {course.videos?.[0] && (
                             <a
                               href="#"
                               onClick={(e) => {
@@ -631,13 +621,12 @@ const CourseDetails = () => {
                               }}
                               className="video-bttn position-relative d-block"
                             >
-                              <img
-                                id="videoPlay"
-                                src={course.thumbnail ? getFileUrl(course.thumbnail) : '/Assets/images/pages/video_thum1.png'}
+                              <ListingMedia
+                                src={getFileUrl(course.thumbnail)}
+                                fallback="/Assets/images/pages/video_thum1.png"
                                 className="video_thum img-fluid"
                                 alt="Video thumbnail"
                               />
-                              <img src="/Assets/images/icon-play.png" alt="Play button" className="group1 d-none" />
                             </a>
                           )}
                         </div>
@@ -645,7 +634,7 @@ const CourseDetails = () => {
 
                       <div className="col-md-6 d-xl-none d-lg-none d-md-none d-sm-block d-block">
                         <div className="v_pal">
-                          {course.videos && (
+                          {course.videos?.[0] && (
                             <a
                               href="#"
                               onClick={(e) => {
@@ -654,9 +643,9 @@ const CourseDetails = () => {
                               }}
                               className="video-bttn position-relative d-block"
                             >
-                              <img
-                                id="videoPlay"
-                                src={course.thumbnail ? getFileUrl(course.thumbnail) : '/images/pages/video_thum1.png'}
+                              <ListingMedia
+                                src={getFileUrl(course.thumbnail)}
+                                fallback="/Assets/images/pages/video_thum1.png"
                                 className="video_thum img-fluid"
                                 alt="Video thumbnail"
                               />
@@ -781,8 +770,6 @@ const CourseDetails = () => {
                       href="#"
                       title="apply"
                       style={{ textDecoration: 'none' }}
-                      data-toggle="modal"
-                      data-target="#apply"
                       onClick={(e) => {
                         e.preventDefault();
                         openApplyModal();
@@ -981,7 +968,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/Eligibility.png" className="img-fluid" draggable="false" alt="Eligibility" />
+                                    <GraduationCap className="course-detail-icon" aria-hidden="true" />
                                     Eligibility
                                   </h5>
                                 </div>
@@ -995,7 +982,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/Age.png" className="img-fluid" draggable="false" alt="Age" />
+                                    <UserRound className="course-detail-icon" aria-hidden="true" />
                                     Age
                                   </h5>
                                 </div>
@@ -1008,7 +995,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/Experience.png" className="img-fluid" draggable="false" alt="Experience" />
+                                    <BriefcaseBusiness className="course-detail-icon" aria-hidden="true" />
                                     Experience
                                   </h5>
                                 </div>
@@ -1021,7 +1008,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/Course_mode.png" className="img-fluid" draggable="false" alt="Course Mode" />
+                                    <Monitor className="course-detail-icon" aria-hidden="true" />
                                     Course Mode
                                   </h5>
                                 </div>
@@ -1034,7 +1021,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/Course_duration.png" className="img-fluid" draggable="false" alt="Course Duration" />
+                                    <Timer className="course-detail-icon" aria-hidden="true" />
                                     Course Duration
                                   </h5>
                                 </div>
@@ -1047,7 +1034,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/Course_type.png" className="img-fluid" draggable="false" alt="Course Type" />
+                                    <Tag className="course-detail-icon" aria-hidden="true" />
                                     Course Type
                                   </h5>
                                 </div>
@@ -1060,7 +1047,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/Timing.png" className="img-fluid" draggable="false" alt="Timings" />
+                                    <Clock className="course-detail-icon" aria-hidden="true" />
                                     Timings
                                   </h5>
                                 </div>
@@ -1073,7 +1060,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto text-end">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/Institute_name.png" className="img-fluid" draggable="false" alt="Institute Name" />
+                                    <Building2 className="course-detail-icon" aria-hidden="true" />
                                     Institute Name
                                   </h5>
                                 </div>
@@ -1086,7 +1073,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/jobicons/job_training.png" className="img-fluid" draggable="false" alt="On Job Training" />
+                                    <CalendarDays className="course-detail-icon" aria-hidden="true" />
                                     On Job Training
                                   </h5>
                                 </div>
@@ -1115,7 +1102,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/tick_icon.svg" className="img-fluid" draggable="false" alt="Course Fee" />
+                                    <Check className="course-detail-icon" aria-hidden="true" />
                                     Course Fee
                                   </h5>
                                 </div>
@@ -1132,7 +1119,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/tick_icon.svg" className="img-fluid" draggable="false" alt="Exam Fee" />
+                                    <Check className="course-detail-icon" aria-hidden="true" />
                                     Exam Fee
                                   </h5>
                                 </div>
@@ -1145,7 +1132,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/tick_icon.svg" className="img-fluid" draggable="false" alt="Stipend During Training" />
+                                    <Check className="course-detail-icon" aria-hidden="true" />
                                     Stipend During Training
                                   </h5>
                                 </div>
@@ -1158,7 +1145,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/tick_icon.svg" className="img-fluid" draggable="false" alt="Any Other Charges" />
+                                    <Check className="course-detail-icon" aria-hidden="true" />
                                     Any Other Charges
                                   </h5>
                                 </div>
@@ -1171,7 +1158,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/tick_icon.svg" className="img-fluid" draggable="false" alt="Installment Option" />
+                                    <Check className="course-detail-icon" aria-hidden="true" />
                                     Installment Option
                                   </h5>
                                 </div>
@@ -1184,7 +1171,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/tick_icon.svg" className="img-fluid" draggable="false" alt="Max. EMI Tenure" />
+                                    <Check className="course-detail-icon" aria-hidden="true" />
                                     Max. EMI Tenure
                                   </h5>
                                 </div>
@@ -1197,7 +1184,7 @@ const CourseDetails = () => {
                               <div className="feature-widget-7 border-bottom">
                                 <div className="feature-widget-7__icon-wrapper my-auto">
                                   <h5 className="fw-normal">
-                                    <img src="/Assets/public_assets/images/tick_icon.svg" className="img-fluid" draggable="false" alt="Bank Loan Option" />
+                                    <Check className="course-detail-icon" aria-hidden="true" />
                                     Bank Loan Option
                                   </h5>
                                 </div>
@@ -1221,7 +1208,7 @@ const CourseDetails = () => {
                               {course.questionAnswers && course.questionAnswers.map((ele, index) => (
                                 <React.Fragment key={index}>
                                   <li id="que" className="mb-1">
-                                    <img src="/Assets/public_assets/images/ul_li_shape.svg" draggable="false" alt="List icon" /> {stripHTML(ele.Question)}
+                                    <ChevronRight className="course-detail-icon" aria-hidden="true" /> {stripHTML(ele.Question)}
                                   </li>
                                   <li id="que">{stripHTML(ele.Answer)}</li>
                                 </React.Fragment>
@@ -1240,218 +1227,99 @@ const CourseDetails = () => {
         </div>
       </section>
 
-      <div className="modal fade" id="apply" tabIndex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
-        <div className="modal-dialog modal-dialog-centered reg-modal-dialog" role="document">
-          {canApply ? (
-            <div className="modal-content reg-modal">
-              <div className="reg-modal__head">
-                <div>
-                  <h5 id="exampleModalLongTitle">Registration</h5>
-                  <p>{nextbtnVisible ? "Choose a training center to continue." : "Confirm your course registration."}</p>
-                </div>
-                <button
-                  type="button"
-                  className="reg-modal__close"
-                  aria-label="Close"
-                  onClick={closeApplyModal}
-                >
-                  <span aria-hidden="true">&times;</span>
-                </button>
-              </div>
-              <div className="reg-modal__body" id="popup-body">
-                {nextbtnVisible && (
-                  <label className="reg-modal__field">
-                    Training center
-                    <select onChange={(e) => setSelectedCenter(e.target.value)} className="form-control" value={selectedCenter}>
-                      <option value="" disabled>Select center</option>
-                      {course.center.map((q) => (
-                        <option key={q._id} value={q._id}>{q.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {!nextbtnVisible && (
-                  <p className="reg-modal__note">You are about to register for this course.</p>
-                )}
-              </div>
-              <div className="reg-modal__foot">
-                {nextbtnVisible && (
-                  <button
-                    type="button"
-                    className="reg-modal__btn"
-                    id="next-btn"
-                    onClick={() => nextBtnClick()}
-                  >
-                    Next
-                  </button>
-                )}
-                {!nextbtnVisible && (
-                  <>
-                    {centerRequired && (
-                      <button
-                        type="button"
-                        className="reg-modal__btn reg-modal__btn--ghost"
-                        id="back-btn"
-                        onClick={() => backBtnClick()}
-                      >
-                        Back
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="reg-modal__btn"
-                      id="apply-btn"
-                      onClick={(e) => { e.preventDefault(); applyCourse(course._id); }}
-                    >
-                      Proceed
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="modal-content reg-modal">
-              <div className="reg-modal__head">
-                <div>
-                  <h5 id="exampleModalLongTitle">Complete profile</h5>
-                  <p>Add the missing details before you apply.</p>
-                </div>
-                <button
-                  type="button"
-                  className="reg-modal__close"
-                  aria-label="Close"
-                  onClick={closeApplyModal}
-                >
-                  <span aria-hidden="true">&times;</span>
-                </button>
-              </div>
-              <div className="reg-modal__body" id="popup-body">
-                <label className="reg-modal__field">
-                  Gender
-                  <select onChange={(e) => setSex(e.target.value)} className="form-control" value={sex}>
-                    <option value="">Your Gender / आपका लिंग</option>
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                  </select>
-                </label>
-                <label className="reg-modal__field">
-                  Date of birth
-                  <input onChange={(e) => setDob(e.target.value)} type="date" className="form-control" placeholder="Date of Birth / जन्म तिथि" value={dob} />
-                </label>
-                <label className="reg-modal__field">
-                  Experience
-                  <select onChange={(e) => setTotalExperience(e.target.value)} className="form-control" value={totalExperience}>
-                    <option value="">Experience / अनुभव</option>
-                    <option value="0">Fresher</option>
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((year) => (
-                      <option key={year} value={year}>{year}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="reg-modal__field">
-                  Highest qualification
-                  <select onChange={(e) => setHighestQualification(e.target.value)} className="form-control" value={highestQualification}>
-                    <option value="">Highest Qualification / उच्चतम योग्यता</option>
-                    {highestQualificationdata.map((q) => (
-                      <option key={q._id} value={q._id}>{q.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="reg-modal__field">
-                  City
-                  <input
-                    type="text"
-                    className="form-control"
-                    id="address-location"
-                    placeholder="City/ शहर"
-                    value={address || ''}
-                    onChange={(e) => setAddress(e.target.value)}
-                  />
-                </label>
-                {centerRequired && Array.isArray(course?.center) && course.center.length > 0 && (
-                  <label className="reg-modal__field">
-                    Training center
-                    <select onChange={(e) => setSelectedCenter(e.target.value)} className="form-control" value={selectedCenter}>
-                      <option value="" disabled>Select center</option>
-                      {course.center.map((q) => (
-                        <option key={q._id} value={q._id}>{q.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-              <div className="reg-modal__foot">
-                <button type="button" onClick={() => handleProfileSubmit()} id="updateAndApply" className="reg-modal__btn">Update and Apply</button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-      {showCongratulationModal && (
-        <div className="modal fade show" style={{ display: 'block' }} id="completeRegistration" tabIndex="-1" role="dialog" aria-labelledby="completeRegistrationTitle" aria-hidden="true">
-          <div className="modal-dialog modal-dialog-centered" role="document">
-            <div className="modal-content p-0">
-              <div className="modal-header">
-                <h5 className="modal-title text-white text-uppercase" id="completeRegistrationTitle">REGISTRATION DONE</h5>
-                <button
-                  type="button"
-                  className="close"
-                  onClick={() => {
-
-                    document.getElementById('completeRegistration').classList.remove('show');
-                    document.getElementById('completeRegistration').style.display = 'none';
-                    document.body.classList.remove('modal-open');
-                    document.getElementsByClassName('modal-backdrop')[0]?.remove();
-                    setShowCongratulationModal(false);
-                  }}
-                >
-                  <span aria-hidden="true">&times;</span>
-                </button>
-              </div>
-              <div className="modal-body pt-1" id="popup-body">
-                <h5 className="pb-1 mb-0">
-                  Congratulations!
-                </h5>
-                {!docsRequired && (
-
-                  <> <p>You have successfully registered for this course. <br /> Our team will contact you shortly</p>
-                    <p>To increase your chances, strengthen your profile now!</p></>)}
-                {docsRequired && (
-                  <span>
-                    You have successfully registered for this course. Please upload the required documents to proceed further.<br />
-                    Our team will reach out to you shortly.
-                  </span>)}
-              </div>
-              <div className="modal-footer">
-                {!docsRequired && (
-
-                  <Link to="/candidate/myProfile"
-                    className="btn btn-primary"
-                  >
-                    Update Profile
-                  </Link>)}
-                {docsRequired && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    id="addDocs"
-                    onClick={() => {
-                      document.getElementById('completeRegistration').classList.remove('show');
-                      document.getElementById('completeRegistration').style.display = 'none';
-                      document.body.classList.remove('modal-open');
-                      document.getElementsByClassName('modal-backdrop')[0]?.remove();
-                      setShowCongratulationModal(false);
-                      navigate(`/candidate/reqDocs/${courseId}`);
-                    }}
-                  >
-                    Upload Documents
-                  </button>)}
-              </div>
-            </div>
+      <CandidateDialog open={applyOpen} title={canApply ? 'Course registration' : 'Complete profile'}
+        onClose={closeApplyModal} footer={canApply ? (
+          nextbtnVisible
+            ? <button className="candidate-explore-button candidate-explore-button--primary" type="button" onClick={nextBtnClick}>Next</button>
+            : <>
+              {centerRequired && <button className="candidate-explore-button" type="button" onClick={backBtnClick}>Back</button>}
+              <button className="candidate-explore-button candidate-explore-button--primary" type="button"
+                onClick={() => applyCourse(course._id)}>Proceed</button>
+            </>
+        ) : (
+          <button className="candidate-explore-button candidate-explore-button--primary" type="button"
+            onClick={handleProfileSubmit}>Update and apply</button>
+        )}>
+        {applyOpen && (canApply ? (
+          nextbtnVisible ? <label className="candidate-profile-fields">
+            Training center
+            <select onChange={event => setSelectedCenter(event.target.value)} className="form-control" value={selectedCenter}>
+              <option value="" disabled>Select center</option>
+              {(course.center || []).map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+            </select>
+          </label> : <p>You are about to register for {course.name}.</p>
+        ) : (
+          <div className="candidate-profile-fields">
+            <p>Add the missing details before you apply.</p>
+            <label>
+              Gender
+              <select onChange={(e) => setSex(e.target.value)} className="form-control" value={sex}>
+                <option value="">Your Gender / आपका लिंग</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
+            </label>
+            <label>
+              Date of birth
+              <input onChange={(e) => setDob(e.target.value)} type="date" className="form-control" placeholder="Date of Birth / जन्म तिथि" value={dob} />
+            </label>
+            <label>
+              Experience
+              <select onChange={(e) => setTotalExperience(e.target.value)} className="form-control" value={totalExperience}>
+                <option value="">Experience / अनुभव</option>
+                <option value="0">Fresher</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((year) => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Highest qualification
+              <select onChange={(e) => setHighestQualification(e.target.value)} className="form-control" value={highestQualification}>
+                <option value="">Highest Qualification / उच्चतम योग्यता</option>
+                {highestQualificationdata.map((q) => (
+                  <option key={q._id} value={q._id}>{q.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              City
+              <input
+                type="text"
+                className="form-control"
+                id="address-location"
+                placeholder="City/ शहर"
+                value={address || ''}
+                onChange={(e) => setAddress(e.target.value)}
+              />
+            </label>
+            {centerRequired && Array.isArray(course?.center) && course.center.length > 0 && (
+              <label>
+                Training center
+                <select onChange={(e) => setSelectedCenter(e.target.value)} className="form-control" value={selectedCenter}>
+                  <option value="" disabled>Select center</option>
+                  {course.center.map((q) => (
+                    <option key={q._id} value={q._id}>{q.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
-        </div>
-      )}
-
+        ))}
+      </CandidateDialog>
+      <CandidateDialog open={showCongratulationModal} title="Registration complete"
+        onClose={() => setShowCongratulationModal(false)} footer={
+          docsRequired ? (
+            <Link className="candidate-explore-button candidate-explore-button--primary" to={'/candidate/reqDocs/' + courseId}
+              onClick={() => setShowCongratulationModal(false)}>Upload required documents</Link>
+          ) : (
+            <Link className="candidate-explore-button candidate-explore-button--primary" to="/candidate/myProfile"
+              onClick={() => setShowCongratulationModal(false)}>Update profile</Link>
+          )
+        }>
+        <p>You have successfully registered for this course. Our team will contact you shortly.</p>
+        {docsRequired && <p>Upload the required documents to continue.</p>}
+      </CandidateDialog>
       <div className="modal fade" id="videoModal" tabIndex="-1" role="dialog" aria-labelledby="videoModalTitle" aria-hidden="true">
         <div className="modal-dialog modal-dialog-centered" role="document">
           <div className="modal-content p-0">
@@ -7104,13 +6972,6 @@ max-width: 100%;
   font-size: 14px;
   font-weight: 600;
 }
-#apply.modal {
-  position: fixed;
-  inset: 0;
-  z-index: 1060;
-  overflow-y: auto;
-  background: transparent;
-}
 .modal-backdrop.show {
   position: fixed;
   inset: 0;
@@ -7119,87 +6980,6 @@ max-width: 100%;
   height: 100vh;
   background: rgba(0, 0, 0, 0.55);
   opacity: 1;
-}
-#apply .reg-modal {
-  border: none;
-  border-radius: 16px;
-  overflow: hidden;
-  font-family: Inter, system-ui, sans-serif;
-  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.18);
-}
-#apply .reg-modal__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 18px 8px;
-  background: #fff;
-}
-#apply .reg-modal__head h5 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  color: #102033;
-}
-#apply .reg-modal__head p,
-#apply .reg-modal__note {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #64748b;
-}
-#apply .reg-modal__close {
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 50%;
-  background: #f1f5f9;
-  color: #102033;
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-#apply .reg-modal__body {
-  padding: 8px 18px 4px;
-}
-#apply .reg-modal__field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #334155;
-  text-transform: none;
-}
-#apply .reg-modal__field .form-control {
-  height: 42px;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  font-size: 14px;
-  font-weight: 500;
-  color: #102033;
-}
-#apply .reg-modal__foot {
-  display: flex;
-  gap: 8px;
-  padding: 8px 18px 18px;
-}
-#apply .reg-modal__btn {
-  flex: 1;
-  height: 42px;
-  border: none;
-  border-radius: 999px;
-  background: #FC2B5A;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-#apply .reg-modal__btn--ghost {
-  background: #fff;
-  color: #102033;
-  border: 1px solid #e2e8f0;
 }
 `}</style>
     </>

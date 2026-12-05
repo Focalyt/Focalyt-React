@@ -473,26 +473,115 @@
         </div>
         <div class="sidenav-overlay"></div>
         <div class="drag-target"></div>
+        <style>
+          #loc-field { position: relative; }
+          #loc-field .work-loc-suggestions {
+            position: absolute; z-index: 20; left: 0; right: 0; top: 100%;
+            margin-top: 4px; background: #fff; border: 1px solid #d9e2ec;
+            border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+            max-height: 240px; overflow: auto;
+          }
+          #loc-field .work-loc-suggestion {
+            display: block; width: 100%; text-align: left; border: 0;
+            background: transparent; padding: 10px 12px; cursor: pointer; font-size: 13px;
+          }
+          #loc-field .work-loc-suggestion:hover { background: #f5f8fb; }
+        </style>
         <script
-          src="https://maps.googleapis.com/maps/api/js?key=<%= process.env.AUTH_KEY_GOGGLE%>&callback=initMap&libraries=places&v=weekly"
+          src="https://maps.googleapis.com/maps/api/js?key=<%= process.env.AUTH_KEY_GOGGLE %>&loading=async&v=weekly"
+          async
           defer></script>
         <script>
           function initMap() {
-            
-            const options = {
-                componentRestrictions: { country: "in" },
-                types: ["establishment"]
+            document.querySelectorAll('gmp-place-autocomplete').forEach(function (node) { node.remove(); });
+            const location = document.getElementById('work-loc');
+            if (!location || !window.google?.maps?.importLibrary || location.dataset.placesReady === 'true') return;
+            location.dataset.placesReady = 'true';
+
+            const field = document.getElementById('loc-field');
+            const placeInput = document.getElementById('place');
+            if (placeInput && !placeInput.value && location.value) placeInput.value = location.value;
+
+            const list = document.createElement('div');
+            list.className = 'work-loc-suggestions';
+            list.hidden = true;
+            field.appendChild(list);
+
+            const hide = function () {
+              list.hidden = true;
+              list.innerHTML = '';
             };
-            const location = document.getElementById("work-loc")
-            const autocomplete = new google.maps.places.Autocomplete(location, options);
-            google.maps.event.addListener(autocomplete, 'place_changed', function () {
-            let place = autocomplete.getPlace();
-            document.getElementById('place').value = location.value;
-            document.getElementById('latitude').value = place.geometry.location.lat();
-            document.getElementById('longitude').value = place.geometry.location.lng();
-        });
-        }
-        window.initMap = initMap;
+            let timer = null;
+            let requestId = 0;
+
+            location.addEventListener('input', function () {
+              placeInput.value = location.value;
+              const text = location.value.trim();
+              clearTimeout(timer);
+              if (text.length < 2) {
+                hide();
+                return;
+              }
+              timer = setTimeout(async function () {
+                const current = ++requestId;
+                try {
+                  const { AutocompleteSuggestion } = await google.maps.importLibrary('places');
+                  const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
+                    input: text,
+                    includedRegionCodes: ['in']
+                  });
+                  if (current !== requestId) return;
+                  list.innerHTML = '';
+                  (suggestions || []).slice(0, 6).forEach(function (item) {
+                    const prediction = item.placePrediction;
+                    if (!prediction) return;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'work-loc-suggestion';
+                    const label = prediction.text && (prediction.text.text || String(prediction.text));
+                    button.textContent = label || '';
+                    button.addEventListener('mousedown', async function (event) {
+                      event.preventDefault();
+                      const place = prediction.toPlace();
+                      await place.fetchFields({ fields: ['formattedAddress', 'location', 'displayName'] });
+                      const formatted = place.formattedAddress || (place.displayName && (place.displayName.text || place.displayName)) || button.textContent;
+                      const point = place.location;
+                      const lat = point && (typeof point.lat === 'function' ? point.lat() : point.lat);
+                      const lng = point && (typeof point.lng === 'function' ? point.lng() : point.lng);
+                      location.value = formatted || '';
+                      placeInput.value = formatted || '';
+                      if (lat != null) document.getElementById('latitude').value = lat;
+                      if (lng != null) document.getElementById('longitude').value = lng;
+                      hide();
+                    });
+                    list.appendChild(button);
+                  });
+                  list.hidden = list.childElementCount === 0;
+                } catch (error) {
+                  console.error('Current location search failed', error);
+                  hide();
+                }
+              }, 250);
+            });
+
+            document.addEventListener('click', function (event) {
+              if (!field.contains(event.target)) hide();
+            });
+          }
+          window.initMap = initMap;
+          (function bootWorkLocation() {
+            if (window.google && window.google.maps && window.google.maps.importLibrary) {
+              initMap();
+              return;
+            }
+            var timer = setInterval(function () {
+              if (window.google && window.google.maps && window.google.maps.importLibrary) {
+                clearInterval(timer);
+                initMap();
+              }
+            }, 50);
+            setTimeout(function () { clearInterval(timer); }, 20000);
+          })();
         </script>
         <script>
           const username = document.getElementById('username')
