@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Copy, Edit3, Plus, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Copy, Edit3, IndianRupee, Plus, Trash2, X } from 'lucide-react';
 import { useClub } from '../../../../contexts/ClubContext';
 import { Can } from '../Components/cms/Can';
 import { usePermission } from '../hooks/usePermission';
@@ -10,6 +10,11 @@ import {
   DEFAULT_CERTIFICATE_TEMPLATE_ID,
   getCertificateTemplate,
 } from '../../../../config/club/certificateTemplates';
+import {
+  BUDGET_CATEGORIES,
+  emptyBudgetLine,
+  formatInr,
+} from '../../../../config/club/budgetCategories';
 
 const MODES = ['In-Person', 'Online', 'Hybrid'];
 const ATTENDANCE_OPTIONS = ['Pending', 'Present', 'Absent'];
@@ -89,6 +94,8 @@ export const AdminActivitiesPage = () => {
   const { state, upsertActivity, markAttendance, generateCertificate, workflowActivity } = useClub();
   const { can } = usePermission();
   const manageableClubs = staffManageableClubs(state.clubs);
+  const canAttachBudget = can('budgets.create') || can('budgets.request');
+  const canDecideBudget = can('budgets.approve');
 
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [attendanceModalActId, setAttendanceModalActId] = useState(null);
@@ -109,11 +116,68 @@ export const AdminActivitiesPage = () => {
   const [description, setDescription] = useState('');
   const [capacity, setCapacity] = useState('40');
   const [certificateTemplateId, setCertificateTemplateId] = useState(DEFAULT_CERTIFICATE_TEMPLATE_ID);
+  const [budgetEnabled, setBudgetEnabled] = useState(false);
+  const [budgetId, setBudgetId] = useState('');
+  const [budgetStatus, setBudgetStatus] = useState('');
+  const [budgetPurpose, setBudgetPurpose] = useState('');
+  const [budgetLines, setBudgetLines] = useState([emptyBudgetLine()]);
   const [errors, setErrors] = useState({});
   const [formMode, setFormMode] = useState('create');
+  const budgetLocked = String(budgetStatus || '').toLowerCase() === 'approved';
 
   const needsVenue = mode === 'In-Person' || mode === 'Hybrid';
   const needsLink = mode === 'Online' || mode === 'Hybrid';
+
+  const budgetTotal = useMemo(
+    () => budgetLines.reduce((sum, line) => sum + (Math.max(0, Number(line.amount) || 0)), 0),
+    [budgetLines]
+  );
+
+  const budgetByActivityId = useMemo(() => {
+    const map = new Map();
+    (state.budgets || []).forEach((budget) => {
+      if (!budget.activityId) return;
+      const key = String(budget.activityId);
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, budget);
+        return;
+      }
+      // Prefer the latest non-draft when duplicates exist
+      map.set(key, budget);
+    });
+    return map;
+  }, [state.budgets]);
+
+  const resetBudgetForm = (linkedBudget = null, { asCopy = false } = {}) => {
+    if (linkedBudget) {
+      setBudgetEnabled(true);
+      setBudgetId(asCopy ? '' : linkedBudget.id || '');
+      setBudgetStatus(asCopy ? '' : linkedBudget.status || '');
+      setBudgetPurpose(linkedBudget.purpose || '');
+      const lines =
+        Array.isArray(linkedBudget.lineItems) && linkedBudget.lineItems.length
+          ? linkedBudget.lineItems.map((item) => ({
+              category: item.category || 'Other',
+              description: item.description || '',
+              amount: item.amount != null ? String(item.amount) : '',
+            }))
+          : [
+              {
+                category: 'Other',
+                description: linkedBudget.purpose || '',
+                amount: linkedBudget.amount != null ? String(linkedBudget.amount) : '',
+              },
+            ];
+      setBudgetLines(lines);
+      return;
+    }
+    setBudgetEnabled(false);
+    setBudgetId('');
+    setBudgetStatus('');
+    setBudgetPurpose('');
+    setBudgetLines([emptyBudgetLine()]);
+  };
 
   const fillActivityForm = (act, { asCopy = false } = {}) => {
     const times = parseTimeRange(act?.time);
@@ -136,6 +200,8 @@ export const AdminActivitiesPage = () => {
     setErrors({});
     setEditingActivityId(asCopy ? undefined : act?.id);
     setFormMode(asCopy ? 'copy' : act?.id ? 'edit' : 'create');
+    const linked = act?.id ? budgetByActivityId.get(String(act.id)) : null;
+    resetBudgetForm(linked || null, { asCopy });
     setFormModalOpen(true);
   };
 
@@ -163,6 +229,7 @@ export const AdminActivitiesPage = () => {
     setMeetingLink('');
     setInChargeId('');
     setDescription('');
+    resetBudgetForm(null);
   };
 
   const openEditActivity = (act) => {
@@ -186,6 +253,18 @@ export const AdminActivitiesPage = () => {
     workflowActivity(act.id, isActivityLive(act.scheduleStatus) ? 'unpublish' : 'schedule');
   };
 
+  const updateBudgetLine = (index, patch) => {
+    setBudgetLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+  };
+
+  const addBudgetLine = () => {
+    setBudgetLines((prev) => [...prev, emptyBudgetLine()]);
+  };
+
+  const removeBudgetLine = (index) => {
+    setBudgetLines((prev) => (prev.length <= 1 ? [emptyBudgetLine()] : prev.filter((_, i) => i !== index)));
+  };
+
   const handleSaveActivity = (e) => {
     e.preventDefault();
     const nextErrors = {};
@@ -199,6 +278,24 @@ export const AdminActivitiesPage = () => {
     }
     if (needsLink && !meetingLink.trim()) nextErrors.meetingLink = 'Meeting link is required.';
 
+    let normalizedLines = [];
+    if (budgetEnabled && canAttachBudget && !budgetLocked) {
+      normalizedLines = budgetLines
+        .map((line) => ({
+          category: String(line.category || 'Other').trim() || 'Other',
+          description: String(line.description || '').trim(),
+          amount: Math.max(0, Number(line.amount) || 0),
+        }))
+        .filter((line) => line.amount > 0 || line.description);
+      // Requesters must justify the ask; Institute / approvers may skip (they decide).
+      if (!canDecideBudget && !budgetPurpose.trim()) {
+        nextErrors.budgetPurpose = 'Explain what the money is for (campus finance needs a justification).';
+      }
+      if (!normalizedLines.length || budgetTotal <= 0) {
+        nextErrors.budgetLines = 'Add at least one funded line item with an amount.';
+      }
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -208,10 +305,11 @@ export const AdminActivitiesPage = () => {
       ? state.activities.find((item) => item.id === editingActivityId)
       : null;
     const details = description.trim();
+    const activityTitle = title.trim();
 
     upsertActivity({
       id: editingActivityId,
-      title: title.trim(),
+      title: activityTitle,
       clubId,
       inChargeId,
       date: date.trim(),
@@ -229,6 +327,17 @@ export const AdminActivitiesPage = () => {
       capacity: Math.max(1, parseInt(capacity, 10) || 40),
       tags: existing?.tags || [],
       certificateTemplateId,
+      budget:
+        budgetEnabled && canAttachBudget && !budgetLocked
+          ? {
+              enabled: true,
+              id: budgetId || undefined,
+              title: `Budget — ${activityTitle}`,
+              purpose: budgetPurpose.trim(),
+              amount: budgetTotal,
+              lineItems: normalizedLines,
+            }
+          : undefined,
     });
 
     setFormModalOpen(false);
@@ -243,7 +352,7 @@ export const AdminActivitiesPage = () => {
       <div className="club-list-page__header">
         <div>
           <h1>Activities</h1>
-          <p>Create events, approve them live like jobs, copy, and set the certificate template.</p>
+          <p>Create events, attach campus funding when needed, approve live like jobs, and set certificates.</p>
         </div>
         {can('activities.create') ? (
           <button type="button" className="fc-btn fc-btn-primary" onClick={openAddActivity}>
@@ -283,6 +392,7 @@ export const AdminActivitiesPage = () => {
                 const registrations = act.registrations || [];
                 const presentCount = registrations.filter((item) => item.attendance === 'Present').length;
                 const nextAction = nextActivityAction(act.scheduleStatus, can);
+                const linkedBudget = budgetByActivityId.get(String(act.id));
 
                 return (
                   <tr key={act.id}>
@@ -292,6 +402,14 @@ export const AdminActivitiesPage = () => {
                         {act.mode}
                         {act.scheduleStatus ? ` · ${act.scheduleStatus}` : ''}
                       </div>
+                      {linkedBudget ? (
+                        <div className="activity-budget-chip" title={linkedBudget.purpose || 'Event budget'}>
+                          <IndianRupee size={12} aria-hidden />
+                          <span>
+                            {formatInr(linkedBudget.amount)} · {linkedBudget.status || 'Draft'}
+                          </span>
+                        </div>
+                      ) : null}
                     </td>
                     <td>{club?.name || '—'}</td>
                     <td>{inCharge?.name || '—'}</td>
@@ -691,6 +809,173 @@ export const AdminActivitiesPage = () => {
                     </p>
                     <CertificateTemplatePicker value={certificateTemplateId} onChange={setCertificateTemplateId} />
                   </div>
+
+                  {canAttachBudget ? (
+                    <div className="form-field full-width">
+                      <section className={`activity-budget-panel ${budgetEnabled ? 'is-open' : ''}`}>
+                        <div className="activity-budget-panel__head">
+                          <div className="activity-budget-panel__title">
+                            <span className="activity-budget-panel__icon" aria-hidden>
+                              <IndianRupee size={16} />
+                            </span>
+                            <div>
+                              <h3>Event funding</h3>
+                              <p>
+                                {canDecideBudget
+                                  ? 'As Institute / approver, you can set the spend for this activity here, then approve it on Budgets.'
+                                  : 'Plan spend with the activity, then send it for Institute / Club Admin approval on Budgets.'}
+                              </p>
+                            </div>
+                          </div>
+                          <label className="activity-budget-toggle">
+                            <input
+                              type="checkbox"
+                              checked={budgetEnabled}
+                              onChange={(e) => {
+                                const on = e.target.checked;
+                                setBudgetEnabled(on);
+                                if (on && !budgetPurpose.trim() && title.trim()) {
+                                  setBudgetPurpose(
+                                    `Materials, venue, and operating costs for “${title.trim()}”`
+                                  );
+                                }
+                                setErrors((prev) => {
+                                  const next = { ...prev };
+                                  delete next.budgetPurpose;
+                                  delete next.budgetLines;
+                                  return next;
+                                });
+                              }}
+                            />
+                            <span>{canDecideBudget ? 'Set event budget' : 'Include budget request'}</span>
+                          </label>
+                        </div>
+
+                        {budgetEnabled ? (
+                          <div className="activity-budget-panel__body">
+                            {budgetLocked ? (
+                              <p className="activity-budget-note" style={{ marginBottom: 0 }}>
+                                This event’s budget is already <strong>Approved</strong> ({formatInr(budgetTotal)}).
+                                Approved spend can’t be edited here — raise a new ask from Budgets if costs change.
+                              </p>
+                            ) : null}
+
+                            {!canDecideBudget ? (
+                              <div className="form-field full-width">
+                                <label className="form-label" htmlFor="act-budget-purpose">
+                                  Justification *
+                                </label>
+                                <textarea
+                                  id="act-budget-purpose"
+                                  rows={2}
+                                  className="form-textarea"
+                                  placeholder="Why does this event need campus funds? Who benefits?"
+                                  value={budgetPurpose}
+                                  onChange={(e) => setBudgetPurpose(e.target.value)}
+                                  disabled={budgetLocked}
+                                />
+                                {errors.budgetPurpose ? (
+                                  <span className="form-error">{errors.budgetPurpose}</span>
+                                ) : null}
+                              </div>
+                            ) : null}
+
+                            <div className="activity-budget-lines">
+                              <div className="activity-budget-lines__head">
+                                <span>Cost breakdown</span>
+                                <strong>{formatInr(budgetTotal)}</strong>
+                              </div>
+
+                              <div className="activity-budget-lines__table" role="table" aria-label="Budget line items">
+                                <div className="activity-budget-lines__row activity-budget-lines__row--head" role="row">
+                                  <span role="columnheader">Category</span>
+                                  <span role="columnheader">What for</span>
+                                  <span role="columnheader">Amount (₹)</span>
+                                  <span role="columnheader" className="sr-only">
+                                    Remove
+                                  </span>
+                                </div>
+                                {budgetLines.map((line, index) => (
+                                  <div className="activity-budget-lines__row" role="row" key={`budget-line-${index}`}>
+                                    <select
+                                      className="form-select"
+                                      aria-label={`Category for line ${index + 1}`}
+                                      value={line.category}
+                                      onChange={(e) => updateBudgetLine(index, { category: e.target.value })}
+                                      disabled={budgetLocked}
+                                    >
+                                      {BUDGET_CATEGORIES.map((category) => (
+                                        <option key={category} value={category}>
+                                          {category}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      type="text"
+                                      className="form-input"
+                                      placeholder="e.g. Hall booking, snacks for 80"
+                                      aria-label={`Description for line ${index + 1}`}
+                                      value={line.description}
+                                      onChange={(e) => updateBudgetLine(index, { description: e.target.value })}
+                                      disabled={budgetLocked}
+                                    />
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step={1}
+                                      className="form-input"
+                                      placeholder="0"
+                                      aria-label={`Amount for line ${index + 1}`}
+                                      value={line.amount}
+                                      onChange={(e) => updateBudgetLine(index, { amount: e.target.value })}
+                                      disabled={budgetLocked}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="club-icon-btn"
+                                      title="Remove line"
+                                      aria-label={`Remove budget line ${index + 1}`}
+                                      onClick={() => removeBudgetLine(index)}
+                                      disabled={budgetLocked || budgetLines.length <= 1}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {errors.budgetLines ? (
+                                <span className="form-error">{errors.budgetLines}</span>
+                              ) : null}
+
+                              {!budgetLocked ? (
+                                <div className="activity-budget-lines__footer">
+                                  <button
+                                    type="button"
+                                    className="fc-btn fc-btn-outline fc-btn-sm"
+                                    onClick={addBudgetLine}
+                                  >
+                                    <Plus size={14} /> Add line
+                                  </button>
+                                  <p className="activity-budget-note">
+                                    {canDecideBudget
+                                      ? 'Saves as a Draft linked to this activity. Open Budgets to approve it when you’re ready to release funds.'
+                                      : 'Saves as a Requested budget. Institute (or Club Admin / SSE) must approve spend on Budgets.'}
+                                  </p>
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="activity-budget-panel__hint">
+                            {canDecideBudget
+                              ? 'Leave off if this event needs no campus money.'
+                              : 'Leave off if the event needs no campus money (room already booked, no refreshments, etc.).'}
+                          </p>
+                        )}
+                      </section>
+                    </div>
+                  ) : null}
                 </div>
               </div>
               <div className="fc-modal-footer">
@@ -698,7 +983,23 @@ export const AdminActivitiesPage = () => {
                   Cancel
                 </button>
                 <button type="submit" className="fc-btn fc-btn-primary fc-btn-sm">
-                  {formMode === 'edit' ? 'Save changes' : formMode === 'copy' ? 'Create copy' : 'Save activity'}
+                  {formMode === 'edit'
+                    ? budgetEnabled
+                      ? canDecideBudget
+                        ? 'Save activity & budget'
+                        : 'Save activity & request'
+                      : 'Save changes'
+                    : formMode === 'copy'
+                      ? budgetEnabled
+                        ? canDecideBudget
+                          ? 'Create copy with budget'
+                          : 'Create copy with request'
+                        : 'Create copy'
+                      : budgetEnabled
+                        ? canDecideBudget
+                          ? 'Save activity & budget'
+                          : 'Save activity & request'
+                        : 'Save activity'}
                 </button>
               </div>
             </form>

@@ -532,13 +532,17 @@ export const clubService = {
   upsertActivity(state, payload) {
     const club = state.clubs.find((c) => c.id === payload.clubId);
     const subtitle = club ? club.name.toUpperCase() : 'CAMPUS ACTIVITY';
+    const { budget: budgetPayload, ...activityFields } = payload || {};
+
+    let nextState;
+    let activityId = payload.id;
 
     if (payload.id) {
       const activities = state.activities.map((act) => {
         if (act.id !== payload.id) return act;
         return {
           ...act,
-          ...payload,
+          ...activityFields,
           id: act.id,
           bannerSvgDataUrl: createClubArtworkDataUrl(
             payload.title,
@@ -550,27 +554,63 @@ export const clubService = {
           ),
         };
       });
-      return { ...state, activities };
+      nextState = { ...state, activities };
+    } else {
+      activityId = `act-${Date.now()}`;
+      const created = {
+        ...activityFields,
+        id: activityId,
+        bannerSvgDataUrl: createClubArtworkDataUrl(
+          payload.title,
+          subtitle,
+          '#1BA7FF',
+          '#DFF1FF',
+          '#EAF4FF',
+          'event'
+        ),
+        registrations: [],
+      };
+      nextState = {
+        ...state,
+        activities: [created, ...state.activities],
+      };
     }
 
-    const created = {
-      ...payload,
-      id: `act-${Date.now()}`,
-      bannerSvgDataUrl: createClubArtworkDataUrl(
-        payload.title,
-        subtitle,
-        '#1BA7FF',
-        '#DFF1FF',
-        '#EAF4FF',
-        'event'
-      ),
-      registrations: [],
-    };
+    if (budgetPayload?.enabled) {
+      const lineItems = Array.isArray(budgetPayload.lineItems)
+        ? budgetPayload.lineItems
+            .map((item) => ({
+              category: String(item.category || 'Other').trim() || 'Other',
+              description: String(item.description || '').trim(),
+              amount: Math.max(0, Number(item.amount) || 0),
+            }))
+            .filter((item) => item.amount > 0 || item.description)
+        : [];
+      const amount =
+        lineItems.reduce((sum, item) => sum + item.amount, 0) || Math.max(0, Number(budgetPayload.amount) || 0);
+      if (amount > 0) {
+        const budgetRecord = {
+          id: budgetPayload.id || `bud-${Date.now()}`,
+          clubId: payload.clubId,
+          activityId,
+          title: budgetPayload.title || `Budget — ${payload.title}`,
+          purpose: budgetPayload.purpose || `Event funding for “${payload.title}”`,
+          amount,
+          lineItems,
+          status: budgetPayload.status || 'Draft',
+          createdAt: new Date().toISOString().slice(0, 10),
+        };
+        const budgets = budgetPayload.id
+          ? nextState.budgets.map((b) => (b.id === budgetPayload.id ? { ...b, ...budgetRecord } : b))
+          : [
+              budgetRecord,
+              ...nextState.budgets.filter((b) => String(b.activityId) !== String(activityId)),
+            ];
+        nextState = { ...nextState, budgets };
+      }
+    }
 
-    return {
-      ...state,
-      activities: [created, ...state.activities],
-    };
+    return nextState;
   },
 
   markAttendance(state, activityId, registrationId, attendance) {
@@ -907,13 +947,21 @@ export const clubService = {
         budgets: state.budgets.map((b) => (b.id === payload.id ? { ...b, ...payload } : b)),
       };
     }
+    const lineItems = Array.isArray(payload.lineItems) ? payload.lineItems : [];
+    const amount =
+      lineItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0) ||
+      Number(payload.amount) ||
+      0;
     return {
       ...state,
       budgets: [
         {
           ...payload,
           id: `bud-${Date.now()}`,
-          status: 'Draft',
+          amount,
+          lineItems,
+          activityId: payload.activityId || '',
+          status: payload.status || 'Draft',
           createdAt: new Date().toISOString().slice(0, 10),
         },
         ...state.budgets,

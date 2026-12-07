@@ -219,10 +219,10 @@ const CMS_PERMISSIONS = {
   'registrations.view': STAFF_CMS_ROLES,
   'registrations.approve': ['club_admin', 'senior_sales_engineer'],
   'budgets.view': ALL_CMS_ROLES,
-  'budgets.create': ['club_admin', 'senior_sales_engineer', 'sales_engineer'],
-  'budgets.request': ['institute', 'student'],
+  'budgets.create': ['club_admin', 'institute', 'senior_sales_engineer', 'sales_engineer'],
+  'budgets.request': ['sales_engineer', 'student'],
   'budgets.recommend': ['institute'],
-  'budgets.approve': ['club_admin', 'senior_sales_engineer'],
+  'budgets.approve': ['institute', 'club_admin', 'senior_sales_engineer'],
   'results.view': ALL_CMS_ROLES,
   'results.declare': ['club_admin', 'senior_sales_engineer', 'sales_engineer'],
   'certificates.view': ALL_CMS_ROLES,
@@ -291,6 +291,95 @@ function actorSnapshot(req) {
     role: req.clubAccess?.cmsRole || '',
     at: nowIso(),
   };
+}
+
+function normalizeBudgetLineItems(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .map((item) => ({
+      category: String(item?.category || 'Other').trim().slice(0, 60) || 'Other',
+      description: String(item?.description || '').trim().slice(0, 200),
+      amount: Math.max(0, Number(item?.amount) || 0),
+    }))
+    .filter((item) => item.amount > 0 || item.description);
+}
+
+function totalFromBudgetLineItems(lineItems, fallbackAmount) {
+  if (Array.isArray(lineItems) && lineItems.length) {
+    return lineItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  }
+  return Math.max(0, Number(fallbackAmount) || 0);
+}
+
+/**
+ * Real-world campus flow: activity organizers can attach a funding ask when
+ * creating/editing an event. Budget still follows its own approve workflow.
+ */
+async function syncActivityBudget(req, activity, budgetPayload) {
+  if (!activity || !budgetPayload || !budgetPayload.enabled) return null;
+
+  const canPrepare = canCms(req, 'budgets.create');
+  const canRequest = canCms(req, 'budgets.request');
+  if (!canPrepare && !canRequest) return null;
+
+  const lineItems = normalizeBudgetLineItems(budgetPayload.lineItems);
+  const amount = totalFromBudgetLineItems(lineItems, budgetPayload.amount);
+  if (amount <= 0) return null;
+
+  const actor = actorSnapshot(req);
+  const title =
+    String(budgetPayload.title || '').trim() || `Budget — ${activity.title || 'Activity'}`;
+  const purpose =
+    String(budgetPayload.purpose || '').trim() ||
+    `Event funding for “${activity.title || 'activity'}”`;
+
+  const existing =
+    (isValidObjectId(budgetPayload.id) && (await ClubBudget.findById(budgetPayload.id))) ||
+    (await ClubBudget.findOne({ activityId: activity._id }).sort({ createdAt: -1 }));
+
+  // Approved campus spend is locked; amend by creating a new ask from Budgets if needed.
+  if (existing && String(existing.status || '') === 'Approved') {
+    return existing;
+  }
+
+  const fields = {
+    clubId: activity.clubId,
+    collegeId: activity.collegeId,
+    activityId: activity._id,
+    title,
+    amount,
+    purpose,
+    lineItems,
+  };
+
+  if (existing) {
+    const status = String(existing.status || 'Draft');
+    if (!canPrepare && status !== 'Draft' && status !== 'Requested') {
+      return existing;
+    }
+    if (status === 'Recommended' && !canCms(req, 'budgets.approve')) {
+      return existing;
+    }
+    const budget = await ClubBudget.findByIdAndUpdate(existing._id, fields, { new: true });
+    return budget;
+  }
+
+  // SE / student request spend; Institute / Club Admin / SSE decide & approve.
+  const isRequesterRole = !canCms(req, 'budgets.approve') && canRequest;
+  const initialStatus = isRequesterRole ? 'Requested' : canPrepare ? 'Draft' : 'Requested';
+
+  return ClubBudget.create({
+    ...fields,
+    status: initialStatus,
+    requestedBy: initialStatus === 'Requested' ? actor.name : budgetPayload.requestedBy || '',
+    submittedByUserId: actor.userId,
+    submittedByName: actor.name,
+    submittedByRole: actor.role,
+    submittedAt: actor.at,
+    requestedByUserId: initialStatus === 'Requested' ? actor.userId : undefined,
+    requestedAt: initialStatus === 'Requested' ? actor.at : '',
+    createdAtDate: todayStr(),
+  });
 }
 
 async function isClubCaptain(userId, clubId) {
@@ -3179,7 +3268,8 @@ router.post('/activities', requireClubUser, async (req, res) => {
       registrations: [],
     });
 
-    return res.json({ status: true, activity });
+    const budget = await syncActivityBudget(req, activity, req.body.budget);
+    return res.json({ status: true, activity, budget: budget || undefined });
   } catch (err) {
     return res.status(500).json({ status: false, message: err.message });
   }
@@ -3219,7 +3309,8 @@ router.put('/activities/:activityId', requireClubUser, requirePermission('activi
       },
       { new: true }
     );
-    return res.json({ status: true, activity });
+    const budget = await syncActivityBudget(req, activity, req.body.budget);
+    return res.json({ status: true, activity, budget: budget || undefined });
   } catch (err) {
     return res.status(500).json({ status: false, message: err.message });
   }
@@ -3819,6 +3910,10 @@ router.post('/budgets', requireClubUser, async (req, res) => {
       return res.status(403).json({ status: false, message: 'No campus is available for this budget yet.' });
     }
 
+    const lineItems = normalizeBudgetLineItems(req.body.lineItems);
+    const amount = totalFromBudgetLineItems(lineItems, req.body.amount);
+    const activityId = isValidObjectId(req.body.activityId) ? req.body.activityId : null;
+
     if (isValidObjectId(req.body.id)) {
       if (!canPrepare) {
         return res.status(403).json({ status: false, message: 'You cannot edit a prepared budget.' });
@@ -3831,8 +3926,10 @@ router.post('/budgets', requireClubUser, async (req, res) => {
         req.body.id,
         {
           title: req.body.title,
-          amount: Number(req.body.amount) || 0,
+          amount,
           purpose: req.body.purpose,
+          lineItems,
+          activityId: activityId || existing.activityId || null,
           clubId: club?._id,
         },
         { new: true }
@@ -3840,21 +3937,26 @@ router.post('/budgets', requireClubUser, async (req, res) => {
       return res.json({ status: true, budget });
     }
 
+    const isRequesterRole = !canCms(req, 'budgets.approve') && canRequest;
+    const initialStatus = isRequesterRole ? 'Requested' : canPrepare ? 'Draft' : 'Requested';
+
     const budget = await ClubBudget.create({
       clubId: club?._id,
       collegeId,
+      activityId,
       title: req.body.title,
-      amount: Number(req.body.amount) || 0,
+      amount,
       purpose: req.body.purpose || '',
-      status: canPrepare ? 'Draft' : 'Requested',
-      requestedBy: canRequest && !canPrepare ? actor.name : req.body.requestedBy || '',
+      lineItems,
+      status: initialStatus,
+      requestedBy: initialStatus === 'Requested' ? actor.name : req.body.requestedBy || '',
       recommendedBy: req.body.recommendedBy || '',
       submittedByUserId: actor.userId,
       submittedByName: actor.name,
       submittedByRole: actor.role,
       submittedAt: actor.at,
-      requestedByUserId: !canPrepare ? actor.userId : undefined,
-      requestedAt: !canPrepare ? actor.at : '',
+      requestedByUserId: initialStatus === 'Requested' ? actor.userId : undefined,
+      requestedAt: initialStatus === 'Requested' ? actor.at : '',
       createdAtDate: todayStr(),
     });
     return res.json({ status: true, budget });

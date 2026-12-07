@@ -753,11 +753,16 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
         call
           .then((res) => {
             if (!res.status) throw new Error(res.message);
+            const withBudget = Boolean(payload.budget?.enabled);
             notify(
               payload.id ? 'Activity updated' : 'Activity saved',
               payload.id
-                ? `"${payload.title}" is saved.`
-                : `"${payload.title}" is saved as draft. Turn Live on when it should show to students, same as a job.`
+                ? withBudget
+                  ? `"${payload.title}" and its event budget are saved.`
+                  : `"${payload.title}" is saved.`
+                : withBudget
+                  ? `"${payload.title}" is saved as draft with an event budget. Finish budget approval on Budgets, then turn Live on when ready.`
+                  : `"${payload.title}" is saved as draft. Turn Live on when it should show to students, same as a job.`
             );
             return refreshLiveCms();
           })
@@ -767,7 +772,9 @@ export const ClubProvider = ({ children, mode = 'student', basePath = '/candidat
       setState((prev) => clubService.upsertActivity(prev, payload));
       notify(
         payload.id ? 'Activity updated' : 'Activity published',
-        `"${payload.title}" is now visible in What’s On.`
+        payload.budget?.enabled
+          ? `"${payload.title}" is saved with an event budget. Complete approval on Budgets.`
+          : `"${payload.title}" is now visible in What’s On.`
       );
     },
     [isLiveMode, notify, refreshLiveCms]
