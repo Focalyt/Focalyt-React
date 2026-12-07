@@ -384,6 +384,7 @@
   white-space: nowrap;
 }
 .vt-actions button.is-danger { color: #e11d48; background: #fff1f2; }
+.vt-actions button.is-aligned { color: #fff; background: #fc2b5a; border-color: #fc2b5a; }
 .vt-empty { text-align: center; padding: 48px 12px 36px; color: #94a3b8; }
 .vt-empty i { font-size: 36px; color: #fda4af; }
 .vt-empty h5 { color: #475569; margin-top: 10px; }

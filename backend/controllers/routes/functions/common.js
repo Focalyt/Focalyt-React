@@ -1453,7 +1453,7 @@ module.exports.publicApply = async (req, res) => {
 
     if (kind === 'job') {
       const vacancy = await Vacancy.findById(id)
-        .select('_id _company collegeAcNo ageMin ageMax _qualification _subQualification')
+        .select('_id _company collegeAcNo center ageMin ageMax _qualification _subQualification')
         .lean();
       if (!vacancy) {
         return res.send({ status: false, message: 'Job not found.' });
@@ -1468,14 +1468,39 @@ module.exports.publicApply = async (req, res) => {
         return res.send({ status: false, message: qualificationMismatch });
       }
 
+      const alreadyApplied = await AppliedJobs.findOne({
+        _candidate: candidate._id,
+        _job: vacancy._id,
+      }).select('_id').lean();
+      if (alreadyApplied) {
+        return res.send({
+          status: false,
+          alreadyApplied: true,
+          message: 'You have already applied for this job.',
+        });
+      }
+
+      const accountNo = Array.isArray(vacancy.collegeAcNo) && vacancy.collegeAcNo[0]
+        ? String(vacancy.collegeAcNo[0]).trim()
+        : '';
+      let collegeId = mongoose.Types.ObjectId.isValid(accountNo) ? accountNo : undefined;
+      if (!collegeId && vacancy.center) {
+        const center = await Center.findById(vacancy.center).select('college').lean();
+        if (center?.college && mongoose.Types.ObjectId.isValid(String(center.college))) {
+          collegeId = center.college;
+        }
+      }
+
+      const candidateUpdate = {
+        $addToSet: { appliedJobs: { jobId: vacancy._id } },
+      };
+      if (collegeId && !candidate.college) {
+        candidateUpdate.$set = { college: collegeId };
+      }
       await Candidate.findOneAndUpdate(
         { _id: candidate._id },
-        { $addToSet: { appliedJobs: { jobId: vacancy._id } } }
+        candidateUpdate
       );
-
-      const collegeId = Array.isArray(vacancy.collegeAcNo) && vacancy.collegeAcNo[0]
-        ? vacancy.collegeAcNo[0]
-        : undefined;
 
       await AppliedJobs.create({
         _candidate: candidate._id,
@@ -1488,11 +1513,9 @@ module.exports.publicApply = async (req, res) => {
 
       return res.send({
         status: true,
-        duplicate: existingNumber,
+        duplicate: false,
         applied: true,
-        message: existingNumber
-          ? 'Application submitted. Existing number recorded as Duplicate in CRM.'
-          : 'Application submitted successfully.',
+        message: 'Application submitted successfully.',
       });
     }
 
@@ -1517,9 +1540,15 @@ module.exports.publicApply = async (req, res) => {
       });
     }
 
+    const candidateUpdate = {
+      $addToSet: { appliedCourses: { courseId: course._id } },
+    };
+    if (course.college && !candidate.college) {
+      candidateUpdate.$set = { college: course.college };
+    }
     await Candidate.findOneAndUpdate(
       { _id: candidate._id },
-      { $addToSet: { appliedCourses: { courseId: course._id } } }
+      candidateUpdate
     );
 
     const applied = await AppliedCourses.create({

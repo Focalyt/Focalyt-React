@@ -134,6 +134,7 @@ const courseSchema = new Schema({
     ref: 'College',
     default: null
   },
+  colleges: [{ type: ObjectId, ref: 'College' }],
 
   courseStructure: courseStructureSchemaFields,
 
