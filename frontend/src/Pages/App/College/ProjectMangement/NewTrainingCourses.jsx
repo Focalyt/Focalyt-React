@@ -57,6 +57,8 @@ const NewTrainingCourses = () => {
   const [projectMessage, setProjectMessage] = useState('');
   const [copyingId, setCopyingId] = useState('');
   const [deletingId, setDeletingId] = useState('');
+  const [aligningId, setAligningId] = useState('');
+  const instituteId = userData?.collegeId ? String(userData.collegeId) : '';
 
   // Course training team: eligible senior trainers and trainers stored on course.trainers
   const [referCourse, setReferCourse] = useState(null);
@@ -254,6 +256,47 @@ const NewTrainingCourses = () => {
       setProjectMessage(error?.response?.data?.message || 'Could not assign the project.');
     } finally {
       setSavingProject(false);
+    }
+  };
+
+  const courseInstituteId = (course) => idOf(course?.college);
+
+  const alignInstitute = async (course) => {
+    const linkedId = courseInstituteId(course);
+    if (!course?._id || !instituteId) {
+      window.alert('This account has no institute id to align.');
+      return;
+    }
+    if (linkedId && linkedId !== instituteId) {
+      window.alert('This course stays with the institute that created it.');
+      return;
+    }
+    if (linkedId === instituteId) return;
+    const confirmed = window.confirm(
+      `Align "${course.name || 'this course'}" with this institute (${instituteId})?`
+    );
+    if (!confirmed) return;
+
+    setAligningId(course._id);
+    try {
+      const response = await axios.put(
+        `${backendUrl}/college/courses/${course._id}/align-institute`,
+        {},
+        { headers: { 'x-auth': token } }
+      );
+      if (!response.data?.success) {
+        window.alert(response.data?.message || 'Could not align this institute.');
+        return;
+      }
+      setCourses((prev) => prev.map((item) => (
+        item._id === course._id
+          ? { ...item, college: response.data?.data?.college || instituteId, colleges: [] }
+          : item
+      )));
+    } catch (error) {
+      window.alert(error?.response?.data?.message || 'Could not align this institute.');
+    } finally {
+      setAligningId('');
     }
   };
 
@@ -485,6 +528,19 @@ const NewTrainingCourses = () => {
                         </button>
                         <button type="button" title="Assign Center" onClick={() => openAssignCenter(course)}>
                           <i className="bi bi-building"></i>
+                        </button>
+                        <button
+                          type="button"
+                          className={courseInstituteId(course) === instituteId ? 'is-aligned' : ''}
+                          title={courseInstituteId(course) === instituteId
+                            ? 'Institute aligned'
+                            : courseInstituteId(course)
+                              ? 'Created by another institute'
+                              : 'Align Institute'}
+                          disabled={!instituteId || aligningId === course._id || Boolean(courseInstituteId(course))}
+                          onClick={() => alignInstitute(course)}
+                        >
+                          <i className={`bi ${aligningId === course._id ? 'bi-hourglass-split' : courseInstituteId(course) === instituteId ? 'bi-check2-circle' : 'bi-link-45deg'}`}></i>
                         </button>
                         <button type="button" title="Trainer Pool" onClick={() => openAssignCourse(course)}>
                           <i className="bi bi-people"></i>

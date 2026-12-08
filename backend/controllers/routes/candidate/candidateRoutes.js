@@ -363,15 +363,20 @@ router.post("/course/:courseId/apply", [isCandidate, authenti], async (req, res)
         const id = c?.courseId || c;
         return id && id.toString() === courseId.toString();
       });
+      const profileUpdate = {};
       if (!hasInProfile) {
-        await Candidate.findByIdAndUpdate(candidate._id, {
-          $addToSet: {
-            appliedCourses: {
-              courseId,
-              ...(selectedCenter ? { centerId: selectedCenter } : {}),
-            },
+        profileUpdate.$addToSet = {
+          appliedCourses: {
+            courseId,
+            ...(selectedCenter ? { centerId: selectedCenter } : {}),
           },
-        });
+        };
+      }
+      if (course.college && !candidate.college) {
+        profileUpdate.$set = { college: course.college };
+      }
+      if (Object.keys(profileUpdate).length) {
+        await Candidate.findByIdAndUpdate(candidate._id, profileUpdate);
       }
 
       await recordDuplicateReapply({

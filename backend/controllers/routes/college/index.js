@@ -9523,6 +9523,7 @@ router.get('/all_courses', async (req, res) => {
 			.populate('project', 'name')
 			.populate('center', 'name')
 			.populate('centerId', 'name')
+			.populate('college', 'name')
 			.sort({ createdAt: -1 });
 
 		res.json({ success: true, data: courses });

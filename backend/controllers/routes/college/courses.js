@@ -2510,4 +2510,81 @@ router.put('/:courseId/training-team', async (req, res) => {
 	}
 });
 
+router.put('/:courseId/align-institute', async (req, res) => {
+	try {
+		const collegeId = req.college?._id;
+		if (!collegeId) {
+			return res.status(403).json({ success: false, message: 'Institute not found for this account.' });
+		}
+		const { courseId } = req.params;
+		if (!mongoose.Types.ObjectId.isValid(courseId)) {
+			return res.status(400).json({ success: false, message: 'Invalid course id.' });
+		}
+
+		const course = await Courses.findOne({ _id: courseId, isDeleted: { $ne: true } });
+		if (!course) {
+			return res.status(404).json({ success: false, message: 'Course not found.' });
+		}
+
+		const currentId = String(collegeId);
+		const existingId = course.college ? String(course.college) : '';
+		if (existingId && existingId !== currentId) {
+			return res.status(403).json({
+				success: false,
+				message: 'This course stays with the institute that created it.',
+			});
+		}
+
+		if (!existingId) {
+			const creatorIds = new Set();
+			if (course.createdBy) {
+				const creatorColleges = await College.find({
+					isDeleted: { $ne: true },
+					'_concernPerson._id': course.createdBy,
+				}).select('_id').lean();
+				creatorColleges.forEach((row) => creatorIds.add(String(row._id)));
+			}
+			const createdByThisUser = course.createdBy && String(course.createdBy) === String(req.user?._id);
+			const createdByThisInstitute = creatorIds.has(currentId);
+			if (!createdByThisUser && !createdByThisInstitute) {
+				return res.status(403).json({
+					success: false,
+					message: 'Only the institute that created this course can align it.',
+				});
+			}
+		}
+
+		const extraIds = (Array.isArray(course.colleges) ? course.colleges : [])
+			.map((id) => String(id))
+			.filter((id) => id && id !== currentId);
+		if (extraIds.length) {
+			await College.updateMany(
+				{ _id: { $in: extraIds } },
+				{ $pull: { _courses: course._id } }
+			);
+		}
+
+		course.college = collegeId;
+		course.colleges = [];
+		await course.save();
+		await College.updateOne(
+			{ _id: collegeId },
+			{ $addToSet: { _courses: course._id } }
+		);
+
+		return res.json({
+			success: true,
+			status: true,
+			message: 'Institute aligned with this course.',
+			data: { _id: course._id, college: collegeId },
+		});
+	} catch (err) {
+		console.error('PUT /college/courses/:courseId/align-institute', err);
+		return res.status(500).json({
+			success: false,
+			message: err.message || 'Could not align the institute.',
+		});
+	}
+});
+
 module.exports = router;
