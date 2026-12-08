@@ -178,6 +178,17 @@ const DUMMY_SESSIONS = [
 ];
 
 const getTodayInputValue = () => new Date().toISOString().slice(0, 10);
+const localDateKey = (value = new Date()) => {
+  const date = value instanceof Date ? value : new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+const formatSelectedDateLabel = (dateKey) => (
+  dateKey
+    ? new Date(`${dateKey}T12:00:00`).toLocaleDateString('en-IN', {
+      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+    })
+    : ''
+);
 const formatSessionDate = (dateValue) => {
   if (!dateValue) return new Date().toLocaleDateString('en-IN');
   return new Date(dateValue).toLocaleDateString('en-IN');
@@ -1331,6 +1342,59 @@ const getStudentStatusForDate = (studentId, dateKey, sessions = [], attendanceRe
   return fallback;
 };
 
+/*
+ * One student can have only ONE marked attendance record per batch per day (server rule).
+ * So when a batch has several sessions on the same date, the day's attendance lives on a
+ * single "day session": the one that already has marks, otherwise the earliest of the day.
+ *  - Full Day batches: any session card of that date opens/saves this one day record.
+ *  - Fixed Sessions batches: the same record holds one status per period, and the card the
+ *    trainer opened only edits its own period.
+ */
+const hasMarkedAttendanceRows = (rows = []) => rows.some((row) => (
+  row?.status === 'Present'
+  || row?.status === 'Absent'
+  || (row?.periods || []).some((period) => period?.status === 'Present' || period?.status === 'Absent')
+));
+
+const clockToMinutes = (value) => {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(value || '').trim());
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+};
+
+const getBatchDaySessions = (sessions = [], session) => {
+  if (!session) return [];
+  const dateKey = getSessionAttendanceMeta(session).dateKey || toDateKey(parseSessionDateValue(session));
+  if (!dateKey) return [session];
+  const batchId = String(resolveSessionBatchId(session));
+  const list = getSessionsOnDate(sessions, dateKey)
+    .filter((item) => String(resolveSessionBatchId(item)) === batchId && getSessionAttendanceMeta(item).countable);
+  if (!list.some((item) => String(item.id) === String(session.id))) list.push(session);
+  const startOf = (item) => clockToMinutes(item.startTime) ?? Number.MAX_SAFE_INTEGER;
+  const numberOf = (item) => Number.parseInt(item.sessionNumber, 10) || 0;
+  return list.sort((a, b) => (startOf(a) - startOf(b)) || (numberOf(a) - numberOf(b)));
+};
+
+const getDayAttendanceSession = (session, sessions = [], recordsBySession = {}) => {
+  const daySessions = getBatchDaySessions(sessions, session);
+  if (daySessions.length <= 1) return session;
+  return daySessions.find((item) => hasMarkedAttendanceRows(recordsBySession[item.id])) || daySessions[0];
+};
+
+// Full Day: the day's attendance counts for every session of that date, not just the one that stores it.
+const isSessionAttendanceDoneForDay = (session, config, sessions = [], recordsBySession = {}) => {
+  if (isSessionAttendanceDone(session)) return true;
+  if (config?.mode !== 'fullDay') return false;
+  const daySession = getDayAttendanceSession(session, sessions, recordsBySession);
+  return hasMarkedAttendanceRows(recordsBySession[daySession?.id]) || isSessionAttendanceDone(daySession);
+};
+
+const getSessionPeriodName = (session, slots = []) => {
+  const start = clockToMinutes(session?.startTime);
+  if (start == null) return '';
+  const slot = (slots || []).find((item) => clockToMinutes(item.startTime) === start);
+  return slot?.name || '';
+};
+
 const filterRegisterStudents = (students = [], registerTab = 'all', focusStudentId = '') => {
   let list = students;
   if (focusStudentId) {
@@ -1398,24 +1462,59 @@ const summarizeAttendanceRows = (rows = []) => {
 
   return { present, absent, notMarked, total, attendance };
 };
-const getStudentOverallAttendance = (studentId, students = [], sessions = [], attendanceRecordsBySession = {}) => {
-  const batchAttendance = computeStudentBatchAttendance(studentId, sessions, attendanceRecordsBySession);
-  if (batchAttendance.percentage != null) {
-    return `${batchAttendance.percentage}% (${batchAttendance.presentSessions}/${batchAttendance.markedSessions} present · ${batchAttendance.totalCountableSessions} working sessions)`;
-  }
-  return students.find((student) => student.id === studentId)?.attendance || '-';
+const ATTENDANCE_STATUS_ICONS = {
+  Present: 'fa-check',
+  Absent: 'fa-times',
+  'Not Marked': 'fa-clock',
 };
-const AttendancePercentCell = ({ row, students, sessions, attendanceRecordsBySession }) => (
-  <td className="attendance-percent-col">
-    <span className="attendance-percent-value">
-      {getStudentOverallAttendance(row.id, students, sessions, attendanceRecordsBySession)}
-    </span>
-  </td>
-);
-const AttendanceStudentCell = ({ row, index }) => (
+
+const AttendanceStatusControl = ({ status, label, onChange, readOnly, disabled }) => {
+  const tone = attendanceTone(status);
+  const icon = <i className={`fas ${ATTENDANCE_STATUS_ICONS[status] || ATTENDANCE_STATUS_ICONS['Not Marked']}`} aria-hidden="true" />;
+
+  if (readOnly) {
+    return <span className={`attendance-pill attendance-pill--${tone}`}>{icon} {status}</span>;
+  }
+
+  return (
+    <div className={`attendance-status-control attendance-status-control--${tone}`}>
+      {icon}
+      <select
+        className={`attendance-status-select attendance-status-select--${tone}`}
+        aria-label={label}
+        value={status}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {ATTENDANCE_STATUSES.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+      <i className="fas fa-chevron-down" aria-hidden="true" />
+    </div>
+  );
+};
+
+const AttendancePercentCell = ({ percentage, description }) => {
+  let tone = 'neutral';
+  if (percentage != null) {
+    if (percentage >= 75) tone = 'high';
+    else if (percentage >= 50) tone = 'medium';
+    else if (percentage > 0) tone = 'low';
+    else tone = 'zero';
+  }
+
+  return (
+    <td className="attendance-percent-col">
+      <span className={`attendance-percent-value attendance-percent-value--${tone}`} title={description}>
+        {percentage == null ? '—' : `${percentage}%`}
+      </span>
+    </td>
+  );
+};
+
+const AttendanceStudentCell = ({ row }) => (
   <td className="attendance-student-col">
     <div className="attendance-student">
-      <span className="attendance-avatar">{index + 1}</span>
+      <span className="attendance-avatar" aria-hidden="true">{getInitials(row.name)}</span>
       <span>
         <strong>{row.name}</strong>
         <small>{row.mobile}</small>
@@ -2478,6 +2577,8 @@ const AttendanceManagementModal = ({
   onStatusChange,
   onPeriodStatusChange,
   batchConfig = null,
+  requestedSession = null,
+  focusPeriod = '',
   onClose,
   onSave,
   saving = false,
@@ -2510,14 +2611,17 @@ const AttendanceManagementModal = ({
   const activeSessionDateKey = activeSession
     ? (getSessionAttendanceMeta(activeSession).dateKey || toDateKey(parseSessionDateValue(activeSession)))
     : '';
-  const sessionDate = activeSession
-    ? (activeSession.date || formatSessionDate(activeSession.sessionDate))
+  const focusSession = requestedSession || activeSession;
+  const sessionDate = focusSession
+    ? (focusSession.date || formatSessionDate(focusSession.sessionDate))
     : '-';
   const batchLabel = activeSession?.batchCode || students[0]?.batchCode || 'Batch';
   const focusedStudent = focusStudentId
     ? students.find((student) => String(student.id) === String(focusStudentId))
     : null;
   const stats = summarizeAttendanceRows(rows);
+  const periodSlots = batchConfig?.mode === 'fixedSessions' ? batchConfig.slots || [] : [];
+  const showingSummary = view === 'summary';
 
   useEffect(() => {
     if (!registerStudents?.length) return;
@@ -2575,18 +2679,22 @@ const AttendanceManagementModal = ({
 
   return (
     <div className="attendance-modal-backdrop">
-      <div className="attendance-modal attendance-modal--register" role="dialog" aria-modal="true" aria-labelledby="attendance-dashboard-title">
+      <div className={`attendance-modal attendance-modal--register attendance-dashboard${showingSummary ? ' attendance-dashboard--summary' : ''}`} role="dialog" aria-modal="true" aria-labelledby="attendance-dashboard-title">
         <div className="attendance-modal__head">
-          <div>
-            <h3 id="attendance-dashboard-title">
-              <i className={`fas ${view === 'summary' ? 'fa-edit' : 'fa-clipboard-list'}`} />
-              {view === 'summary' ? 'Mark Attendance' : 'Attendance Register'}
-              {focusedStudent ? ` - ${focusedStudent.name}` : ''}
-            </h3>
-            <p>
-              {batchLabel}
-              {activeSession ? ` | Focus session: ${activeSession.title} (${sessionDate})` : ''}
-            </p>
+          <div className="attendance-dashboard__heading">
+            <span className="attendance-dashboard__icon" aria-hidden="true">
+              <i className={`fas ${showingSummary ? 'fa-calendar-check' : 'fa-clipboard-list'}`} />
+            </span>
+            <div>
+              <h3 id="attendance-dashboard-title">
+                {showingSummary ? 'Mark Attendance' : 'Attendance Register'}
+                {focusedStudent ? ` - ${focusedStudent.name}` : ''}
+              </h3>
+              <p>
+                <strong>{batchLabel}</strong>
+                {focusSession && <span>Focus session: {focusSession.title} ({sessionDate})</span>}
+              </p>
+            </div>
           </div>
           <button type="button" className="attendance-close-btn" onClick={onClose} aria-label="Close attendance">
             <i className="fas fa-times" />
@@ -2599,6 +2707,7 @@ const AttendanceManagementModal = ({
               <button
                 type="button"
                 className={view === 'summary' ? 'attendance-toggle attendance-toggle--active' : 'attendance-toggle'}
+                aria-pressed={showingSummary}
                 onClick={() => onViewChange('summary')}
               >
                 <i className="fas fa-edit" /> Mark Attendance
@@ -2606,6 +2715,7 @@ const AttendanceManagementModal = ({
               <button
                 type="button"
                 className={view === 'register' ? 'attendance-toggle attendance-toggle--active' : 'attendance-toggle'}
+                aria-pressed={!showingSummary}
                 onClick={() => onViewChange('register')}
               >
                 <i className="fas fa-clipboard-list" /> Attendance Register
@@ -2880,135 +2990,97 @@ const AttendanceManagementModal = ({
             </div>
           ) : (
             <div className="attendance-summary-view">
-              <div className="attendance-summary-head">
-                <h4>
-                  <i className="fas fa-edit" /> Mark Attendance
-                </h4>
-                <span>{(rows || []).length} students | {batchLabel} | {sessionDate}</span>
-              </div>
               {sessionMeta?.label ? <p className="attendance-exclusion-note">{sessionMeta.label}</p> : null}
-              <p className="attendance-config-note">
-                {batchConfig ? (
-                  <>
-                    Using <strong>{batchConfig.name}</strong> configuration · {batchConfig.modeLabel}
-                    {batchConfig.mode === 'fullDay' && batchConfig.slots?.[0]
-                      ? ' · ' + (batchConfig.slots[0].startTime || '—') + ' to ' + (batchConfig.slots[0].endTime || '—')
-                      : ''}
-                    {batchConfig.mode === 'fixedSessions' && !batchConfig.slots?.length
-                      ? '. No periods are saved yet. Open Attendance Configuration and save this batch again.'
-                      : ''}
-                  </>
-                ) : (
-                  <>
-                    No attendance configuration for this batch.
-                    {' '}
-                    <Link to="/institute/new-training/attendance-configuration">Set it up</Link>
-                    {' '}
-                    so this session follows full day or fixed periods.
-                  </>
-                )}
-              </p>
-              <div className="attendance-stat-grid">
-                <div className="attendance-stat-card attendance-stat-card--blue">
-                  <strong>{stats.total}</strong>
-                  <span>Total Students</span>
-                </div>
-                <div className="attendance-stat-card attendance-stat-card--green">
-                  <strong>{stats.present}</strong>
-                  <span>Present</span>
-                </div>
-                <div className="attendance-stat-card attendance-stat-card--red">
-                  <strong>{stats.absent}</strong>
-                  <span>Absent</span>
-                </div>
-                <div className="attendance-stat-card attendance-stat-card--amber">
-                  <strong>{stats.attendance}%</strong>
-                  <span>Attendance</span>
-                </div>
+
+              <div className="attendance-stat-grid" role="group" aria-label="Attendance summary" tabIndex={0}>
+                {[
+                  { tone: 'blue', icon: 'fa-users', value: stats.total, label: 'Total Students' },
+                  { tone: 'green', icon: 'fa-check', value: stats.present, label: 'Present' },
+                  { tone: 'red', icon: 'fa-times', value: stats.absent, label: 'Absent' },
+                  { tone: 'amber', icon: 'fa-chart-bar', value: `${stats.attendance}%`, label: 'Attendance' },
+                ].map(({ tone, icon, value, label }) => (
+                  <div className={`attendance-stat-card attendance-stat-card--${tone}`} key={tone}>
+                    <i className={`fas ${icon} attendance-stat-card__icon`} aria-hidden="true" />
+                    <div className="attendance-stat-card__copy">
+                      <strong>{value}</strong>
+                      <span>{label}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="attendance-table-wrap">
-                <table className="attendance-table attendance-table--summary">
+              <div className="attendance-table-wrap" role="region" aria-label="Student attendance" tabIndex={0}>
+                <table className="attendance-table attendance-table--summary" style={{ minWidth: 470 + Math.max(periodSlots.length, 1) * 165 }}>
                   <thead>
                     <tr>
-                      <th className="attendance-student-col">Student Information</th>
-                      {batchConfig?.mode === 'fixedSessions' && batchConfig.slots?.length ? (
-                        batchConfig.slots.map((slot) => (
-                          <th key={slot.name}>
+                      <th scope="col" className="attendance-number-col">#</th>
+                      <th scope="col" className="attendance-student-col">Student Information</th>
+                      {periodSlots.length ? (
+                        periodSlots.map((slot) => (
+                          <th scope="col" key={slot.name} className={slot.name === focusPeriod ? 'attendance-period-col--focus' : undefined}>
                             <span className="attendance-period-head">
                               {slot.name}
-                              <small>{slot.startTime || '—'} to {slot.endTime || '—'}</small>
+                              {(slot.startTime || slot.endTime) && (
+                                <small><i className="fas fa-clock" aria-hidden="true" /> {slot.startTime || '—'} – {slot.endTime || '—'}</small>
+                              )}
                             </span>
                           </th>
                         ))
                       ) : (
-                        <th>Status</th>
+                        <th scope="col">Status</th>
                       )}
-                      {batchConfig?.mode === 'fixedSessions' && batchConfig.slots?.length ? <th>Overall</th> : null}
-                      <th>Batch Attendance</th>
+                      <th scope="col" className="attendance-percent-col">Batch Attendance</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {(rows || []).map((row, index) => (
-                      <tr key={row.id} className="attendance-row">
-                        <AttendanceStudentCell row={row} index={index} />
-                        {batchConfig?.mode === 'fixedSessions' && batchConfig.slots?.length ? (
-                          batchConfig.slots.map((slot) => {
-                            const period = (row.periods || []).find((item) => item.name === slot.name);
-                            const status = period?.status || 'Not Marked';
-                            return (
+                    {rows.map((row, index) => {
+                      const periodStatuses = periodSlots.map((slot) => (
+                        row.periods?.find((period) => period.name === slot.name)?.status || 'Not Marked'
+                      ));
+                      const presentPeriods = periodStatuses.filter((status) => status === 'Present').length;
+                      const batchAttendance = periodSlots.length ? null : computeStudentBatchAttendance(row.id, sessions, attendanceRecordsBySession);
+                      const fallback = batchAttendance?.percentage == null && !periodSlots.length
+                        ? parseFloat(students.find((student) => student.id === row.id)?.attendance)
+                        : NaN;
+                      const percentage = periodSlots.length
+                        ? Number(((presentPeriods / periodSlots.length) * 100).toFixed(1))
+                        : batchAttendance.percentage ?? (Number.isFinite(fallback) ? fallback : null);
+                      const description = periodSlots.length
+                        ? `${presentPeriods}/${periodSlots.length} periods present on ${sessionDate}`
+                        : batchAttendance.markedSessions
+                          ? `${batchAttendance.presentSessions}/${batchAttendance.markedSessions} marked sessions present`
+                          : undefined;
+
+                      return (
+                        <tr key={row.id} className="attendance-row">
+                          <td className="attendance-number-col"><span>{index + 1}</span></td>
+                          <AttendanceStudentCell row={row} />
+                          {periodSlots.length ? (
+                            periodSlots.map((slot, slotIndex) => (
                               <td key={slot.name}>
-                                {readOnly ? (
-                                  <span className={`attendance-pill attendance-pill--${attendanceTone(status)}`}>
-                                    {status}
-                                  </span>
-                                ) : (
-                                  <select
-                                    className={`attendance-status-select attendance-status-select--${attendanceTone(status)}`}
-                                    value={status}
-                                    onChange={(event) => onPeriodStatusChange(row.id, slot.name, event.target.value)}
-                                  >
-                                    {ATTENDANCE_STATUSES.map((option) => (
-                                      <option key={option} value={option}>{option}</option>
-                                    ))}
-                                  </select>
-                                )}
+                                <AttendanceStatusControl
+                                  status={periodStatuses[slotIndex]}
+                                  label={`${row.name} – ${slot.name} attendance`}
+                                  readOnly={readOnly}
+                                  disabled={saving}
+                                  onChange={(status) => onPeriodStatusChange(row.id, slot.name, status)}
+                                />
                               </td>
-                            );
-                          })
-                        ) : (
-                          <td>
-                            {readOnly ? (
-                              <span className={`attendance-pill attendance-pill--${attendanceTone(row.status)}`}>
-                                {row.status}
-                              </span>
-                            ) : (
-                              <select
-                                className={`attendance-status-select attendance-status-select--${attendanceTone(row.status)}`}
-                                value={row.status}
-                                onChange={(event) => onStatusChange(row.id, event.target.value)}
-                              >
-                                {ATTENDANCE_STATUSES.map((status) => (
-                                  <option key={status} value={status}>{status}</option>
-                                ))}
-                              </select>
-                            )}
-                          </td>
-                        )}
-                        {batchConfig?.mode === 'fixedSessions' && batchConfig.slots?.length ? (
-                          <td>
-                            <span className={`attendance-pill attendance-pill--${attendanceTone(row.status)}`}>
-                              {row.status}
-                            </span>
-                          </td>
-                        ) : null}
-                        <AttendancePercentCell
-                          row={row}
-                          students={students}
-                          sessions={sessions}
-                          attendanceRecordsBySession={attendanceRecordsBySession}
-                        />
-                      </tr>
-                    ))}
+                            ))
+                          ) : (
+                            <td>
+                              <AttendanceStatusControl
+                                status={row.status}
+                                label={`${row.name} – attendance status`}
+                                readOnly={readOnly}
+                                disabled={saving}
+                                onChange={(status) => onStatusChange(row.id, status)}
+                              />
+                            </td>
+                          )}
+                          <AttendancePercentCell percentage={percentage} description={description} />
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -3017,12 +3089,29 @@ const AttendanceManagementModal = ({
         </div>
 
         <div className="attendance-modal__foot">
-          <button type="button" className="sc-btn" onClick={onClose}>Close</button>
-          {!readOnly && activeSession && (
-            <button type="button" className="sc-btn sc-btn--primary" onClick={onSave} disabled={saving}>
-              <i className={`fas ${saving ? 'fa-spinner fa-spin' : 'fa-save'}`} /> {saving ? 'Saving...' : 'Save Attendance'}
-            </button>
+          {showingSummary && (
+            <div className="attendance-dashboard__footer-info">
+              <div className="attendance-dashboard__legend" role="group" aria-label="Attendance status legend">
+                {ATTENDANCE_STATUSES.map((status) => (
+                  <span key={status}>
+                    <i className={`fas ${ATTENDANCE_STATUS_ICONS[status]} attendance-legend-icon--${attendanceTone(status)}`} aria-hidden="true" />
+                    {status}
+                  </span>
+                ))}
+              </div>
+              <div className="attendance-dashboard__total">
+                Batch Attendance: <strong>{stats.present} / {stats.total} ({stats.attendance}%)</strong>
+              </div>
+            </div>
           )}
+          <div className="attendance-dashboard__actions">
+            <button type="button" className="sc-btn" onClick={onClose}>Close</button>
+            {!readOnly && activeSession && (
+              <button type="button" className="sc-btn sc-btn--primary" onClick={onSave} disabled={saving}>
+                <i className={`fas ${saving ? 'fa-spinner fa-spin' : 'fa-save'}`} /> {saving ? 'Saving...' : 'Save Attendance'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -3295,6 +3384,7 @@ const MarkSessionDoneModal = ({ session, remark, submitting, onRemarkChange, onC
 const SessionCard = ({
   basicDetails,
   session,
+  allSessions = [],
   studentReviews = [],
   students = [],
   attendanceRecordsBySession = {},
@@ -3366,9 +3456,16 @@ const SessionCard = ({
     () => withConfigWorkingDay(getSessionAttendanceMeta(activeSession), batchAttendanceConfig, activeSession),
     [activeSession, batchAttendanceConfig]
   );
+  // Full Day: show the whole day's attendance on every card of that date.
+  const statsSession = useMemo(
+    () => (batchAttendanceConfig?.mode === 'fullDay'
+      ? getDayAttendanceSession(activeSession, allSessions, attendanceRecordsBySession)
+      : activeSession),
+    [activeSession, batchAttendanceConfig, allSessions, attendanceRecordsBySession]
+  );
   const liveStats = useMemo(
-    () => deriveSessionAttendanceStats(activeSession, attendanceRecordsBySession, students),
-    [activeSession, attendanceRecordsBySession, students]
+    () => deriveSessionAttendanceStats(statsSession, attendanceRecordsBySession, students),
+    [statsSession, attendanceRecordsBySession, students]
   );
   const reviewSummary = useMemo(() => computeReviewSummary(studentReviews), [studentReviews]);
   const statusTone = activeSession.status === 'Completed' ? 'green' : 'amber';
@@ -3440,9 +3537,13 @@ const SessionCard = ({
     };
   }, [actionsMenuOpen]);
 
-  const attendanceDone = isSessionAttendanceDone(activeSession);
-  const canMarkAttendance = sessionMeta.countable;
-  const canViewAttendance = true;
+  const attendanceDone = isSessionAttendanceDoneForDay(
+    activeSession,
+    batchAttendanceConfig,
+    allSessions,
+    attendanceRecordsBySession
+  );
+  // Attendance is marked/viewed from the buttons above the session list, not from each card.
   const canMarkSessionDone = attendanceDone || activeSession.status === 'Completed' || activeSession.workflowStatus === 'Completed';
   const displayStatItems = statItems;
 
@@ -3505,42 +3606,6 @@ const SessionCard = ({
           >
             <i className="fas fa-clipboard-list" aria-hidden="true" />
             ToT
-          </button>
-          <button
-            type="button"
-            className="sc-actions-item"
-            role="menuitem"
-            disabled={!canMarkAttendance}
-            title={sessionMeta.countable
-              ? (batchAttendanceConfig
-                ? 'Mark attendance · ' + batchAttendanceConfig.modeLabel
-                : 'Mark attendance for this session')
-              : sessionMeta.label}
-            onClick={() => {
-              if (!sessionMeta.countable) {
-                notify(sessionMeta.label || 'Attendance cannot be marked on Sunday.');
-                return;
-              }
-              closeActionsMenu();
-              onOpenAttendance(activeSession, 'summary');
-            }}
-          >
-            <i className="fas fa-user-check" aria-hidden="true" />
-            Mark Attendance
-          </button>
-          <button
-            type="button"
-            className="sc-actions-item"
-            role="menuitem"
-            disabled={!canViewAttendance}
-            title="View attendance for this session"
-            onClick={() => {
-              closeActionsMenu();
-              onOpenAttendance(activeSession, 'register');
-            }}
-          >
-            <i className="fas fa-chart-bar" aria-hidden="true" />
-            View Attendance
           </button>
           <button
             type="button"
@@ -3884,6 +3949,8 @@ const TrainerModule = () => {
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
 
   const [selectedBooking, setSelectedBooking] = useState(null);
+  // The session list shows only this date ('' = all dates). Defaults to today.
+  const [selectedDate, setSelectedDate] = useState(() => localDateKey());
   const classDetailsRef = useRef(null);
   const handleScheduleLoaded = useCallback((rows) => {
     setSelectedBooking((previous) => {
@@ -3894,6 +3961,7 @@ const TrainerModule = () => {
   }, []);
   const handleTimetableClass = (booking) => {
     setSelectedBooking(booking);
+    if (booking.dateKey) setSelectedDate(booking.dateKey);
     setSelectedSessionId(booking.sessionId);
     setQuickSearch('');
     setFilters((previous) => ({ ...previous, batch: booking.batchId, course: '', center: '' }));
@@ -4686,6 +4754,8 @@ const TrainerModule = () => {
       if (!filterActive && filters.batch && session.batch && String(session.batch) !== String(filters.batch)) return false;
       if (!filterActive && filters.course && session.course && String(session.course) !== String(filters.course)) return false;
       if (!filterActive && filters.center && session.center && String(session.center) !== String(filters.center)) return false;
+      // Show only the selected date. A text search looks across all dates.
+      if (selectedDate && !query && getSessionAttendanceMeta(session).dateKey !== selectedDate) return false;
       if (!query) return true;
       return (
         session.title?.toLowerCase().includes(query)
@@ -4694,15 +4764,23 @@ const TrainerModule = () => {
         || session.date?.toLowerCase().includes(query)
         || session.batchCode?.toLowerCase().includes(query)
       );
-    }).map((session) => selectedBooking ? {
-      ...session,
-      startTime: selectedBooking.startTime,
-      endTime: selectedBooking.endTime,
-      sessionDate: selectedBooking.dateKey,
-      date: new Date(`${selectedBooking.dateKey}T12:00:00`).toLocaleDateString('en-IN'),
-      batchCode: selectedBooking.batchName,
-    } : session);
-  }, [displaySessions, quickSearch, filterActive, filters.department, filters.project, filters.batch, filters.course, filters.center, selectedBooking]);
+    }).map((session) => (
+      // Only the clicked timetable class takes the booking's date and time; other sessions keep their own.
+      selectedBooking && (
+        String(session.id) === String(selectedBooking.sessionId)
+        || (selectedBooking.assignmentId && String(session.assignmentId) === String(selectedBooking.assignmentId))
+      )
+        ? {
+          ...session,
+          startTime: selectedBooking.startTime,
+          endTime: selectedBooking.endTime,
+          sessionDate: selectedBooking.dateKey,
+          date: new Date(`${selectedBooking.dateKey}T12:00:00`).toLocaleDateString('en-IN'),
+          batchCode: selectedBooking.batchName,
+        }
+        : session
+    ));
+  }, [displaySessions, quickSearch, filterActive, filters.department, filters.project, filters.batch, filters.course, filters.center, selectedBooking, selectedDate]);
 
   useEffect(() => {
     if (!filteredSessions.length) {
@@ -4719,10 +4797,30 @@ const TrainerModule = () => {
     [filteredSessions, selectedSessionId]
   );
 
-  const batchAttendanceSummary = useMemo(
-    () => computeBatchAttendanceSummary(students, displaySessions, attendanceRecordsBySession),
-    [students, displaySessions, attendanceRecordsBySession]
-  );
+  // Attendance buttons above the list act on the selected date.
+  //  - Full Day: the day's single attendance record.
+  //  - Fixed Sessions: the period chosen in the period dropdown.
+  const [attendancePeriodId, setAttendancePeriodId] = useState('');
+  const attendanceDateSessions = useMemo(() => {
+    if (!selectedDate) return [];
+    const onDate = displaySessions.filter((item) => getSessionAttendanceMeta(item).dateKey === selectedDate);
+    return onDate.length ? getBatchDaySessions(displaySessions, onDate[0]) : [];
+  }, [displaySessions, selectedDate]);
+  const dateAttendanceConfig = useMemo(() => {
+    const first = attendanceDateSessions[0];
+    return first ? findAttendanceConfigForBatch(first.batch || first.batchId || filters.batch) : null;
+  }, [attendanceDateSessions, filters.batch]);
+  const isDateFixedMode = dateAttendanceConfig?.mode === 'fixedSessions';
+  const attendanceTargetSession = useMemo(() => {
+    if (!attendanceDateSessions.length) return null;
+    if (isDateFixedMode) {
+      return attendanceDateSessions.find((item) => String(item.id) === String(attendancePeriodId)) || attendanceDateSessions[0];
+    }
+    if (dateAttendanceConfig?.mode === 'fullDay') {
+      return getDayAttendanceSession(attendanceDateSessions[0], displaySessions, attendanceRecordsBySession);
+    }
+    return attendanceDateSessions[0];
+  }, [attendanceDateSessions, isDateFixedMode, dateAttendanceConfig, attendancePeriodId, displaySessions, attendanceRecordsBySession]);
   const displayStudents = useMemo(
     () => enrichStudentsWithEnrollmentMeta(students).map((student) => ({
       ...student,
@@ -4755,17 +4853,23 @@ const TrainerModule = () => {
     [batchOptions, filters.batch]
   );
   const attendanceSession = useMemo(
-    () => sessions.find((session) => session.id === attendanceModal.sessionId) || selectedSession,
-    [sessions, attendanceModal.sessionId, selectedSession]
+    () => displaySessions.find((session) => session.id === attendanceModal.sessionId)
+      || sessions.find((session) => session.id === attendanceModal.sessionId)
+      || selectedSession,
+    [displaySessions, sessions, attendanceModal.sessionId, selectedSession]
   );
   const attendanceRows = attendanceRecordsBySession[attendanceModal.sessionId] || [];
   const attendanceBatchConfig = useMemo(
-    () => findAttendanceConfigForBatch(attendanceSession?.batch || filters.batch),
+    () => findAttendanceConfigForBatch(attendanceSession?.batch || attendanceSession?.batchId || filters.batch),
     [attendanceSession, filters.batch]
   );
   const attendanceSessionMeta = useMemo(
     () => withConfigWorkingDay(getSessionAttendanceMeta(attendanceSession), attendanceBatchConfig, attendanceSession),
     [attendanceSession, attendanceBatchConfig]
+  );
+  const attendanceRequestedSession = useMemo(
+    () => displaySessions.find((item) => String(item.id) === String(attendanceModal.requestedSessionId)) || null,
+    [displaySessions, attendanceModal.requestedSessionId]
   );
 
   const closeSessionPanel = () => {
@@ -4959,7 +5063,12 @@ const TrainerModule = () => {
       return;
     }
     if (
-      !isSessionAttendanceDone(targetSession)
+      !isSessionAttendanceDoneForDay(
+        targetSession,
+        findAttendanceConfigForBatch(targetSession.batch || targetSession.batchId || filters.batch),
+        displaySessions,
+        attendanceRecordsBySession
+      )
       && targetSession.status !== 'Completed'
       && targetSession.workflowStatus !== 'Completed'
     ) {
@@ -5127,12 +5236,24 @@ const TrainerModule = () => {
       return;
     }
 
+    // The server keeps one marked record per student per day, so a day's attendance is stored on one
+    // "day session". Fixed Sessions stores the statuses for all configured periods on that record.
+    const isFullDay = batchConfig?.mode === 'fullDay';
+    const isFixedSessions = batchConfig?.mode === 'fixedSessions';
+    const daySession = (isFullDay || isFixedSessions)
+      ? getDayAttendanceSession(session, displaySessions, attendanceRecordsBySession)
+      : session;
+    const focusPeriod = isFixedSessions ? getSessionPeriodName(session, batchConfig.slots) : '';
+    if (isFullDay && String(daySession.id) !== String(session.id)) {
+      notify('Full Day: attendance is taken once for the whole day. Opened the day attendance saved on "' + (daySession.title || 'first session') + '".');
+    }
+
     setAttendanceRecordsBySession((prev) => {
-      const existing = (prev[session.id] || []).filter((row) => !row.isDummy && !String(row.id).startsWith('ST'));
+      const existing = (prev[daySession.id] || []).filter((row) => !row.isDummy && !String(row.id).startsWith('ST'));
       return {
         ...prev,
-        [session.id]: applyBatchConfigToRows(
-          createSessionAttendanceRows(session, attendanceStudents, existing),
+        [daySession.id]: applyBatchConfigToRows(
+          createSessionAttendanceRows(daySession, attendanceStudents, existing),
           batchConfig
         ),
       };
@@ -5140,7 +5261,9 @@ const TrainerModule = () => {
     setAttendanceModal({
       isOpen: true,
       view: view === 'register' ? 'register' : 'summary',
-      sessionId: session.id,
+      sessionId: daySession.id,
+      requestedSessionId: session.id,
+      focusPeriod,
       focusStudentId: '',
       usingDummyStudents: false,
     });
@@ -5383,6 +5506,8 @@ const TrainerModule = () => {
                 sessions={filterActive ? filterPlanSessions : sessions}
                 onSelect={handleTimetableClass}
                 onScheduleLoaded={handleScheduleLoaded}
+                selectedDate={selectedDate}
+                onDateChange={setSelectedDate}
               />
               {selectedBooking && (
                 <div className="dbr-session-bar">
@@ -5392,28 +5517,52 @@ const TrainerModule = () => {
               )}
               <div className="dbr-session-bar" ref={classDetailsRef}>
                 <div className="dbr-session-summary">
-                  <span className="dbr-session-summary__lbl">Selected path</span>
-                  <span className="dbr-session-summary__count">
-                    {[
-                      activeBasicDetails.departmentName,
-                      activeBasicDetails.projectName,
-                      activeBasicDetails.centerName,
-                      activeBasicDetails.courseTrade,
-                      activeBasicDetails.batchCode,
-                    ].filter(Boolean).join(' · ') || 'Assigned sessions'}
-                  </span>
-                  <span className="dbr-session-summary__count">
-                    {studentsLoading ? '…' : students.length} students · <strong>{filteredSessions.length}</strong> sessions
-                  </span>
-                  <span className="dbr-session-summary__count">
-                    {batchAttendanceSummary.sessionsMarked}/{batchAttendanceSummary.totalSessions} working sessions marked · Avg {batchAttendanceSummary.average}%
-                    {batchAttendanceSummary.source === 'sessions' ? ' (from marked sessions)' : ' (from admission record)'}
-                    {batchAttendanceSummary.excludedSessions > 0
-                      ? ` · ${batchAttendanceSummary.excludedSessions} excluded (Sunday)`
-                      : ''}
-                  </span>
+                  {isDateFixedMode && attendanceDateSessions.length > 0 ? (
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, color: '#475569' }}>
+                      Period
+                      <select
+                        value={String(attendanceTargetSession?.id || '')}
+                        onChange={(e) => setAttendancePeriodId(e.target.value)}
+                        style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 8px', fontSize: 12, maxWidth: 260 }}
+                      >
+                        {attendanceDateSessions.map((item) => (
+                          <option key={item.id} value={String(item.id)}>
+                            {(getSessionPeriodName(item, dateAttendanceConfig.slots) || formatSessionTimeRange(item))} · {String(item.title || '').slice(0, 40)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                  {dateAttendanceConfig?.mode === 'fullDay' && attendanceDateSessions.length > 0 ? (
+                    <span className="dbr-session-summary__count">
+                      Full Day attendance · covers all {attendanceDateSessions.length} sessions of this date
+                    </span>
+                  ) : null}
+                  {!attendanceTargetSession ? (
+                    <span className="dbr-session-summary__count">
+                      {selectedDate ? 'No sessions on this date.' : 'Select a date in the timetable to mark attendance.'}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="dbr-session-actions">
+                  <button
+                    type="button"
+                    className="dbr-btn dbr-btn--pink"
+                    disabled={!attendanceTargetSession}
+                    title={attendanceTargetSession ? 'Mark attendance' : 'Select a date that has sessions'}
+                    onClick={() => openAttendanceModal(attendanceTargetSession, 'summary')}
+                  >
+                    <i className="fas fa-user-check" /> Mark Attendance
+                  </button>
+                  <button
+                    type="button"
+                    className="dbr-btn dbr-btn--outline"
+                    disabled={!attendanceTargetSession}
+                    title={attendanceTargetSession ? 'View attendance' : 'Select a date that has sessions'}
+                    onClick={() => openAttendanceModal(attendanceTargetSession, 'register')}
+                  >
+                    <i className="fas fa-chart-bar" /> View Attendance
+                  </button>
                   <button type="button" className="dbr-btn dbr-btn--session-action dbr-btn--session-action--outline" onClick={openReferSessionModal}>
                     <i className="fas fa-share-alt" /> Refer Session
                   </button>
@@ -5456,6 +5605,7 @@ const TrainerModule = () => {
                           key={session.assignmentId || session.id}
                           basicDetails={activeBasicDetails}
                           session={session}
+                          allSessions={displaySessions}
                           students={students}
                           attendanceRecordsBySession={attendanceRecordsBySession}
                           studentReviews={getSessionStudentReviews(session, sessionFeedbackBySession)}
@@ -5497,7 +5647,14 @@ const TrainerModule = () => {
                           <p>Loading batch students...</p>
                         </div>
                       )}
-                      <SessionEmptyState filtered={filterActive} />
+                      {selectedDate && !quickSearch.trim() ? (
+                        <div className="tm-empty tm-empty--inline">
+                          <i className="fas fa-calendar-times" />
+                          <p>No sessions scheduled on {formatSelectedDateLabel(selectedDate)}. Pick another date in the timetable (click the selected day again to see all dates).</p>
+                        </div>
+                      ) : (
+                        <SessionEmptyState filtered={filterActive} />
+                      )}
                     </>
                   )}
                 </div>
@@ -5584,6 +5741,8 @@ const TrainerModule = () => {
           onStatusChange={(studentId, status) => updateAttendanceRow(studentId, 'status', status)}
           onPeriodStatusChange={updateAttendancePeriod}
           batchConfig={attendanceBatchConfig}
+          requestedSession={attendanceRequestedSession}
+          focusPeriod={attendanceModal.focusPeriod || ''}
           onClose={closeAttendanceModal}
           onSave={saveAttendanceRows}
           saving={attendanceSaving}
@@ -7985,15 +8144,13 @@ const PORTAL_CSS = `
   .attendance-stat-card--green { background: #059669; }
   .attendance-stat-card--red { background: #dc2626; }
   .attendance-stat-card--amber { background: #d97706; }
-  .attendance-register,
-  .attendance-summary-view {
+  .attendance-register {
     border: 1px solid #e2e8f0;
     border-radius: 10px;
     background: #fff;
     overflow: hidden;
   }
-  .attendance-register__title,
-  .attendance-summary-head {
+  .attendance-register__title {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -8001,8 +8158,7 @@ const PORTAL_CSS = `
     padding: 14px 16px;
     border-bottom: 1px solid #e2e8f0;
   }
-  .attendance-register__title h4,
-  .attendance-summary-head h4 {
+  .attendance-register__title h4 {
     display: flex;
     align-items: center;
     gap: 9px;
@@ -8011,8 +8167,7 @@ const PORTAL_CSS = `
     font-size: 15px;
     font-weight: 900;
   }
-  .attendance-register__title span,
-  .attendance-summary-head span {
+  .attendance-register__title span {
     color: #64748b;
     font-size: 12px;
     font-weight: 800;
@@ -8636,8 +8791,7 @@ const PORTAL_CSS = `
     .attendance-modal { max-height: calc(100vh - 20px); }
     .register-controls { grid-template-columns: 1fr; }
     .attendance-modal__head,
-    .attendance-register__title,
-    .attendance-summary-head {
+    .attendance-register__title {
       align-items: flex-start;
       flex-direction: column;
     }
@@ -8679,15 +8833,312 @@ const PORTAL_CSS = `
     color: #be123c;
     font-weight: 800;
   }
-  .attendance-period-head {
-    display: grid;
-    gap: 2px;
-    line-height: 1.2;
+  /* Attendance modal polish: softer cards, clearer period headers, colour-coded status controls */
+  .attendance-modal {
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 32px 90px rgba(15,23,42,0.22);
   }
+  .attendance-modal__head {
+    background: linear-gradient(135deg, #eff6ff 0%, #ffffff 60%);
+  }
+  .attendance-modal__head h3 {
+    font-size: 19px;
+    letter-spacing: -0.01em;
+  }
+  .attendance-modal__body {
+    background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  }
+  .attendance-control-panel {
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  }
+  .attendance-toggle {
+    border-radius: 10px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }
+  .attendance-toggle:hover { transform: translateY(-1px); }
+  .attendance-stat-grid { gap: 14px; }
+  .attendance-stat-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 14px;
+    min-height: 96px;
+    box-shadow: 0 10px 24px rgba(15,23,42,0.10);
+  }
+  .attendance-stat-card::after {
+    content: '';
+    position: absolute;
+    right: -26px;
+    top: -26px;
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.14);
+  }
+  .attendance-stat-card--blue { background: linear-gradient(135deg, #3b82f6, #1d4ed8); }
+  .attendance-stat-card--green { background: linear-gradient(135deg, #10b981, #047857); }
+  .attendance-stat-card--red { background: linear-gradient(135deg, #f87171, #b91c1c); }
+  .attendance-stat-card--amber { background: linear-gradient(135deg, #fbbf24, #c2410c); }
+  .attendance-register {
+    border-radius: 14px;
+    border-color: #e2e8f0;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  }
+  .attendance-register__title {
+    background: #fff;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .attendance-table-wrap { max-height: 480px; }
+  .attendance-table th {
+    background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+    padding: 12px 14px;
+    letter-spacing: 0.03em;
+  }
+  .attendance-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .attendance-table tbody tr:nth-child(even) { background: #fbfdff; }
+  .attendance-table tbody tr:hover { background: #f0f7ff; }
+  .attendance-avatar {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    background: linear-gradient(135deg, #dbeafe, #bfdbfe);
+    box-shadow: inset 0 0 0 1px #bfdbfe;
+  }
+  .attendance-student strong { font-size: 13.5px; }
+  .attendance-status-select,
+  .attendance-remarks-input {
+    min-height: 40px;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .attendance-status-select--present { background: linear-gradient(180deg, #f0fdf4, #dcfce7); color: #047857; border-color: #86efac; }
+  .attendance-status-select--absent { background: linear-gradient(180deg, #fff5f5, #fee2e2); color: #b91c1c; border-color: #fca5a5; }
+  .attendance-status-select--not-marked { background: #f8fafc; color: #475569; border-color: #cbd5e1; }
+  .attendance-pill {
+    min-width: 104px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    box-shadow: inset 0 0 0 1px rgba(15,23,42,0.04);
+  }
+  .attendance-pill--present { background: #dcfce7; color: #047857; }
+  .attendance-pill--absent { background: #fee2e2; color: #b91c1c; }
+  .attendance-pill--not-marked { background: #f1f5f9; color: #64748b; }
+  .attendance-dashboard {
+    width: min(1760px, 100%);
+    max-height: min(94dvh, calc(100dvh - 20px));
+    border-radius: 20px;
+  }
+  .attendance-dashboard .attendance-modal__head,
+  .attendance-dashboard .attendance-modal__foot {
+    flex: 0 0 auto;
+    padding: 14px clamp(14px, 2vw, 28px);
+  }
+  .attendance-dashboard .attendance-modal__head {
+    padding-block: 9px;
+  }
+  .attendance-dashboard__heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .attendance-dashboard__icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: #dbeafe;
+    color: ${BLUE};
+    font-size: 16px;
+  }
+  .attendance-dashboard .attendance-modal__head h3 {
+    font-size: clamp(17px, 1.5vw, 21px);
+  }
+  .attendance-dashboard__heading p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    margin: 2px 0 0;
+    color: #475569;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .attendance-dashboard__heading p span {
+    padding-left: 10px;
+    border-left: 1px solid #cbd5e1;
+  }
+  .attendance-dashboard .attendance-close-btn { flex: 0 0 36px; }
+  .attendance-dashboard .attendance-modal__body {
+    min-height: 0;
+    padding: 9px clamp(12px, 1.5vw, 20px) 12px;
+  }
+  .attendance-dashboard--summary .attendance-modal__body,
+  .attendance-summary-view {
+    display: flex;
+    flex-direction: column;
+  }
+  .attendance-dashboard .attendance-control-panel {
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    margin-bottom: 9px;
+  }
+  .attendance-dashboard .attendance-toggle {
+    min-height: 34px;
+    padding: 5px 11px;
+    font-size: 12px;
+  }
+  .attendance-summary-view { flex: 1 1 auto; min-height: 0; }
+  .attendance-summary-view .attendance-exclusion-note { margin: 0 0 10px; }
+  .attendance-summary-view .attendance-stat-grid {
+    flex: 0 0 auto;
+    grid-template-columns: repeat(4, minmax(max-content, 1fr));
+    gap: 9px;
+    margin-bottom: 10px;
+    overflow-x: auto;
+  }
+  .attendance-summary-view .attendance-stat-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 9px;
+    min-height: 58px;
+    padding: 7px clamp(9px, 1.2vw, 16px);
+    border-radius: 10px;
+  }
+  .attendance-summary-view .attendance-stat-card::after {
+    top: auto;
+    right: -22px;
+    bottom: -86px;
+    width: 190px;
+    height: 130px;
+    transform: rotate(-21deg);
+  }
+  .attendance-stat-card__icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.24);
+    font-size: 13px;
+  }
+  .attendance-stat-card__copy {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .attendance-stat-card__icon,
+  .attendance-stat-card__copy { position: relative; z-index: 1; }
+  .attendance-stat-card__copy strong { font-size: clamp(20px, 1.9vw, 26px); }
+  .attendance-summary-view .attendance-table-wrap {
+    min-height: min(148px, 28dvh);
+    max-height: none;
+    border: 1px solid #dbe4ef;
+    border-radius: 12px;
+    background: #fff;
+  }
+  .attendance-table--summary th {
+    vertical-align: middle;
+    text-align: center;
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: 13px;
+  }
+  .attendance-table--summary .attendance-student-col { text-align: left; }
+  .attendance-table--summary td { padding: 8px 14px; }
+  .attendance-table--summary tbody tr:hover { cursor: default; }
+  .attendance-table--summary .attendance-student-col { width: 28%; min-width: 220px; }
+  .attendance-table--summary .attendance-number-col { width: 52px; text-align: center; }
+  .attendance-number-col span {
+    display: inline-grid;
+    place-items: center;
+    min-width: 29px;
+    height: 29px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+  .attendance-period-head { display: grid; justify-items: center; gap: 3px; line-height: 1.2; }
   .attendance-period-head small {
-    font-size: 10px;
-    font-weight: 600;
-    opacity: 0.85;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.12);
+    color: #fff;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .attendance-table--summary .attendance-period-col--focus { box-shadow: inset 0 -3px 0 #60a5fa; }
+  .attendance-status-control { position: relative; }
+  .attendance-status-control .attendance-status-select {
+    appearance: none;
+    min-height: 36px;
+    padding: 6px 28px 6px 32px;
+    cursor: pointer;
+  }
+  .attendance-status-control > i {
+    position: absolute;
+    top: 50%;
+    left: 11px;
+    transform: translateY(-50%);
+    color: #475569;
+    pointer-events: none;
+  }
+  .attendance-status-control > .fa-chevron-down { left: auto; right: 10px; font-size: 10px; }
+  .attendance-status-control--present > i { color: #047857; }
+  .attendance-status-control--absent > i { color: #b91c1c; }
+  .attendance-table--summary .attendance-pill { gap: 7px; }
+  .attendance-table--summary .attendance-percent-col { width: 15%; min-width: 140px; }
+  .attendance-percent-value { min-width: 78px; font-variant-numeric: tabular-nums; }
+  .attendance-percent-value--neutral, .attendance-legend-icon--not-marked { background: #e2e8f0; color: #475569; }
+  .attendance-percent-value--high, .attendance-legend-icon--present { background: #dcfce7; color: #047857; }
+  .attendance-percent-value--medium { background: #fef3c7; color: #92400e; }
+  .attendance-percent-value--zero, .attendance-legend-icon--absent { background: #fee2e2; color: #b91c1c; }
+  .attendance-dashboard .attendance-modal__foot { flex-wrap: wrap; background: #f8fafc; }
+  .attendance-dashboard__footer-info,
+  .attendance-dashboard__legend,
+  .attendance-dashboard__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+  }
+  .attendance-dashboard__footer-info { margin-right: auto; color: #334155; font-size: 13px; font-weight: 700; }
+  .attendance-dashboard__legend > span { display: inline-flex; align-items: center; gap: 6px; }
+  .attendance-dashboard__legend i {
+    display: grid;
+    place-items: center;
+    width: 23px;
+    height: 23px;
+    border-radius: 50%;
+    font-size: 11px;
+  }
+  .attendance-dashboard__total { padding-left: 16px; border-left: 1px solid #dbe4ef; }
+  .attendance-dashboard__total strong { color: ${BLUE}; }
+  .attendance-dashboard__actions .sc-btn { min-height: 40px; padding: 8px 16px; }
+
+  @media (max-width: 640px) {
+    .attendance-dashboard .attendance-modal__head { padding-right: 56px; }
+    .attendance-dashboard__heading p span { border-left: 0; padding-left: 0; }
+    .attendance-dashboard .attendance-toggle { flex-basis: auto; padding-inline: 10px; }
+    .attendance-summary-view .attendance-stat-card { gap: 7px; }
+    .attendance-dashboard__total { padding-left: 0; border-left: 0; }
   }
   .sc-session-badge {
     display: inline-flex;

@@ -10,7 +10,11 @@
 .trainer-tt__table th,.trainer-tt__table td{border-top:1px solid #e5eaf1;border-right:1px solid #e5eaf1;padding:6px;vertical-align:top;line-height:1.35}
 .trainer-tt__table thead th{position:sticky;top:0;z-index:2;height:54px;background:#f5f7fc;text-align:center;font-size:10px;color:#64748b;padding:7px 4px;box-shadow:0 1px 0 #e5eaf1}.trainer-tt__table thead th:first-child{z-index:3}.trainer-tt__table thead strong{display:block;color:#172c4e;font-size:12px;margin-top:2px}
 .trainer-tt__table th:first-child{width:68px;background:#f8fafc;position:sticky;left:0;z-index:1}.trainer-tt__table tbody th{font-size:12px;color:#243b60;padding-top:9px}.trainer-tt__table tbody th span{display:block;font-size:10px;font-weight:400;margin-top:3px}
-.trainer-tt__table .is-today{background:#fff5f8}.trainer-tt__table thead small{display:inline-block;color:#e52b65;margin-top:2px;font-size:9px}
+.trainer-tt__table .is-today{background:#fff5f8}
+.trainer-tt__day{display:block;width:100%;margin:0;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:center;cursor:pointer}
+.trainer-tt__day:hover strong{color:#2563eb}
+.trainer-tt__table thead th.is-selected{background:#e8f0ff;box-shadow:inset 0 -3px 0 #2563eb}
+.trainer-tt__table td.is-selected{background:#f3f7ff}.trainer-tt__table thead small{display:inline-block;color:#e52b65;margin-top:2px;font-size:9px}
 .trainer-tt__table tbody td{padding:4px;height:54px;vertical-align:middle}.trainer-tt__class{display:flex;width:100%;min-width:0;text-align:left;flex-direction:column;justify-content:center;gap:3px;min-height:44px;border:1px solid #d5e2f8;border-left:3px solid #3677eb;border-radius:5px;background:#eef5ff;padding:5px 7px;cursor:pointer;color:#173961;margin:0 0 4px;line-height:1.3;transition:background .15s,box-shadow .15s}
 .trainer-tt__class:last-child{margin-bottom:0}.trainer-tt__class>*{display:block;max-width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .trainer-tt__class:hover{background:#e0edff;box-shadow:0 1px 4px #2563eb24}.trainer-tt__class strong{font-size:12px;font-weight:650}.trainer-tt__class span{font-size:10px;color:#62758e}.trainer-tt__class small,.trainer-tt__class em{display:none}
