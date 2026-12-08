@@ -21,13 +21,13 @@ const MetaPixel = () => {
         s.parentNode.insertBefore(t, s);
       })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
 
-      window.fbq('init', '3800389873545664'); // ✅ Apna Pixel ID replace karein
+      window.fbq('init', '2700068886830124'); // ✅ Apna Pixel ID replace karein
       window.fbq('track', 'PageView');
 
       // ✅ Add <noscript> manually for users with JS disabled
       const noscriptTag = document.createElement("noscript");
       const img = document.createElement("img");
-      img.src = "https://www.facebook.com/tr?id=3800389873545664&ev=PageView&noscript=1";
+      img.src = "https://www.facebook.com/tr?id=2700068886830124&ev=PageView&noscript=1";
       img.height = 1;
       img.width = 1;
       img.style.display = "none";
