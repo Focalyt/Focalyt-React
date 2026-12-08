@@ -201,6 +201,10 @@ const CourseDetails = () => {
         eventName: "CourseApply",
         sourceUrl: window.location.href,
       });
+      await trackMetaConversion({
+        eventName: "SubmitApplication",
+        sourceUrl: window.location.href,
+      });
       // Close modal
 
         

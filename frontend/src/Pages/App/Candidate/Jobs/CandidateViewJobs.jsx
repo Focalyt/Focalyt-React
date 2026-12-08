@@ -1918,6 +1918,10 @@ const CandidateViewJobs = () => {
           eventName: "JobApply",
           sourceUrl: window.location.href,
         });
+        await trackMetaConversion({
+          eventName: "SubmitApplication",
+          sourceUrl: window.location.href,
+        });
         refreshDashboard?.();
         setIsApplied(true);
         setShowApplyModal(false);

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { resolveMediaUrl } from "../../utils/resolveMediaUrl";
 import { parseAddressComponents, getCoordinates, isValidPlace } from "../../utils/addressUtils";
-import { trackMetaConversion } from "../../utils/conversionTrakingRoutes";
+import { trackMetaConversion, trackPixelEvent } from "../../utils/conversionTrakingRoutes";
 
 const THUMB_FALLBACK = "/Assets/public_assets/images/newjoblisting/course_img.svg";
 
@@ -591,6 +591,16 @@ function PublicApplyModal() {
     }
 
     await uploadMandatoryDocs();
+
+    // Meta standard event — must run on successful submit (not as a static script tag)
+    if (localStorage.getItem("token")) {
+      await trackMetaConversion({
+        eventName: "SubmitApplication",
+        sourceUrl: window.location.href,
+      });
+    } else {
+      trackPixelEvent("SubmitApplication");
+    }
 
     setSuccess(applyRes.data.message || "Application submitted successfully.");
     setApplied(true);

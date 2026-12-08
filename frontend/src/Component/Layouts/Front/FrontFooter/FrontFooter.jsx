@@ -129,6 +129,9 @@ function Footer() {
       await axios.post(`${backendUrl}/career`, submissionData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
+      if (typeof window.fbq === "function") {
+        window.fbq("track", "SubmitApplication");
+      }
       alert("Application submitted successfully!");
       window.location.reload();
     } catch (error) {
