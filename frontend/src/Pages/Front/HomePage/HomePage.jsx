@@ -6068,9 +6068,7 @@ export default function HomePage() {
   };
 
   const handleShare = async (course, courseId, courseName) => {
-    // Share via backend (/api on prod) so WhatsApp gets OG; browser redirects to /?course=
-    const apiBase = (backendUrl || `${window.location.origin}/api`).replace(/\/$/, "");
-    const courseUrl = `${apiBase}/?course=${courseId}`;
+    const courseUrl = `${window.location.origin}/?course=${courseId}`;
     const detailText = course
       ? [course.duration && `Duration: ${course.duration}`, course.trainingMode && course.trainingMode, course.courseType === "coursejob" ? "Course + Jobs" : "Course"].filter(Boolean).join(" • ")
       : "";
@@ -6105,9 +6103,7 @@ export default function HomePage() {
   };
 
   const handleShareJob = async (jobId, jobTitle) => {
-    // Share via backend (/api on prod) so WhatsApp gets OG; browser redirects to /?job=#future-jobs
-    const apiBase = (backendUrl || `${window.location.origin}/api`).replace(/\/$/, "");
-    const jobUrl = `${apiBase}/?job=${jobId}`;
+    const jobUrl = `${window.location.origin}/?job=${jobId}#future-jobs`;
     const shareText = jobTitle ? `Check out this job: ${jobTitle}` : "Check out this job";
     if (navigator.share) {
       try {
