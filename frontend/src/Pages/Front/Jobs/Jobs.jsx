@@ -1233,7 +1233,7 @@ Provide analysis in clear format.`;
       return;
     }
     const jobLinks = selectedJobsForShare.map(job => 
-      `${job.title || job.name} - ${window.location.origin}/jobdetailsmore/${job._id}`
+      `${job.title || job.name} - ${window.location.origin}/?job=${job._id}#future-jobs`
     ).join('\n');
     
     const shareText = `Check out these ${selectedJobsForShare.length} jobs:\n\n${jobLinks}`;
@@ -1614,9 +1614,8 @@ Provide analysis in clear format.`;
       console.warn("⚠️ Course object not found in courses array");
     }
     
-    // Share /jobdetailsmore so WhatsApp/Facebook crawlers get job OG title + thumbnail.
-    // /joblisting?job= only serves CRA index.html (Focalyt logo + default description).
-    const jobUrl = `${window.location.origin}/jobdetailsmore/${courseId}`;
+    // Deep link for home modal; backend `/` serves OG meta for crawlers.
+    const jobUrl = `${window.location.origin}/?job=${courseId}#future-jobs`;
     console.log("Share URL:", jobUrl);
     console.log("Native Share API Available:", !!navigator.share);
     

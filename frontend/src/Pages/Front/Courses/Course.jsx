@@ -296,7 +296,7 @@ function Course() {
   };
 
   const handleShare = async (course) => {
-    const courseUrl = `${window.location.origin}/coursedetails/${course._id}`;
+    const courseUrl = `${window.location.origin}/?course=${course._id}`;
     const detailText = [
       course.duration && `Duration: ${course.duration}`,
       course.trainingMode,

@@ -6068,9 +6068,8 @@ export default function HomePage() {
   };
 
   const handleShare = async (course, courseId, courseName) => {
-    // Share /coursedetails so WhatsApp/Facebook crawlers get course OG title + thumbnail.
-    // /?course= only serves CRA index.html (Focalyt logo + "create-react-app" description).
-    const courseUrl = `${window.location.origin}/coursedetails/${courseId}`;
+    // Deep link opens modal on home; backend `/` serves OG meta for crawlers.
+    const courseUrl = `${window.location.origin}/?course=${courseId}`;
     const detailText = course
       ? [course.duration && `Duration: ${course.duration}`, course.trainingMode && course.trainingMode, course.courseType === "coursejob" ? "Course + Jobs" : "Course"].filter(Boolean).join(" • ")
       : "";
@@ -6105,7 +6104,8 @@ export default function HomePage() {
   };
 
   const handleShareJob = async (jobId, jobTitle) => {
-    const jobUrl = `${window.location.origin}/jobdetailsmore/${jobId}`;
+    // Deep link opens modal on home; backend `/` serves OG meta for crawlers.
+    const jobUrl = `${window.location.origin}/?job=${jobId}#future-jobs`;
     const shareText = jobTitle ? `Check out this job: ${jobTitle}` : "Check out this job";
     if (navigator.share) {
       try {

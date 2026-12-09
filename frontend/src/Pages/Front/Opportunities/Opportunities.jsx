@@ -424,7 +424,7 @@ function Opportunities() {
   };
 
   const shareJob = async (jobId, jobTitle) => {
-    const url = `${window.location.origin}/jobdetailsmore/${jobId}`;
+    const url = `${window.location.origin}/?job=${jobId}#future-jobs`;
     if (navigator.share) {
       try { await navigator.share({ title: jobTitle, text: `Check out this job: ${jobTitle}`, url }); return; } catch { /* cancelled */ }
     }
@@ -433,8 +433,7 @@ function Opportunities() {
   };
 
   const shareCourse = async (course) => {
-    // Share /coursedetails so WhatsApp/Facebook crawlers get course OG title + thumbnail.
-    const url = `${window.location.origin}/coursedetails/${course._id}`;
+    const url = `${window.location.origin}/?course=${course._id}`;
     if (navigator.share) {
       try { await navigator.share({ title: course.name, text: `Check out this course: ${course.name}`, url }); return; } catch { /* cancelled */ }
     }
