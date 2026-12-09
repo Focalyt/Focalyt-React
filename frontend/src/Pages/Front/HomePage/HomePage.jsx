@@ -6068,10 +6068,9 @@ export default function HomePage() {
   };
 
   const handleShare = async (course, courseId, courseName) => {
-    // Same URL as Learn More
-    // Same-page deep link (opens modal on home)
-    navigate({ pathname: "/", search: `?course=${courseId}`, hash: "#future-courses" }, { replace: true });
-    const courseUrl = `${window.location.origin}/?course=${courseId}#future-courses`;
+    // Share /coursedetails so WhatsApp/Facebook crawlers get course OG title + thumbnail.
+    // /?course= only serves CRA index.html (Focalyt logo + "create-react-app" description).
+    const courseUrl = `${window.location.origin}/coursedetails/${courseId}`;
     const detailText = course
       ? [course.duration && `Duration: ${course.duration}`, course.trainingMode && course.trainingMode, course.courseType === "coursejob" ? "Course + Jobs" : "Course"].filter(Boolean).join(" • ")
       : "";
@@ -6106,10 +6105,7 @@ export default function HomePage() {
   };
 
   const handleShareJob = async (jobId, jobTitle) => {
-    // Same URL as Learn More
-    // Same-page deep link (opens modal on home)
-    navigate({ pathname: "/", search: `?job=${jobId}`, hash: "#future-jobs" }, { replace: true });
-    const jobUrl = `${window.location.origin}/?job=${jobId}#future-jobs`;
+    const jobUrl = `${window.location.origin}/jobdetailsmore/${jobId}`;
     const shareText = jobTitle ? `Check out this job: ${jobTitle}` : "Check out this job";
     if (navigator.share) {
       try {

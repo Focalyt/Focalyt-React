@@ -296,11 +296,7 @@ function Course() {
   };
 
   const handleShare = async (course) => {
-    // Same-page deep link (opens modal on /courses)
-    const next = new URLSearchParams(searchParams);
-    next.set("course", course._id);
-    setSearchParams(next, { replace: true });
-    const courseUrl = `${window.location.origin}/courses?course=${course._id}`;
+    const courseUrl = `${window.location.origin}/coursedetails/${course._id}`;
     const detailText = [
       course.duration && `Duration: ${course.duration}`,
       course.trainingMode,
