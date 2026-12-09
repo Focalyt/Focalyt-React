@@ -2104,7 +2104,7 @@ const STYLES = `
   pointer-events: none;
 }
 #future-courses .course-thumb {
-  height: 160px;
+  
   background: var(--surface2);
   position: relative;
   overflow: hidden;
@@ -2363,7 +2363,7 @@ const STYLES = `
   pointer-events: none;
 }
 #future-jobs .course-thumb {
-  height: 160px;
+ 
   background: var(--surface2);
   position: relative;
   overflow: visible;
