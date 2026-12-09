@@ -77,12 +77,14 @@ export function JobCard({ job, thumbUrl, bucketUrl, onPlayVideo, onShare, onLear
       </div>
 
       <div className="job-card-body">
-        <div className="job-card-title" title={job.title}>{job.title || "Job"}</div>
         {job.displayCompanyName ? (
-          <div className="job-card-company" title={job.displayCompanyName}>
-            ({job.displayCompanyName})
+          <div className="job-card-title" title={job.displayCompanyName}>
+            {job.displayCompanyName}
           </div>
         ) : null}
+        <div className="job-card-company" title={job.title || "Job"}>
+          ({job.title || "Job"})
+        </div>
 
         <div className="job-card-details">
           <div className="job-detail-cell">
