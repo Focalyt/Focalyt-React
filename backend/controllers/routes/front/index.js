@@ -72,7 +72,44 @@ router.get("/", async (req, res) => {
 	try {
 		const data = req.query
 		const fullUrl = req.protocol + '://' + req.get('host') + req.originalUrl;
-		console.log(fullUrl);
+		const userAgent = req.get("User-Agent") || "";
+		const isCrawler = isSocialCrawlerRequest(req);
+		const jobShareId = typeof req.query.job === "string" ? req.query.job.trim() : "";
+		const courseShareId = typeof req.query.course === "string" ? req.query.course.trim() : "";
+
+		console.log("🔍 Request Analysis:");
+		console.log("   - URL:", fullUrl);
+		console.log("   - User-Agent:", userAgent);
+		console.log("   - Is Crawler:", isCrawler);
+		console.log("   - job query:", jobShareId || null);
+		console.log("   - course query:", courseShareId || null);
+		if (isCrawler) {
+			console.log("   🤖 Detected as Social Media Crawler (WhatsApp/Facebook/etc.)");
+		} else {
+			console.log("   🌐 Detected as Regular Browser");
+		}
+
+		// Home deep links /?job= and /?course=
+		// Production: nginx must send social crawlers on these URLs to Node (see deploy/nginx-home-share-og.conf).
+		// Crawler → job/course OG (name + real JPEG). Browser via /api/?… → React home modal.
+		if (jobShareId && ObjectId.isValid(jobShareId)) {
+			if (isCrawler) {
+				return serveHomeJobSocialPreview(req, res, jobShareId);
+			}
+			const homeBase = (process.env.FRONTEND_URL || "https://focalyt.com").replace(/\/$/, "");
+			const redirectUrl = `${homeBase}/?job=${jobShareId}#future-jobs`;
+			console.log("🔄 Browser ?job= → React home:", redirectUrl);
+			return res.redirect(302, redirectUrl);
+		}
+		if (courseShareId && ObjectId.isValid(courseShareId)) {
+			if (isCrawler) {
+				return serveHomeCourseSocialPreview(req, res, courseShareId);
+			}
+			const homeBase = (process.env.BASE_URL).replace(/\/$/, "");
+			const redirectUrl = `${homeBase}/?course=${courseShareId}`;
+			console.log("🔄 Browser ?course= → React home:", redirectUrl);
+			return res.redirect(302, redirectUrl);
+		}
 
 		// Modify script to run after DOM is loaded and escape quotes properly
 		const storageScript = `
@@ -653,9 +690,23 @@ function toAbsoluteHttpsImageUrl(value, baseUrl) {
 function encodeSocialImageUrl(url) {
 	const value = String(url || "");
 	try {
-		return new URL(value).href;
+		const parsed = new URL(value);
+		// Encode each path segment so spaces/& work in WhatsApp/Facebook crawlers.
+		// new URL().href leaves "&" literal in the path, which breaks after HTML &amp; escaping.
+		parsed.pathname = parsed.pathname
+			.split("/")
+			.map((segment) => {
+				if (!segment) return segment;
+				try {
+					return encodeURIComponent(decodeURIComponent(segment));
+				} catch (e) {
+					return encodeURIComponent(segment);
+				}
+			})
+			.join("/");
+		return parsed.href;
 	} catch (e) {
-		return value.replace(/ /g, "%20");
+		return value.replace(/ /g, "%20").replace(/&/g, "%26");
 	}
 }
 
@@ -670,6 +721,165 @@ function selectSocialPreviewImage(candidates, baseUrl) {
 		return { url, type: socialImageMimeType(url) };
 	}
 	return { url: `${baseUrl}${PUBLIC_SOCIAL_PREVIEW_PATH}`, type: "image/jpeg" };
+}
+
+function isSocialCrawlerRequest(req) {
+	const userAgent = req.get("User-Agent") || "";
+	return /facebookexternalhit|WhatsApp|whatsapp|WhatsAppBot|Twitterbot|LinkedInBot|Slackbot|TelegramBot|SkypeUriPreview|Discordbot|bot|crawler|spider|facebook|Facebot|Googlebot|Applebot|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Sogou|Exabot|ia_archiver/i.test(userAgent);
+}
+
+function publicSiteBaseUrl(req) {
+	const fromEnv = (process.env.FRONTEND_URL || process.env.BASE_URL || "").replace(/\/$/, "");
+	if (fromEnv) return fromEnv.replace(":8080", "").replace(/:\d+$/, "") || fromEnv;
+	return `${req.protocol}://${req.get("host")}`;
+}
+
+function buildSocialPreviewHtml({ title, description, url, imageUrl, imageType }) {
+	const safeTitle = escapeHtml(title);
+	const safeDescription = escapeHtml(description);
+	const safeUrl = escapeHtml(url);
+	const safeImage = escapeHtml(encodeSocialImageUrl(imageUrl));
+	const safeImageType = escapeHtml(imageType || socialImageMimeType(imageUrl));
+	return `<!DOCTYPE html>
+<html lang="en" prefix="og: http://ogp.me/ns#">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>${safeTitle}</title>
+	<meta name="title" content="${safeTitle}">
+	<meta name="description" content="${safeDescription}">
+	<meta property="og:type" content="website">
+	<meta property="og:url" content="${safeUrl}">
+	<meta property="og:title" content="${safeTitle}">
+	<meta property="og:description" content="${safeDescription}">
+	<meta property="og:image" content="${safeImage}">
+	<meta property="og:image:secure_url" content="${safeImage}">
+	<meta property="og:image:width" content="1200">
+	<meta property="og:image:height" content="630">
+	<meta property="og:image:type" content="${safeImageType}">
+	<meta property="og:site_name" content="Focalyt">
+	<meta property="og:locale" content="en_US">
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:url" content="${safeUrl}">
+	<meta name="twitter:title" content="${safeTitle}">
+	<meta name="twitter:description" content="${safeDescription}">
+	<meta name="twitter:image" content="${safeImage}">
+	<link rel="canonical" href="${safeUrl}">
+</head>
+<body>
+	<h1>${safeTitle}</h1>
+	<p>${safeDescription}</p>
+	<img src="${safeImage}" alt="${safeTitle}" style="max-width:100%;height:auto;">
+</body>
+</html>`;
+}
+
+function resolveJobThumbnailForSocial(job, baseUrl) {
+	const candidates = [
+		job?.jobVideoThumbnail,
+		job?.thumbnail,
+		job?._company?.logo,
+	].filter(Boolean);
+	const selected = selectSocialPreviewImage(candidates, baseUrl);
+	console.log("🖼️  Thumbnail Info for Frontend:");
+	if (job?.jobVideoThumbnail) {
+		console.log("   ✅ Using: jobVideoThumbnail");
+		console.log("   📍 URL:", job.jobVideoThumbnail);
+	} else if (job?.thumbnail) {
+		console.log("   ✅ Using: thumbnail");
+		console.log("   📍 URL:", job.thumbnail);
+	} else if (job?._company?.logo) {
+		console.log("   ✅ Using: company logo");
+		console.log("   📍 URL:", job._company.logo);
+	} else {
+		console.log("   ⚠️  No thumbnail found - using default image");
+	}
+	console.log("   🔗 Absolute og:image:", encodeSocialImageUrl(selected.url));
+	return selected;
+}
+
+async function serveHomeJobSocialPreview(req, res, jobId) {
+	const baseUrl = publicSiteBaseUrl(req);
+	const shareUrl = `${baseUrl}/?job=${jobId}`;
+	const job = await Vacancy.findOne({ _id: jobId }).populate([
+		{ path: "_company", select: "name logo thumbnail" },
+	]);
+	if (!job) {
+		console.log("❌ Home share: job not found", jobId);
+		return res.status(404).send("Job not found");
+	}
+	const companyName = job._company?.name || "Focalyt";
+	const jobTitle = job.title || job.name || "Job Opening";
+	let jobDescription = "";
+	if (job.jobDescription) {
+		const descText = String(job.jobDescription).substring(0, 150).replace(/\n/g, " ").replace(/\r/g, " ").trim();
+		jobDescription = `${companyName} - ${descText}`;
+	} else {
+		jobDescription = `Apply for ${jobTitle} at ${companyName}`;
+	}
+	if (jobDescription.length > 197) jobDescription = `${jobDescription.substring(0, 197)}...`;
+	const previewTitle = `${jobTitle} - ${companyName}`;
+	const { url: thumbnailUrl, type: thumbnailType } = resolveJobThumbnailForSocial(job, baseUrl);
+	console.log("📄 Serving HTML OG for /?job= (WhatsApp/Facebook crawler)");
+	console.log("   - og:title:", previewTitle);
+	console.log("   - og:url:", shareUrl);
+	console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+	res.setHeader("Content-Type", "text/html; charset=utf-8");
+	res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+	return res.send(buildSocialPreviewHtml({
+		title: previewTitle,
+		description: jobDescription,
+		url: shareUrl,
+		imageUrl: thumbnailUrl,
+		imageType: thumbnailType,
+	}));
+}
+
+async function serveHomeCourseSocialPreview(req, res, courseId) {
+	const baseUrl = publicSiteBaseUrl(req);
+	const shareUrl = `${baseUrl}/?course=${courseId}`;
+	const course = await Courses.findOne({ _id: courseId });
+	if (!course) {
+		console.log("❌ Home share: course not found", courseId);
+		return res.status(404).send("Course not found");
+	}
+	let coursePayload = course.toObject ? course.toObject() : { ...course };
+	if (process.env.ANTHROPIC_API_KEY) {
+		try {
+			const shareDescription = await getCourseShareDescription(coursePayload);
+			if (shareDescription) coursePayload.shareDescription = shareDescription;
+		} catch (e) {
+			// non-blocking
+		}
+	}
+	const courseTitle = `${course.name || "Course"} - Focalyt`;
+	const courseDescription =
+		coursePayload.shareDescription ||
+		[course.courseLevel, course.duration, course.trainingMode, course.state]
+			.filter(Boolean)
+			.join(" | ");
+	const imageCandidates = [];
+	if (course.thumbnail) imageCandidates.push(course.thumbnail);
+	if (Array.isArray(course.photos)) {
+		course.photos.forEach((photo) => {
+			if (photo) imageCandidates.push(photo);
+		});
+	}
+	const { url: courseImageUrl, type: courseImageType } = selectSocialPreviewImage(imageCandidates, baseUrl);
+	console.log("📄 Serving HTML OG for /?course= (WhatsApp/Facebook crawler)");
+	console.log("   - og:title:", courseTitle);
+	console.log("   - og:image:", encodeSocialImageUrl(courseImageUrl));
+	console.log("   - og:url:", shareUrl);
+	console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+	res.setHeader("Content-Type", "text/html; charset=utf-8");
+	res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+	return res.send(buildSocialPreviewHtml({
+		title: courseTitle,
+		description: courseDescription || "Explore this course on Focalyt",
+		url: shareUrl,
+		imageUrl: courseImageUrl,
+		imageType: courseImageType,
+	}));
 }
 
 async function findSimilarCourses(course) {
@@ -1136,7 +1346,8 @@ router.get("/jobdetailsmore/:jobId", async (req, res) => {
 			console.log("   - og:url:", jobUrl);
 
 			const safeJobUrl = escapeHtml(jobUrl);
-			const safeThumbnailUrl = escapeHtml(thumbnailUrl);
+			// Encode spaces/& in image path — WhatsApp drops the whole preview if og:image is unreadable
+			const safeThumbnailUrl = escapeHtml(encodeSocialImageUrl(thumbnailUrl));
 			const safeThumbnailType = escapeHtml(thumbnailType);
 
 			const htmlContent = `<!DOCTYPE html>

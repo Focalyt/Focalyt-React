@@ -8,6 +8,67 @@ gmp-place-autocomplete.focalyt-places-input {
   color-scheme: light;
 }
 
+.focalyt-places-dropdown {
+  position: absolute;
+  z-index: 2147483000;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  max-height: 220px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.focalyt-places-dropdown__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.focalyt-places-dropdown__item:hover,
+.focalyt-places-dropdown__item.is-active {
+  background: #f8fafc;
+}
+
+.focalyt-places-dropdown__pin {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 42%, #64748b 0 3px, transparent 3.5px),
+    linear-gradient(#64748b, #64748b) center 11px / 2px 6px no-repeat,
+    #e2e8f0;
+}
+
+.focalyt-places-dropdown__text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.focalyt-places-dropdown__main {
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.focalyt-places-dropdown__secondary {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',

@@ -68,15 +68,23 @@ function serveUploadMiddleware(req, res, next) {
   const localPath = path.join(getUploadDir(), key);
 
   if (fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {
+    const stat = fs.statSync(localPath);
+    // WhatsApp/Facebook send HEAD on og:image — must include Content-Type/Length
+    // or the rich preview collapses to a text-only card.
+    res.set('Content-Type', guessContentType(localPath));
+    res.set('Content-Length', String(stat.size));
     res.set('Cache-Control', 'public, max-age=86400');
     if (req.method === 'HEAD') return res.status(200).end();
-    return res.sendFile(localPath);
+    return res.sendFile(localPath, { headers: { 'Content-Type': guessContentType(localPath) } });
   }
 
   fetchFromS3(key)
     .then((obj) => {
       if (!obj) return res.status(404).send('Not found');
-      res.set('Content-Type', obj.ContentType || guessContentType(key));
+      const contentType = obj.ContentType || guessContentType(key);
+      res.set('Content-Type', contentType);
+      if (obj.ContentLength != null) res.set('Content-Length', String(obj.ContentLength));
+      else if (obj.Body && obj.Body.length != null) res.set('Content-Length', String(obj.Body.length));
       res.set('Cache-Control', 'public, max-age=3600');
       if (req.method === 'HEAD') return res.status(200).end();
       return res.send(obj.Body);

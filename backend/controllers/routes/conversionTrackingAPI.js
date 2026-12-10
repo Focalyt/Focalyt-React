@@ -101,8 +101,6 @@ router.post('/meta/track-conversion', [isCandidate], async (req, res) => {
 
         console.log("user_data", payload.data[0].user_data);
 
-
-
         const cleanPayload = JSON.parse(JSON.stringify(payload)); // remove undefined
         const fbRes = await axios.post(`https://graph.facebook.com/v18.0/${pixelId}/events`, cleanPayload);
         console.log("meta response", fbRes.data)

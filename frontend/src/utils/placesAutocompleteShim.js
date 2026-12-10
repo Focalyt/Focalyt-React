@@ -52,42 +52,34 @@ function toLegacyPlace(place) {
 }
 
 function setNativeValue(input, value) {
-  input.value = value == null ? "" : String(value);
-}
-
-function mirrorInputValue(input, element, syncState) {
   const descriptor = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
-  if (!descriptor?.get || !descriptor?.set || input._focalytValueMirror) return;
-  Object.defineProperty(input, "value", {
-    configurable: true,
-    enumerable: true,
-    get() {
-      return descriptor.get.call(this);
-    },
-    set(next) {
-      const text = next == null ? "" : String(next);
-      descriptor.set.call(this, text);
-      if (syncState?.fromWidget) return;
-      if (element.isConnected && element.value !== text) element.value = text;
-    },
-  });
-  input._focalytValueMirror = true;
+  if (descriptor?.set) descriptor.set.call(input, value == null ? "" : String(value));
+  else input.value = value == null ? "" : String(value);
 }
 
-function copyFieldStyle(input, element) {
-  const style = window.getComputedStyle(input);
-  element.style.width = "100%";
-  element.style.flex = "1 1 auto";
-  element.style.minWidth = "0";
-  element.style.boxSizing = "border-box";
-  element.style.colorScheme = "light";
-  element.style.backgroundColor = style.backgroundColor || "#fff";
-  element.style.color = style.color || "#212529";
-  element.style.border = style.border || "1px solid #ced4da";
-  element.style.borderRadius = style.borderRadius || "0.375rem";
-  element.style.fontSize = style.fontSize || "14px";
-  element.style.fontFamily = style.fontFamily;
-  if (input.offsetHeight > 0) element.style.minHeight = `${input.offsetHeight}px`;
+function predictionLabel(prediction) {
+  const main = textOf(prediction?.mainText) || textOf(prediction?.text) || "";
+  const secondary = textOf(prediction?.secondaryText) || "";
+  return { main, secondary, full: textOf(prediction?.text) || [main, secondary].filter(Boolean).join(", ") };
+}
+
+function createDropdown() {
+  const list = document.createElement("ul");
+  list.className = "focalyt-places-dropdown";
+  list.setAttribute("role", "listbox");
+  list.hidden = true;
+  document.body.appendChild(list);
+  return list;
+}
+
+function positionDropdown(list, input) {
+  const rect = input.getBoundingClientRect();
+  const top = rect.bottom + window.scrollY + 4;
+  const left = rect.left + window.scrollX;
+  const width = Math.max(rect.width, 220);
+  list.style.top = `${top}px`;
+  list.style.left = `${left}px`;
+  list.style.width = `${width}px`;
 }
 
 function createCompat() {
@@ -123,79 +115,28 @@ function createCompat() {
   Autocomplete.prototype._mount = function mount(input, options) {
     if (!input || input.nodeType !== 1) return;
 
-    const PlaceAutocompleteElement = window.google?.maps?.places?.PlaceAutocompleteElement;
-    if (!PlaceAutocompleteElement) return;
-
-    const regions = regionCodes(options);
-    const types = primaryTypes(options);
-    const elementOptions = {};
-    if (regions) elementOptions.includedRegionCodes = regions;
-    if (types) elementOptions.includedPrimaryTypes = types;
-
-    let element;
-    try {
-      element = new PlaceAutocompleteElement(elementOptions);
-    } catch (error) {
-      console.error("Places autocomplete failed to start", error);
+    const places = window.google?.maps?.places;
+    const AutocompleteSuggestion = places?.AutocompleteSuggestion;
+    if (!AutocompleteSuggestion?.fetchAutocompleteSuggestions) {
+      console.error("Places AutocompleteSuggestion API is unavailable");
       return;
     }
 
-    element.classList.add("focalyt-places-input");
-    copyFieldStyle(input, element);
-    if (input.getAttribute("placeholder")) element.placeholder = input.getAttribute("placeholder");
-    if (input.maxLength > 0) element.maxlength = input.maxLength;
-    if (input.value) element.value = input.value;
+    const regions = regionCodes(options);
+    const types = primaryTypes(options);
+    const list = createDropdown();
+    let suggestions = [];
+    let activeIndex = -1;
+    let requestId = 0;
+    let debounceTimer = 0;
+    let sessionToken = null;
+    let destroyed = false;
 
-    input.classList.add("focalyt-places-source");
-    input.insertAdjacentElement("afterend", element);
-
-    let applyingPlace = false;
-    const syncState = { fromWidget: false };
-    mirrorInputValue(input, element, syncState);
-
-    const widgetText = () => (element.value == null ? "" : String(element.value));
-
-    // The visible box is Google's widget. Typed text that is not a map place
-    // still has to reach the hidden input, or React keeps the field empty.
-    const syncTypedValue = (event) => {
-      if (applyingPlace) return;
-      const target = event?.target;
-      const text = target && target !== element && typeof target.value === "string"
-        ? target.value
-        : widgetText();
-      if (input.value === text) return;
-      syncState.fromWidget = true;
-      setNativeValue(input, text);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      window.setTimeout(() => {
-        syncState.fromWidget = false;
-      }, 0);
-    };
-
-    const bindInnerInput = () => {
-      const root = element.shadowRoot;
-      const inner = root && root.querySelector("input, textarea");
-      if (!inner || inner._focalytTypedSync) return;
-      inner._focalytTypedSync = true;
-      inner.addEventListener("input", syncTypedValue);
-      inner.addEventListener("change", syncTypedValue);
-    };
-
-    element.addEventListener("input", syncTypedValue);
-    element.addEventListener("change", syncTypedValue);
-    element.addEventListener("focusout", () => {
-      if (applyingPlace) return;
-      const text = widgetText();
-      const selected = this.place;
-      if (selected) {
-        const formatted = selected.formatted_address || "";
-        const name = selected.name || "";
-        if (text === formatted || text === name) return;
-      }
-      syncTypedValue();
-    });
-    bindInnerInput();
-    window.requestAnimationFrame(bindInnerInput);
+    input.classList.add("focalyt-places-input");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
 
     const emit = () => {
       this.listeners.slice().forEach((handler) => {
@@ -207,15 +148,37 @@ function createCompat() {
       });
     };
 
-    const applyPlace = async (event) => {
-      const placePrediction = event?.placePrediction || event?.detail?.placePrediction;
-      if (!placePrediction?.toPlace) return;
-      const predictionId = placePrediction.placeId || "";
-      if (predictionId && predictionId === element._focalytLastPrediction) return;
-      element._focalytLastPrediction = predictionId;
-
+    const ensureToken = () => {
+      if (sessionToken || !places.AutocompleteSessionToken) return sessionToken;
       try {
-        const place = placePrediction.toPlace();
+        sessionToken = new places.AutocompleteSessionToken();
+      } catch (error) {
+        sessionToken = null;
+      }
+      return sessionToken;
+    };
+
+    const hideList = () => {
+      list.hidden = true;
+      list.innerHTML = "";
+      suggestions = [];
+      activeIndex = -1;
+      input.setAttribute("aria-expanded", "false");
+    };
+
+    const highlight = (index) => {
+      activeIndex = index;
+      Array.from(list.children).forEach((item, i) => {
+        item.classList.toggle("is-active", i === index);
+        if (i === index) item.scrollIntoView({ block: "nearest" });
+      });
+    };
+
+    const applyPrediction = async (prediction) => {
+      if (!prediction?.toPlace) return;
+      hideList();
+      try {
+        const place = prediction.toPlace();
         try {
           await place.fetchFields({
             fields: ["formattedAddress", "location", "addressComponents", "displayName", "id"],
@@ -225,37 +188,155 @@ function createCompat() {
         }
 
         this.place = toLegacyPlace(place);
-        const formatted = this.place.formatted_address || this.place.name || "";
-        applyingPlace = true;
-        try {
-          if (formatted) {
-            element.value = formatted;
-            setNativeValue(input, formatted);
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-          }
-          emit();
-        } finally {
-          window.setTimeout(() => {
-            applyingPlace = false;
-          }, 0);
-        }
+        const formatted = this.place.formatted_address || this.place.name || predictionLabel(prediction).full;
+        setNativeValue(input, formatted);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        sessionToken = null;
+        emit();
       } catch (error) {
-        applyingPlace = false;
         console.error("Places lookup failed", error);
       }
     };
 
-    element.addEventListener("gmp-select", applyPlace);
-    element.addEventListener("gmp-placeselect", applyPlace);
+    const renderSuggestions = (nextSuggestions) => {
+      suggestions = nextSuggestions;
+      activeIndex = -1;
+      list.innerHTML = "";
+
+      if (!suggestions.length) {
+        hideList();
+        return;
+      }
+
+      suggestions.forEach((suggestion, index) => {
+        const prediction = suggestion.placePrediction;
+        if (!prediction) return;
+        const labels = predictionLabel(prediction);
+        const item = document.createElement("li");
+        item.className = "focalyt-places-dropdown__item";
+        item.setAttribute("role", "option");
+
+        const pin = document.createElement("span");
+        pin.className = "focalyt-places-dropdown__pin";
+        pin.setAttribute("aria-hidden", "true");
+
+        const textWrap = document.createElement("span");
+        textWrap.className = "focalyt-places-dropdown__text";
+
+        const main = document.createElement("span");
+        main.className = "focalyt-places-dropdown__main";
+        main.textContent = labels.main;
+
+        textWrap.appendChild(main);
+        if (labels.secondary) {
+          const secondary = document.createElement("span");
+          secondary.className = "focalyt-places-dropdown__secondary";
+          secondary.textContent = labels.secondary;
+          textWrap.appendChild(secondary);
+        }
+
+        item.appendChild(pin);
+        item.appendChild(textWrap);
+        item.addEventListener("mousedown", (event) => {
+          event.preventDefault();
+          applyPrediction(prediction);
+        });
+        item.addEventListener("mouseenter", () => highlight(index));
+        list.appendChild(item);
+      });
+
+      positionDropdown(list, input);
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    };
+
+    const fetchSuggestions = async (query) => {
+      const text = String(query || "").trim();
+      if (text.length < 1) {
+        hideList();
+        return;
+      }
+
+      const currentRequest = ++requestId;
+      const request = { input: text };
+      const token = ensureToken();
+      if (token) request.sessionToken = token;
+      if (regions) request.includedRegionCodes = regions;
+      if (types) request.includedPrimaryTypes = types;
+
+      try {
+        const result = await AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+        if (destroyed || currentRequest !== requestId) return;
+        renderSuggestions(Array.isArray(result?.suggestions) ? result.suggestions : []);
+      } catch (error) {
+        if (destroyed || currentRequest !== requestId) return;
+        console.error("Places suggestions failed", error);
+        hideList();
+      }
+    };
+
+    const onInput = () => {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => fetchSuggestions(input.value), 180);
+    };
+
+    const onFocus = () => {
+      if (String(input.value || "").trim()) fetchSuggestions(input.value);
+    };
+
+    const onKeyDown = (event) => {
+      if (list.hidden || !suggestions.length) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        highlight(activeIndex < suggestions.length - 1 ? activeIndex + 1 : 0);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        highlight(activeIndex > 0 ? activeIndex - 1 : suggestions.length - 1);
+      } else if (event.key === "Enter" && activeIndex >= 0) {
+        event.preventDefault();
+        const prediction = suggestions[activeIndex]?.placePrediction;
+        if (prediction) applyPrediction(prediction);
+      } else if (event.key === "Escape") {
+        hideList();
+      }
+    };
+
+    const onDocPointer = (event) => {
+      if (event.target === input || list.contains(event.target)) return;
+      hideList();
+    };
+
+    const onViewportChange = () => {
+      if (!list.hidden) positionDropdown(list, input);
+    };
+
+    input.addEventListener("input", onInput);
+    input.addEventListener("focus", onFocus);
+    input.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onDocPointer);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
+
+    const cleanup = () => {
+      if (destroyed) return;
+      destroyed = true;
+      window.clearTimeout(debounceTimer);
+      input.removeEventListener("input", onInput);
+      input.removeEventListener("focus", onFocus);
+      input.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onDocPointer);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+      list.remove();
+      delete input._focalytPlacesInstance;
+    };
 
     const observer = new MutationObserver(() => {
       if (!input.isConnected) {
         observer.disconnect();
-        element.remove();
-        return;
+        cleanup();
       }
-      if (!element.isConnected) input.insertAdjacentElement("afterend", element);
-      input.classList.add("focalyt-places-source");
     });
     if (input.parentElement) observer.observe(input.parentElement, { childList: true });
   };
@@ -272,7 +353,7 @@ function rememberQueued(input, shell, options) {
 
 function ensureAutocompleteQueue() {
   const maps = window.google?.maps;
-  if (!maps || maps.__focalytPlacesHook || maps.places?.PlaceAutocompleteElement || maps.places?.Autocomplete?.__focalytCompat) {
+  if (!maps || maps.__focalytPlacesHook || maps.places?.AutocompleteSuggestion || maps.places?.Autocomplete?.__focalytCompat) {
     return;
   }
 
@@ -337,7 +418,7 @@ function flushAutocompleteQueue() {
 }
 
 function installAutocomplete(places) {
-  if (!places?.PlaceAutocompleteElement) return false;
+  if (!places?.AutocompleteSuggestion?.fetchAutocompleteSuggestions) return false;
   if (places.Autocomplete?.__focalytCompat) return true;
 
   const Compat = createCompat();

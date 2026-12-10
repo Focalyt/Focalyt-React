@@ -2104,10 +2104,12 @@ const STYLES = `
   pointer-events: none;
 }
 #future-courses .course-thumb {
-  height: 160px;
+  aspect-ratio: 16 / 9;
+  height: auto;
   background: var(--surface2);
   position: relative;
   overflow: hidden;
+  flex: 0 0 auto;
 }
 #future-courses .course-thumb > img,
 #future-courses .course-thumb-media img:first-child {
@@ -2339,7 +2341,9 @@ const STYLES = `
   box-shadow: 0 10px 28px color-mix(in srgb, var(--cr-accent) 12%, rgba(0,0,0,.06));
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  height: auto;
+  min-height: 0;
+  align-self: flex-start;
   padding: 0;
   transition: .25s var(--ease);
 }
@@ -2363,10 +2367,12 @@ const STYLES = `
   pointer-events: none;
 }
 #future-jobs .course-thumb {
-  height: 160px;
+  aspect-ratio: 16 / 9;
+  height: auto;
   background: var(--surface2);
   position: relative;
-  overflow: visible;
+  overflow: hidden;
+  flex: 0 0 auto;
 }
 #future-jobs .course-thumb > img,
 #future-jobs .course-thumb-media img:first-child {
@@ -2645,11 +2651,16 @@ const STYLES = `
 .event-carousel .course-carousel-track > .event-card:nth-child(4n + 2) { --ev-accent: var(--red); border-radius: 18px 12px 22px 14px; }
 .event-carousel .course-carousel-track > .event-card:nth-child(4n + 3) { --ev-accent: color-mix(in srgb, var(--cyan) 55%, var(--red)); border-radius: 12px 18px 14px 20px; }
 .event-carousel .course-carousel-track > .event-card:nth-child(4n) { --ev-accent: color-mix(in srgb, var(--red) 70%, var(--foc-purple)); border-radius: var(--foc-radius-xl) 14px 16px 18px; }
+.job-carousel .course-carousel-track {
+  align-items: flex-start;
+}
 .job-carousel .course-carousel-track > .course-card {
   flex: 0 0 clamp(260px, 72vw, 360px);
   scroll-snap-align: start;
   max-width: 100%;
   box-sizing: border-box;
+  align-self: flex-start;
+  height: auto;
 }
 .course-carousel-btn {
   position: absolute;
@@ -6057,10 +6068,7 @@ export default function HomePage() {
   };
 
   const handleShare = async (course, courseId, courseName) => {
-    // Same URL as Learn More
-    // Same-page deep link (opens modal on home)
-    navigate({ pathname: "/", search: `?course=${courseId}`, hash: "#future-courses" }, { replace: true });
-    const courseUrl = `${window.location.origin}/?course=${courseId}#future-courses`;
+    const courseUrl = `${window.location.origin}/?course=${courseId}`;
     const detailText = course
       ? [course.duration && `Duration: ${course.duration}`, course.trainingMode && course.trainingMode, course.courseType === "coursejob" ? "Course + Jobs" : "Course"].filter(Boolean).join(" • ")
       : "";
@@ -6095,9 +6103,6 @@ export default function HomePage() {
   };
 
   const handleShareJob = async (jobId, jobTitle) => {
-    // Same URL as Learn More
-    // Same-page deep link (opens modal on home)
-    navigate({ pathname: "/", search: `?job=${jobId}`, hash: "#future-jobs" }, { replace: true });
     const jobUrl = `${window.location.origin}/?job=${jobId}#future-jobs`;
     const shareText = jobTitle ? `Check out this job: ${jobTitle}` : "Check out this job";
     if (navigator.share) {

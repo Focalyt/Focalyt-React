@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { resolveMediaUrl } from "../../utils/resolveMediaUrl";
 import { parseAddressComponents, getCoordinates, isValidPlace } from "../../utils/addressUtils";
-import { trackMetaConversion } from "../../utils/conversionTrakingRoutes";
+import { trackMetaConversion, trackPixelEvent } from "../../utils/conversionTrakingRoutes";
 
 const THUMB_FALLBACK = "/Assets/public_assets/images/newjoblisting/course_img.svg";
 
@@ -348,7 +348,7 @@ function PublicApplyModal() {
     let cancelled = false;
     const bind = () => {
       if (cancelled) return;
-      if (!window.google?.maps?.places || !addressRef.current) {
+      if (!addressRef.current || !window.google?.maps?.places?.AutocompleteSuggestion?.fetchAutocompleteSuggestions) {
         timer = window.setTimeout(bind, 200);
         return;
       }
@@ -356,18 +356,6 @@ function PublicApplyModal() {
         types: ["geocode"],
         componentRestrictions: { country: "in" },
       });
-      const hideSearchIcon = () => {
-        const widget = addressRef.current?.parentElement?.querySelector("gmp-place-autocomplete");
-        if (!widget) return false;
-        if (!widget.querySelector('[slot="input-icon"]')) {
-          const blank = document.createElement("span");
-          blank.slot = "input-icon";
-          blank.setAttribute("aria-hidden", "true");
-          widget.appendChild(blank);
-        }
-        return true;
-      };
-      if (!hideSearchIcon()) timer = window.setTimeout(hideSearchIcon, 150);
       autocomplete.addListener("place_changed", () => {
         const place = autocomplete.getPlace();
         if (!isValidPlace(place)) return;
@@ -592,6 +580,16 @@ function PublicApplyModal() {
 
     await uploadMandatoryDocs();
 
+    // Meta standard event — must run on successful submit (not as a static script tag)
+    if (localStorage.getItem("token")) {
+      await trackMetaConversion({
+        eventName: "SubmitApplication",
+        sourceUrl: window.location.href,
+      });
+    } else {
+      trackPixelEvent("SubmitApplication");
+    }
+
     setSuccess(applyRes.data.message || "Application submitted successfully.");
     setApplied(true);
     submittingRef.current = false;
@@ -711,10 +709,6 @@ function PublicApplyModal() {
       }
       if (!qualification) {
         setQualificationError("Please select your qualification.");
-        return;
-      }
-      if (!address.trim() || !latitude || !longitude || !state) {
-        setError("Please select your complete address from the suggestions.");
         return;
       }
     }
@@ -1045,7 +1039,7 @@ function PublicApplyModal() {
           </label>
 
           <label className="pam-line">
-            <span>Address <i>*</i></span>
+            <span>Address</span>
             <Field icon={MapPin}>
               <input
                 ref={addressRef}

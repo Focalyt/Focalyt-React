@@ -77,12 +77,14 @@ export function JobCard({ job, thumbUrl, bucketUrl, onPlayVideo, onShare, onLear
       </div>
 
       <div className="job-card-body">
-        <div className="job-card-title" title={job.title}>{job.title || "Job"}</div>
         {job.displayCompanyName ? (
-          <div className="job-card-company" title={job.displayCompanyName}>
-            ({job.displayCompanyName})
+          <div className="job-card-title" title={job.displayCompanyName}>
+            {job.displayCompanyName}
           </div>
         ) : null}
+        <div className="job-card-company" title={job.title || "Job"}>
+          ({job.title || "Job"})
+        </div>
 
         <div className="job-card-details">
           <div className="job-detail-cell">
@@ -1231,7 +1233,7 @@ Provide analysis in clear format.`;
       return;
     }
     const jobLinks = selectedJobsForShare.map(job => 
-      `${job.title || job.name} - ${window.location.origin}/joblisting?job=${job._id}`
+      `${job.title || job.name} - ${window.location.origin}/?job=${job._id}#future-jobs`
     ).join('\n');
     
     const shareText = `Check out these ${selectedJobsForShare.length} jobs:\n\n${jobLinks}`;
@@ -1612,11 +1614,8 @@ Provide analysis in clear format.`;
       console.warn("⚠️ Course object not found in courses array");
     }
     
-    // Same-page deep link (opens modal on /joblisting)
-    const next = new URLSearchParams(searchParams);
-    next.set("job", courseId);
-    setSearchParams(next, { replace: true });
-    const jobUrl = `${window.location.origin}/joblisting?job=${courseId}`;
+    // Deep link for home modal; backend `/` serves OG meta for crawlers.
+    const jobUrl = `${window.location.origin}/?job=${courseId}#future-jobs`;
     console.log("Share URL:", jobUrl);
     console.log("Native Share API Available:", !!navigator.share);
     
