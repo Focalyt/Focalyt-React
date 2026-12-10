@@ -89,13 +89,26 @@ router.get("/", async (req, res) => {
 			console.log("   🌐 Detected as Regular Browser");
 		}
 
-		// WhatsApp/Facebook share links use /?job= and /?course= (home deep links).
-		// Crawlers get OG HTML here so previews show job/course title + thumbnail.
-		if (isCrawler && jobShareId && ObjectId.isValid(jobShareId)) {
-			return serveHomeJobSocialPreview(req, res, jobShareId);
+		// Home deep links /?job= and /?course=
+		// Production: nginx must send social crawlers on these URLs to Node (see deploy/nginx-home-share-og.conf).
+		// Crawler → job/course OG (name + real JPEG). Browser via /api/?… → React home modal.
+		if (jobShareId && ObjectId.isValid(jobShareId)) {
+			if (isCrawler) {
+				return serveHomeJobSocialPreview(req, res, jobShareId);
+			}
+			const homeBase = (process.env.FRONTEND_URL || "https://focalyt.com").replace(/\/$/, "");
+			const redirectUrl = `${homeBase}/?job=${jobShareId}#future-jobs`;
+			console.log("🔄 Browser ?job= → React home:", redirectUrl);
+			return res.redirect(302, redirectUrl);
 		}
-		if (isCrawler && courseShareId && ObjectId.isValid(courseShareId)) {
-			return serveHomeCourseSocialPreview(req, res, courseShareId);
+		if (courseShareId && ObjectId.isValid(courseShareId)) {
+			if (isCrawler) {
+				return serveHomeCourseSocialPreview(req, res, courseShareId);
+			}
+			const homeBase = (process.env.BASE_URL).replace(/\/$/, "");
+			const redirectUrl = `${homeBase}/?course=${courseShareId}`;
+			console.log("🔄 Browser ?course= → React home:", redirectUrl);
+			return res.redirect(302, redirectUrl);
 		}
 
 		// Modify script to run after DOM is loaded and escape quotes properly
