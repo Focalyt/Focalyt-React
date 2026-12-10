@@ -31,6 +31,7 @@ const sessionAttendanceSchema = new Schema(
           enum: ['Present', 'Absent', 'Not Marked'],
           default: 'Not Marked',
         },
+        remarks: { type: String, trim: true, default: '' },
       }],
       default: undefined,
     },

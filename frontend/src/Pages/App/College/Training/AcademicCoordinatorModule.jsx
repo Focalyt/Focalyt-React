@@ -614,6 +614,8 @@ const AcademicCoordinatorMockup = () => {
   const [savingSession, setSavingSession] = useState(false);
   const [referOpen, setReferOpen] = useState(false);
   const [referSaving, setReferSaving] = useState(false);
+  const [assignTargets, setAssignTargets] = useState([]);
+  const [pickedIds, setPickedIds] = useState(() => new Set());
   const [activityTypes, setActivityTypes] = useState([]);
   const [typesLoading, setTypesLoading] = useState(true);
   const [courses, setCourses] = useState([]);
@@ -714,6 +716,7 @@ const AcademicCoordinatorMockup = () => {
           : (courseRows[0] ? String(courseRows[0]._id) : "");
         if (nextCourseId !== selectedCourseId) {
           setSelectedCourseId(nextCourseId);
+          setPickedIds(new Set());
         }
         if (nextCourseId) sessionStorage.setItem(COURSE_STORAGE_KEY, nextCourseId);
         if (!nextCourseId) {
@@ -960,10 +963,41 @@ const AcademicCoordinatorMockup = () => {
     }
   };
 
-  const referSession = async (trainer, batch) => {
+  const openAssign = (targets) => {
+    const list = (targets || []).filter((item) => item?.id);
+    if (!list.length) {
+      setToast({ type: "error", message: "Tick at least one session" });
+      return;
+    }
+    setAssignTargets(list);
+    setReferOpen(true);
+  };
+
+  const togglePicked = (id, on) => {
+    setPickedIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const togglePickedMany = (ids, on) => {
+    setPickedIds((prev) => {
+      const next = new Set(prev);
+      (ids || []).forEach((id) => {
+        if (on) next.add(id);
+        else next.delete(id);
+      });
+      return next;
+    });
+  };
+
+  const referSessions = async (trainer, batch) => {
     const token = getAuthToken();
-    if (!token || !selected?.id) {
-      setToast({ type: "error", message: "Select a session first" });
+    const list = assignTargets;
+    if (!token || !list.length) {
+      setToast({ type: "error", message: "Tick at least one session" });
       return;
     }
     if (!batch?.id) {
@@ -976,21 +1010,55 @@ const AcademicCoordinatorMockup = () => {
     }
     setReferSaving(true);
     try {
-      const keepProgress = selected.status === "In Progress" || selected.status === "Completed";
-      const saved = await patchSessionApi(token, selected.id, {
-        fieldTrainerId: trainer.id,
-        fieldTrainerName: trainer.name,
-        workflowStatus: keepProgress ? selected.status : "Assigned",
-        batch: batch.id,
-        batchCode: batch.name,
-      });
-      const mapped = mapApiSessionToUi(saved);
-      setSessions((prev) => prev.map((item) => (item.id === mapped.id ? mapped : item)));
-      setReferOpen(false);
-      setToast({ type: "success", message: `Session assigned to ${trainer.name} for ${batch.name}` });
-    } catch (err) {
-      console.error("Failed to refer session", err);
-      setToast({ type: "error", message: err.response?.data?.message || err.message || "Failed to refer session" });
+      const results = await Promise.all(list.map(async (session) => {
+        try {
+          const keepProgress = session.status === "In Progress" || session.status === "Completed";
+          const saved = await patchSessionApi(token, session.id, {
+            fieldTrainerId: trainer.id,
+            fieldTrainerName: trainer.name,
+            workflowStatus: keepProgress ? session.status : "Assigned",
+            batch: batch.id,
+            batchCode: batch.name,
+          });
+          return { ok: true, mapped: mapApiSessionToUi(saved) };
+        } catch (err) {
+          return {
+            ok: false,
+            id: session.id,
+            name: session.name || "Session",
+            message: err.response?.data?.message || err.message || "Failed to assign session",
+          };
+        }
+      }));
+      const savedRows = results.filter((row) => row.ok).map((row) => row.mapped);
+      const failed = results.filter((row) => !row.ok);
+      if (savedRows.length) {
+        const savedById = new Map(savedRows.map((row) => [row.id, row]));
+        setSessions((prev) => prev.map((item) => savedById.get(item.id) || item));
+        setPickedIds((prev) => {
+          const next = new Set(prev);
+          savedRows.forEach((row) => next.delete(row.id));
+          return next;
+        });
+      }
+      if (!failed.length) {
+        setReferOpen(false);
+        setAssignTargets([]);
+        setToast({
+          type: "success",
+          message: list.length === 1
+            ? `Session assigned to ${trainer.name} for ${batch.name}`
+            : `${savedRows.length} sessions assigned to ${trainer.name} for ${batch.name}`,
+        });
+      } else if (savedRows.length) {
+        setAssignTargets(list.filter((session) => failed.some((row) => row.id === session.id)));
+        setToast({
+          type: "error",
+          message: `Assigned ${savedRows.length} of ${list.length}. ${failed[0].name}: ${failed[0].message}`,
+        });
+      } else {
+        setToast({ type: "error", message: failed[0].message });
+      }
     } finally {
       setReferSaving(false);
     }
@@ -1098,6 +1166,10 @@ const AcademicCoordinatorMockup = () => {
   };
 
   const showNewPlan = !courseStructure.unit && !courseStructure.chapter;
+  const canAssignTrainer =
+    permissions?.permission_type === "Admin" ||
+    (permissions?.permission_type === "Custom" && permissions?.custom_permissions?.can_be_senior_trainer);
+  const pickedSessions = sessions.filter((session) => pickedIds.has(session.id));
 
   const isCustom = permissions?.permission_type === "Custom";
   const canOpenSessionScreen =
@@ -1173,7 +1245,13 @@ const AcademicCoordinatorMockup = () => {
           onNewPlan={() => openCreate(null)}
           onEdit={() => openCreate(selected)}
           onDelete={() => deleteSession(selected.id)}
-          onRefer={() => setReferOpen(true)}
+          onRefer={() => openAssign(selected ? [selected] : [])}
+          onReferPicked={() => openAssign(pickedSessions)}
+          pickedIds={pickedIds}
+          pickedCount={pickedSessions.length}
+          onTogglePick={togglePicked}
+          onTogglePickedMany={togglePickedMany}
+          canAssignTrainer={canAssignTrainer}
           permissions={permissions}
           onSetActivity={() => setModal("sessionActivity")}
           onAddTot={() => setModal("tot")}
@@ -1262,14 +1340,14 @@ const AcademicCoordinatorMockup = () => {
         />
       )}
 
-      {referOpen && selected && (
+      {referOpen && assignTargets.length > 0 && (
         <ReferSessionModal
-          session={selected}
+          sessions={assignTargets}
           courseId={selectedCourseId}
           preferredBatchId={incomingBatchId}
           saving={referSaving}
-          onClose={() => { if (!referSaving) setReferOpen(false); }}
-          onConfirm={referSession}
+          onClose={() => { if (!referSaving) { setReferOpen(false); setAssignTargets([]); } }}
+          onConfirm={referSessions}
         />
       )}
 
@@ -1300,7 +1378,8 @@ const Workspace = (props) => {
     display, distribution, search, setSearch, tree, courseStructure, showNewPlan,
     onAddUnit, onAddChapter, onAddSession, onRemoveUnit, onRemoveChapter,
     selectedId, setSelectedId, selected, activityTypes, onNewPlan, onEdit,
-    onDelete, onRefer, permissions, onSetActivity, onAddTot, onAddTlm, onManageActivities,
+    onDelete, onRefer, onReferPicked, pickedIds, pickedCount, onTogglePick, onTogglePickedMany,
+    canAssignTrainer, permissions, onSetActivity, onAddTot, onAddTlm, onManageActivities,
     onManageResources, resourceCount,
   } = props;
 
@@ -1381,6 +1460,11 @@ const Workspace = (props) => {
           onRemoveUnit={onRemoveUnit}
           onRemoveChapter={onRemoveChapter}
           activityTypes={activityTypes || []}
+          pickedIds={pickedIds}
+          onTogglePick={onTogglePick}
+          onToggleMany={onTogglePickedMany}
+          onAssignPicked={onReferPicked}
+          canAssign={canAssignTrainer}
         />
         <DetailPanel
           display={display}
@@ -1388,6 +1472,8 @@ const Workspace = (props) => {
           onEdit={onEdit}
           onDelete={onDelete}
           onRefer={onRefer}
+          onReferPicked={onReferPicked}
+          pickedCount={pickedCount}
           permissions={permissions}
           onSetActivity={onSetActivity}
           onAddTot={onAddTot}
@@ -1399,7 +1485,20 @@ const Workspace = (props) => {
   );
 };
 
-const SessionRow = ({ s, selectedId, setSelectedId, activityTypes = [] }) => {
+const TickBox = ({ checked, indeterminate = false, title, onChange }) => (
+  <input
+    type="checkbox"
+    checked={checked}
+    ref={(el) => { if (el) el.indeterminate = Boolean(indeterminate) && !checked; }}
+    title={title}
+    aria-label={title}
+    onClick={(e) => e.stopPropagation()}
+    onChange={(e) => onChange(e.target.checked)}
+    style={{ width: 16, height: 16, margin: 0, accentColor: T.coral, cursor: "pointer", flexShrink: 0 }}
+  />
+);
+
+const SessionRow = ({ s, selectedId, setSelectedId, activityTypes = [], picked = false, onTogglePick }) => {
   const isSel = selectedId === s.id;
   const barColor = activityTypes.find((a) => a.id === (s.activityIds || [])[0])?.color || T.mute;
   return (
@@ -1410,10 +1509,17 @@ const SessionRow = ({ s, selectedId, setSelectedId, activityTypes = [] }) => {
       style={{
         display: "flex", alignItems: "center", gap: 10, padding: "9px 10px 9px 8px",
         borderRadius: 10, cursor: "pointer", marginBottom: 2,
-        background: isSel ? "#fdeef1" : "transparent",
+        background: isSel ? "#fdeef1" : picked ? "#fff7f9" : "transparent",
         borderLeft: isSel ? `3px solid ${T.coral}` : "3px solid transparent",
       }}
     >
+      {onTogglePick && (
+        <TickBox
+          checked={picked}
+          title={picked ? "Untick session" : "Tick session"}
+          onChange={(on) => onTogglePick(s.id, on)}
+        />
+      )}
       <span style={{ width: 5, height: 22, borderRadius: 3, background: barColor, flexShrink: 0 }} />
       <span style={{ fontSize: 12, color: T.mute, width: 18, flexShrink: 0 }}>{s.number ? String(s.number).padStart(2, "0") : "—"}</span>
       <span style={{ fontSize: 13, fontWeight: 500, flex: 1 }}>{s.name}</span>
@@ -1488,22 +1594,40 @@ const CollapseBtn = ({ open, onClick, title, disabled = false }) => (
 const countSessions = (node) =>
   (node.sessions || []).length + (node.chapters || []).reduce((sum, c) => sum + c.sessions.length, 0);
 
+const nodeSessionIds = (node) => [
+  ...(node.sessions || []).map((session) => session.id),
+  ...(node.chapters || []).flatMap((chapter) => (chapter.sessions || []).map((session) => session.id)),
+];
+
+const pickStateFor = (ids, pickedIds) => {
+  const count = ids.filter((id) => pickedIds?.has(id)).length;
+  return {
+    checked: ids.length > 0 && count === ids.length,
+    indeterminate: count > 0 && count < ids.length,
+  };
+};
+
 const TocPanel = ({
   display, tree, courseStructure, searching, selectedId, setSelectedId, onCreateFirst,
   onAddUnit, onAddChapter, onAddSession, onRemoveUnit, onRemoveChapter, activityTypes = [],
+  pickedIds, onTogglePick, onToggleMany, onAssignPicked, canAssign = false,
 }) => {
   const [collapsed, setCollapsed] = useState({});
   const hasUnits = courseStructure?.unit === true;
   const hasChapters = courseStructure?.chapter === true;
   const empty = tree.length === 0;
 
+  // Units and chapters start collapsed. `false` means the user expanded that row.
+  // The "|" bucket has no header of its own, so it stays open and its chapters collapse instead.
   // While searching, everything stays open so matches are never hidden.
-  const isCollapsed = (key) => !searching && Boolean(collapsed[key]);
-  const toggleCollapsed = (key) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+  const rowIsCollapsed = (key) => key !== "|" && collapsed[key] !== false;
+  const isCollapsed = (key) => !searching && rowIsCollapsed(key);
+  const toggleCollapsed = (key) =>
+    setCollapsed((prev) => ({ ...prev, [key]: prev[key] === false }));
   const allKeys = tree.flatMap((u) => [u.key, ...u.chapters.map((c) => `${u.key}::${c.key}`)]);
-  const allCollapsed = allKeys.length > 0 && allKeys.every((k) => collapsed[k]);
+  const allCollapsed = allKeys.length > 0 && allKeys.every(rowIsCollapsed);
   const toggleAll = () =>
-    setCollapsed(allCollapsed ? {} : Object.fromEntries(allKeys.map((k) => [k, true])));
+    setCollapsed(Object.fromEntries(allKeys.map((k) => [k, !allCollapsed])));
   const topAddLabel = hasUnits ? "+ Unit" : hasChapters ? "+ Chapter" : null;
 
   const handleTopAdd = () => {
@@ -1532,6 +1656,15 @@ const TocPanel = ({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
         <div style={{ ...display, fontSize: 15, fontWeight: 700 }}>Syllabus</div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {canAssign && pickedIds?.size > 0 && (
+            <button
+              type="button"
+              onClick={onAssignPicked}
+              style={{ height: 30, padding: "0 12px", borderRadius: 999, border: "none", background: T.coral, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+            >
+              Assign {pickedIds.size}
+            </button>
+          )}
           {!empty && !searching && allKeys.length > 0 && (
             <button
               type="button"
@@ -1571,10 +1704,20 @@ const TocPanel = ({
           {tree.map((unit) => {
             const isVirtual = unit.key === "|";
             const unitEmpty = unit.sessions.length === 0 && unit.chapters.length === 0;
+            const unitIds = nodeSessionIds(unit);
+            const unitPick = pickStateFor(unitIds, pickedIds);
             return (
               <div key={unit.key} style={{ marginBottom: 8 }}>
                 {!isVirtual ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "10px 0 4px", borderTop: `1px solid ${T.line}`, paddingTop: 10 }}>
+                    {canAssign && unitIds.length > 0 && (
+                      <TickBox
+                        checked={unitPick.checked}
+                        indeterminate={unitPick.indeterminate}
+                        title={unitPick.checked ? "Untick unit sessions" : "Tick unit sessions"}
+                        onChange={(on) => onToggleMany(unitIds, on)}
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={() => toggleCollapsed(unit.key)}
@@ -1610,8 +1753,18 @@ const TocPanel = ({
                   </div>
                 ) : (
                   hasUnits && unit.sessions.length > 0 && (
-                    <div style={{ fontSize: 11, fontWeight: 700, color: T.mute, textTransform: "uppercase", letterSpacing: 0.3, margin: "6px 0" }}>
-                      Sessions without unit
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0" }}>
+                      {canAssign && (
+                        <TickBox
+                          checked={unitPick.checked}
+                          indeterminate={unitPick.indeterminate}
+                          title={unitPick.checked ? "Untick sessions" : "Tick sessions"}
+                          onChange={(on) => onToggleMany(unit.sessions.map((session) => session.id), on)}
+                        />
+                      )}
+                      <div style={{ fontSize: 11, fontWeight: 700, color: T.mute, textTransform: "uppercase", letterSpacing: 0.3 }}>
+                        Sessions without unit
+                      </div>
                     </div>
                   )
                 )}
@@ -1619,16 +1772,34 @@ const TocPanel = ({
                 {!isCollapsed(unit.key) && unit.sessions.length > 0 && (
                   <div style={{ paddingLeft: isVirtual ? 0 : 10 }}>
                     {unit.sessions.map((s) => (
-                      <SessionRow key={s.id} s={s} selectedId={selectedId} setSelectedId={setSelectedId} activityTypes={activityTypes} />
+                      <SessionRow
+                        key={s.id}
+                        s={s}
+                        selectedId={selectedId}
+                        setSelectedId={setSelectedId}
+                        activityTypes={activityTypes}
+                        picked={Boolean(pickedIds?.has(s.id))}
+                        onTogglePick={canAssign ? onTogglePick : undefined}
+                      />
                     ))}
                   </div>
                 )}
 
                 {!isCollapsed(unit.key) && unit.chapters.map((chapter) => {
                   const chapterKey = `${unit.key}::${chapter.key}`;
+                  const chapterIds = chapter.sessions.map((session) => session.id);
+                  const chapterPick = pickStateFor(chapterIds, pickedIds);
                   return (
                     <div key={chapter.key} style={{ paddingLeft: isVirtual ? 0 : 10, marginBottom: 4 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "4px 0" }}>
+                        {canAssign && chapterIds.length > 0 && (
+                          <TickBox
+                            checked={chapterPick.checked}
+                            indeterminate={chapterPick.indeterminate}
+                            title={chapterPick.checked ? "Untick chapter sessions" : "Tick chapter sessions"}
+                            onChange={(on) => onToggleMany(chapterIds, on)}
+                          />
+                        )}
                         <button
                           type="button"
                           onClick={() => toggleCollapsed(chapterKey)}
@@ -1661,7 +1832,15 @@ const TocPanel = ({
                           <div style={mutedNote}>No sessions yet. Use Add session to add one.</div>
                         ) : (
                           chapter.sessions.map((s) => (
-                            <SessionRow key={s.id} s={s} selectedId={selectedId} setSelectedId={setSelectedId} activityTypes={activityTypes} />
+                            <SessionRow
+                              key={s.id}
+                              s={s}
+                              selectedId={selectedId}
+                              setSelectedId={setSelectedId}
+                              activityTypes={activityTypes}
+                              picked={Boolean(pickedIds?.has(s.id))}
+                              onTogglePick={canAssign ? onTogglePick : undefined}
+                            />
                           ))
                         )}
                       </div>
@@ -1683,9 +1862,18 @@ const TocPanel = ({
   );
 };
 
-const ReferSessionModal = ({ session, courseId, preferredBatchId = "", saving, onClose, onConfirm }) => {
-  const [trainerId, setTrainerId] = useState(session.fieldTrainerId || "");
-  const [batchId, setBatchId] = useState(preferredBatchId || session.batch || "");
+const ReferSessionModal = ({ sessions = [], courseId, preferredBatchId = "", saving, onClose, onConfirm }) => {
+  const list = (sessions || []).filter((item) => item?.id);
+  const session = list[0] || {};
+  const many = list.length > 1;
+  const sharedTrainerId = list.length > 0 && list.every((item) => item.fieldTrainerId && item.fieldTrainerId === list[0].fieldTrainerId)
+    ? list[0].fieldTrainerId
+    : "";
+  const sharedBatch = list.length > 0 && list.every((item) => item.batch && item.batch === list[0].batch)
+    ? list[0].batch
+    : "";
+  const [trainerId, setTrainerId] = useState(sharedTrainerId);
+  const [batchId, setBatchId] = useState(preferredBatchId || sharedBatch);
   const [trainers, setTrainers] = useState([]);
   const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -1710,7 +1898,7 @@ const ReferSessionModal = ({ session, courseId, preferredBatchId = "", saving, o
         setTrainers(rows);
         setTrainerId((current) => {
           if (rows.some((item) => item.id === current)) return current;
-          if (rows.some((item) => item.id === session.fieldTrainerId)) return session.fieldTrainerId;
+          if (rows.some((item) => item.id === sharedTrainerId)) return sharedTrainerId;
           return "";
         });
       } catch (err) {
@@ -1725,7 +1913,7 @@ const ReferSessionModal = ({ session, courseId, preferredBatchId = "", saving, o
     };
     load();
     return () => { cancelled = true; };
-  }, [batchId, session.fieldTrainerId]);
+  }, [batchId, sharedTrainerId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1743,7 +1931,7 @@ const ReferSessionModal = ({ session, courseId, preferredBatchId = "", saving, o
             : "";
           if (preferred) return preferred;
           if (rows.some((item) => item.id === current)) return current;
-          return session.batch && rows.some((item) => item.id === session.batch) ? session.batch : "";
+          return sharedBatch && rows.some((item) => item.id === sharedBatch) ? sharedBatch : "";
         });
       } catch (err) {
         console.error("Failed to load batches", err);
@@ -1754,18 +1942,31 @@ const ReferSessionModal = ({ session, courseId, preferredBatchId = "", saving, o
     };
     load();
     return () => { cancelled = true; };
-  }, [courseId, session.batch, preferredBatchId]);
+  }, [courseId, sharedBatch, preferredBatchId]);
 
   return (
     <ModalShell onClose={onClose} width={480}>
       <div style={{ padding: "18px 20px", borderBottom: `1px solid ${T.line}`, flexShrink: 0 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: T.coral, textTransform: "uppercase" }}>Assign session</div>
-        <div style={{ fontSize: 18, fontWeight: 700, color: T.ink, marginTop: 4 }}>
-          {session.number ? `Session ${session.number}` : "Session"} · {session.name || "Untitled session"}
+        <div style={{ fontSize: 12, fontWeight: 700, color: T.coral, textTransform: "uppercase" }}>
+          {many ? "Assign sessions" : "Assign session"}
         </div>
-        {(session.unit || session.chapter) && (
+        <div style={{ fontSize: 18, fontWeight: 700, color: T.ink, marginTop: 4 }}>
+          {many
+            ? `${list.length} sessions`
+            : `${session.number ? `Session ${session.number}` : "Session"} · ${session.name || "Untitled session"}`}
+        </div>
+        {!many && (session.unit || session.chapter) && (
           <div style={{ fontSize: 12, color: T.mute, marginTop: 4 }}>
             {[session.unit, session.chapter].filter(Boolean).join("  ›  ")}
+          </div>
+        )}
+        {many && (
+          <div className="ac-scroll" style={{ maxHeight: 120, overflow: "auto", marginTop: 8 }}>
+            {list.map((item) => (
+              <div key={item.id} style={{ fontSize: 12, color: T.mute, padding: "2px 0" }}>
+                {[item.unit, item.chapter, item.number ? `Session ${item.number}` : "", item.name].filter(Boolean).join(" · ")}
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -1811,7 +2012,9 @@ const ReferSessionModal = ({ session, courseId, preferredBatchId = "", saving, o
         )}
         <div style={{ background: T.page, borderRadius: 12, padding: "10px 12px", fontSize: 13, color: T.ink }}>
           {chosen && batch
-            ? <>Assigning <strong>{session.name || "this session"}</strong> of batch <strong>{batch.name}</strong> to trainer <strong>{chosen.name}</strong>.</>
+            ? many
+              ? <>Assigning <strong>{list.length} sessions</strong> of batch <strong>{batch.name}</strong> to trainer <strong>{chosen.name}</strong>.</>
+              : <>Assigning <strong>{session.name || "this session"}</strong> of batch <strong>{batch.name}</strong> to trainer <strong>{chosen.name}</strong>.</>
             : batchLocked
               ? "This batch is fixed. Choose the trainer already assigned on it."
               : "Choose the batch, then the trainer already assigned on that batch."}
@@ -1827,14 +2030,14 @@ const ReferSessionModal = ({ session, courseId, preferredBatchId = "", saving, o
           onClick={() => onConfirm(chosen, batch)}
           style={{ flex: 1, height: 40, borderRadius: 12, border: "none", background: chosen && batch ? T.coral : T.page, color: chosen && batch ? "#fff" : T.mute, fontWeight: 700, cursor: chosen && batch ? "pointer" : "not-allowed" }}
         >
-          {saving ? "Assigning..." : "Assign session"}
+          {saving ? "Assigning..." : many ? `Assign ${list.length} sessions` : "Assign session"}
         </button>
       </div>
     </ModalShell>
   );
 };
 
-const DetailPanel = ({ display, session, onEdit, onDelete, onRefer, permissions, onSetActivity, onAddTot, onAddTlm, activityTypes }) => {
+const DetailPanel = ({ display, session, onEdit, onDelete, onRefer, onReferPicked, pickedCount = 0, permissions, onSetActivity, onAddTot, onAddTlm, activityTypes }) => {
   if (!session) {
     return (
       <div style={{ background: "#fff", border: `1px solid ${T.line}`, borderRadius: 16, padding: 30, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: 260, textAlign: "center" }}>
@@ -2009,10 +2212,10 @@ const DetailPanel = ({ display, session, onEdit, onDelete, onRefer, permissions,
         {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_senior_trainer)) || permissions?.permission_type === 'Admin') && (
               <button
               type="button"
-              onClick={onRefer}
-              style={{ flex: 1, height: 40, borderRadius: 12, border: `1px solid ${T.line}`, background: "#fff", color: T.ink, fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+              onClick={pickedCount > 0 ? onReferPicked : onRefer}
+              style={{ flex: 1, height: 40, borderRadius: 12, border: `1px solid ${T.line}`, background: pickedCount > 0 ? T.coral : "#fff", color: pickedCount > 0 ? "#fff" : T.ink, fontSize: 13, fontWeight: 600, cursor: "pointer" }}
             >
-              Assign
+              {pickedCount > 0 ? `Assign ${pickedCount}` : "Assign"}
             </button>
               )}
         

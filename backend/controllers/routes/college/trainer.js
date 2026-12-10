@@ -1286,6 +1286,7 @@ const mapAttendanceRowForClient = (record) => {
 				startTime: period.startTime || '',
 				endTime: period.endTime || '',
 				status: period.status || 'Not Marked',
+				remarks: period.status === 'Absent' ? (period.remarks || '') : '',
 			}))
 			: [],
 	};
@@ -1295,12 +1296,16 @@ const normalizeAttendancePeriods = (periods) => {
 	if (!Array.isArray(periods)) return [];
 	const allowed = ['Present', 'Absent', 'Not Marked'];
 	return periods
-		.map((period) => ({
-			name: String(period?.name || '').trim(),
-			startTime: String(period?.startTime || '').trim(),
-			endTime: String(period?.endTime || '').trim(),
-			status: allowed.includes(period?.status) ? period.status : 'Not Marked',
-		}))
+		.map((period) => {
+			const status = allowed.includes(period?.status) ? period.status : 'Not Marked';
+			return {
+				name: String(period?.name || '').trim(),
+				startTime: String(period?.startTime || '').trim(),
+				endTime: String(period?.endTime || '').trim(),
+				status,
+				remarks: status === 'Absent' ? String(period?.remarks || '').trim() : '',
+			};
+		})
 		.filter((period) => period.name);
 };
 
@@ -1429,6 +1434,30 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 			return res.status(400).json({
 				status: false,
 				message: 'One or more students do not belong to this batch',
+			});
+		}
+
+		const isMarkedStatus = (status) => status === 'Present' || status === 'Absent';
+		const unmarkedNames = [];
+		rows.forEach((row) => {
+			const appliedCourseId = String(row.appliedCourseId || row.id);
+			const periods = normalizeAttendancePeriods(row.periods);
+			const fullyMarked = periods.length
+				? periods.every((period) => isMarkedStatus(period.status))
+				: isMarkedStatus(row.status);
+			if (!fullyMarked) {
+				const enrollment = enrollmentById.get(appliedCourseId);
+				unmarkedNames.push(enrollment?._candidate?.name || 'A student');
+			}
+		});
+		if (unmarkedNames.length) {
+			const preview = unmarkedNames.slice(0, 3).join(', ');
+			const extra = unmarkedNames.length > 3 ? ` and ${unmarkedNames.length - 3} more` : '';
+			return res.status(400).json({
+				status: false,
+				message: unmarkedNames.length === 1
+					? `${preview} must be marked Present or Absent before saving.`
+					: `Mark every student as Present or Absent before saving. Still not marked: ${preview}${extra}.`,
 			});
 		}
 
