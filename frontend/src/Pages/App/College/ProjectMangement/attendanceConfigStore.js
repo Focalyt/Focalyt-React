@@ -87,7 +87,7 @@ export const applyBatchConfigToRows = (rows, config) => {
     const periods = config.slots.map((slot) => {
       const saved = previous.find((period) => period.name === slot.name);
       const status = saved?.status === 'Present' || saved?.status === 'Absent' ? saved.status : 'Not Marked';
-      return { ...slot, status };
+      return { ...slot, status, remarks: status === 'Absent' ? (saved?.remarks || '') : '' };
     });
     const anyMarked = periods.some((period) => period.status === 'Present' || period.status === 'Absent');
     return {
