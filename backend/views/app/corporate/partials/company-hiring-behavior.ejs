@@ -112,9 +112,12 @@
 
   document.addEventListener('click', (event) => {
     const button = event.target.closest('.company-hiring-open');
-    if (!button || !button.dataset.candidateId) return;
+    if (!button) return;
+    const trigger = button.dataset.candidateId ? button
+      : button.closest('.company-student-card')?.querySelector('.company-student-approval-edit');
+    if (!trigger?.dataset.candidateId) return;
     event.preventDefault();
-    openHiring(button);
+    openHiring(trigger);
   });
 })();
 </script> 

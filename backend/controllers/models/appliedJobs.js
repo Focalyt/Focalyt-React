@@ -84,6 +84,7 @@ const appliedJobsSchema = new Schema(
         createdAt: { type: Date, default: Date.now },
         completedAt: { type: Date },
         completedBy: { type: ObjectId, ref: "User" },
+        googleCalendarEventId: { type: String, default: "" },
       },
     ],
     logs: [

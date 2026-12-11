@@ -1,78 +1,35 @@
 <% include ./partials/header %>
-<body class="vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static" data-open="click" data-menu="vertical-menu-modern" data-col="2-columns">
+<body class="recruiter-dashboard vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static" data-open="click" data-menu="vertical-menu-modern" data-col="2-columns">
   <% include ./partials/navbar %>
   <% include ./partials/leftpane %>
   <div class="app-content content">
     <div class="content-wrapper">
       <main class="content-body">
-        <!-- <div class="recruiter-head">
-          <div><div class="recruiter-eyebrow">FOCALYT RECRUITER WORKSPACE</div><h1>Find the right talent. Build your team.</h1><p>Welcome back, <%= company?.name || 'hiring team' %>. Your hiring workspace is ready.</p></div>
-          <span class="recruiter-badge recruiter-badge-gray">Company account</span>
-        </div> -->
-        <!-- <section class="recruiter-searchhero" aria-labelledby="talent-search-heading">
-          <h2 id="talent-search-heading">Who are you looking to hire?</h2>
-          <span class="recruiter-muted">Search your talent pool by qualification, experience and preferred location.</span>
-          <form class="recruiter-searchbar" method="GET" action="<%= process.env.MIPIE_BACKEND_URL %>/company/list-candidates">
-            <select name="highestqualification" aria-label="Candidate qualification"><option value="">All qualifications</option><% qualifications.forEach(function(q) { %><option value="<%= q._id %>"><%= q.name %></option><% }); %></select>
-            <select name="experience" aria-label="Minimum experience"><option value="">All experience</option><option value="0">Fresher</option><option value="1">1+ years</option><option value="3">3+ years</option><option value="5">5+ years</option></select>
-            <button class="btn btn-primary" type="submit">Search candidates</button>
-          </form>
-          <div class="recruiter-quicksearch"><span class="recruiter-muted">Quick searches:</span><a href="<%= process.env.MIPIE_BACKEND_URL %>/company/list-candidates?experience=0">Freshers</a><span class="recruiter-muted">&middot;</span><a href="<%= process.env.MIPIE_BACKEND_URL %>/company/list-candidates?experience=3">Experienced talent</a><span class="recruiter-muted">&middot;</span><a href="<%= process.env.MIPIE_BACKEND_URL %>/company/nearbyCandidates">Candidates near me</a></div>
-        </section> -->
-        <!-- <section class="recruiter-stats" aria-label="Hiring overview">
-          <% [
-            ['Active jobs', vacancyCount || 0, 'Manage job postings', '/list/jobs'],
-            ['Job responses', applicationCount || 0, 'Review applications', '/interested-candidates'],
-            ['Shortlisted', shortlistedCandidates || 0, 'Move hiring forward', '/candidate/shortlisted'],
-            ['Available credits', company?.creditLeft || 0, 'View your profile', '/myProfile']
-          ].forEach(function(stat) { %>
-            <div class="card recruiter-stat"><span class="recruiter-muted"><%= stat[0] %></span><strong><%= stat[1] %></strong><a href="<%= process.env.MIPIE_BACKEND_URL %>/company<%= stat[3] %>"><%= stat[2] %> &rarr;</a></div>
-          <% }); %>
-        </section> -->
-        <% if (false) { %>
-        <div class="recruiter-two">
-          <section class="card recruiter-panel">
-            <div class="recruiter-bar"><h2>Active jobs &amp; responses</h2><a href="<%= process.env.MIPIE_BACKEND_URL %>/company/list/jobs">View all jobs &rarr;</a></div>
-            <% if (jobs.length) { jobs.slice(0, 5).forEach(function(job) { %>
-              <div class="recruiter-jobrow"><div><h3><%= job.title || 'Job requirement' %></h3><p>Review this requirement and its hiring details.</p><span class="recruiter-badge">Active</span></div><a class="btn btn-outline-primary btn-sm" href="<%= process.env.MIPIE_BACKEND_URL %>/company/jobs/<%= job._id %>">View job &rarr;</a></div>
-            <% }); } else { %>
-              <div class="recruiter-empty"><i class="feather icon-file-text" aria-hidden="true"></i><h3>Your next hire starts here</h3><p>Post a requirement to start receiving applications.</p><a class="btn btn-primary" href="<%= process.env.MIPIE_BACKEND_URL %>/company/addjobs">+ Post a job</a></div>
-            <% } %>
-          </section>
-          <div>
-            <section class="card recruiter-panel">
-              <div class="recruiter-bar"><h2>Ongoing hiring</h2><a href="<%= process.env.MIPIE_BACKEND_URL %>/company/onGoingHiring">View all &rarr;</a></div>
-              <% if (ongoingCandidates.length) { ongoingCandidates.forEach(function(item) { if (!item.candidate) return; %>
-                <div class="recruiter-hiring-row"><span class="recruiter-avatar"><%= (item.candidate.name || 'C').trim().slice(0, 1).toUpperCase() %></span><div><h3><a href="<%= process.env.MIPIE_BACKEND_URL %>/company/newcandidate/<%= item.candidate._id %>"><%= item.candidate.name || 'Candidate' %></a></h3><span class="recruiter-badge recruiter-badge-gray"><%= item.status || 'In progress' %></span></div></div>
-              <% }); } else { %><div class="recruiter-empty"><i class="feather icon-users" aria-hidden="true"></i>No candidates in ongoing hiring yet.</div><% } %>
-            </section>
-          </div>
-        </div>
-        <% } %>
-        <!-- <section class="card recruiter-panel"><h3 style="font-size:15px">Your recruitment plan</h3><p class="recruiter-muted"><strong style="font-size:25px;color:var(--recruiter-ink)"><%= company?.creditLeft || 0 %></strong> credits available</p><p class="recruiter-muted" style="font-size:12px">Keep your company profile up to date to help candidates get to know your team.</p><a class="btn btn-outline-primary btn-sm" href="<%= process.env.MIPIE_BACKEND_URL %>/company/myProfile">View company profile &rarr;</a></section> -->
         <section class="corp-app-filter" aria-labelledby="recent-applications-heading">
           <form class="corp-app-filter__bar" id="corpAppFilters" method="GET" action="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">
             <input type="hidden" name="date" id="corpDate" value="<%= filters.date %>">
             <input type="hidden" name="status" id="corpStatus" value="<%= filters.status %>">
             <div class="corp-app-filter__lead">
               <div class="corp-app-filter__title-row">
-                <h2 id="recent-applications-heading">Recent applications</h2>
-                <a class="corp-app-filter__viewall" href="<%= process.env.MIPIE_BACKEND_URL %>/company/interested-candidates">View all</a>
+                <h2 id="recent-applications-heading"><i class="feather icon-file-text" aria-hidden="true"></i> Recent applications</h2>
+                <a class="corp-app-filter__viewall" href="<%= process.env.MIPIE_BACKEND_URL %>/company/interested-candidates">View all <i class="feather icon-chevron-right" aria-hidden="true"></i></a>
               </div>
               <div class="corp-app-filter__pills">
-                <% [
-                  ['today', 'Today'],
-                  ['yesterday', 'Yesterday'],
-                  ['prev3days', 'Previous 3 days'],
-                  ['thisMonth', 'This month']
-                ].forEach(function(item) { %>
-                  <button type="button" class="corp-app-filter__pill<%= filters.date === item[0] ? ' is-active' : '' %>" data-date="<%= item[0] %>"><%= item[1] %></button>
-                <% }); %>
+                <div class="corp-app-filter__presets" role="group" aria-label="Application date presets">
+                  <% [
+                    ['today', 'Today'],
+                    ['yesterday', 'Yesterday'],
+                    ['prev3days', 'Previous 3 days'],
+                    ['thisMonth', 'This month']
+                  ].forEach(function(item) { %>
+                    <button type="button" class="corp-app-filter__pill<%= filters.date === item[0] ? ' is-active' : '' %>" data-date="<%= item[0] %>" aria-pressed="<%= filters.date === item[0] %>"><%= item[1] %></button>
+                  <% }); %>
+                </div>
                 <div class="corp-app-filter__range">
                   <button type="button" class="corp-app-filter__pill<%= filters.date === 'custom' ? ' is-active' : '' %>" id="corpRangeToggle" aria-expanded="false" aria-controls="corpRangeDropdown">
-                    <i class="fas fa-calendar-alt" aria-hidden="true"></i>
+                    <i class="feather icon-calendar" aria-hidden="true"></i>
                     Date range
-                    <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                    <i class="feather icon-chevron-down" aria-hidden="true"></i>
                   </button>
                   <div class="corp-app-filter__dropdown" id="corpRangeDropdown" hidden>
                     <div class="corp-app-filter__dropdown-title">Date range</div>
@@ -88,9 +45,13 @@
                 <% } %>
               </div>
             </div>
-            <div class="corp-app-filter__dropdowns">
+            <% const hasFieldFilters = Boolean(filters.qualification || filters.experience || filters.job); %>
+            <button class="corp-app-filter__pill corp-app-filter__toggle" type="button" aria-controls="corpDashboardFields" aria-expanded="<%= hasFieldFilters %>">
+              <i class="feather icon-sliders" aria-hidden="true"></i> Filters <i class="feather icon-chevron-down" aria-hidden="true"></i>
+            </button>
+            <div class="corp-app-filter__dropdowns" id="corpDashboardFields">
               <div class="corp-app-filter__item">
-                <label class="corp-app-filter__label" for="corpQualification"><i class="fas fa-graduation-cap" aria-hidden="true"></i> Qualification</label>
+                <label class="corp-app-filter__label" for="corpQualification"><i class="feather icon-award" aria-hidden="true"></i> Qualification</label>
                 <select id="corpQualification" name="qualification" aria-label="Qualification">
                   <option value="">All</option>
                   <% qualifications.forEach(function(item) { %>
@@ -99,7 +60,7 @@
                 </select>
               </div>
               <div class="corp-app-filter__item">
-                <label class="corp-app-filter__label" for="corpExperience"><i class="fas fa-briefcase" aria-hidden="true"></i> Experience</label>
+                <label class="corp-app-filter__label" for="corpExperience"><i class="feather icon-briefcase" aria-hidden="true"></i> Experience</label>
                 <select id="corpExperience" name="experience" aria-label="Experience">
                   <option value="">All</option>
                   <% [['0', 'Fresher'], ['1', '1+ years'], ['3', '3+ years'], ['5', '5+ years']].forEach(function(item) { %>
@@ -108,24 +69,23 @@
                 </select>
               </div>
               <div class="corp-app-filter__item corp-app-filter__item--job">
-                <label class="corp-app-filter__label" for="corpActiveJob"><i class="fas fa-file-alt" aria-hidden="true"></i> Active jobs</label>
+                <label class="corp-app-filter__label" for="corpActiveJob"><i class="feather icon-file-text" aria-hidden="true"></i> Active jobs</label>
                 <select id="corpActiveJob" name="job" aria-label="Active jobs">
                   <option value="">All</option>
                   <% jobs.forEach(function(job) { %>
-                    <option value="<%= job._id %>"<%= String(filters.job) === String(job._id) ? ' selected' : '' %>><%= job.title || 'Job requirement' %></option>
+                    <option value="<%= job._id %>"<%= String(filters.job) === String(job._id) ? ' selected' : '' %>><%= job.label || job.title || 'Job requirement' %></option>
                   <% }); %>
                 </select>
               </div>
             </div>
           </form>
-          <div class="corp-app-filter__spacer" id="corpAppFilterSpacer" aria-hidden="true"></div>
           <section class="corp-perf" aria-label="Performance">
-            <span class="corp-perf__label">Performance</span>
+            <h2 class="corp-perf__label"><i class="feather icon-bar-chart-2" aria-hidden="true"></i> Performance</h2>
             <div class="corp-perf__chips">
-              <button type="button" class="corp-perf__chip<%= filters.status ? '' : ' is-active' %>" data-status="">All (<%= performanceTotal || 0 %>)</button>
+              <button type="button" class="corp-perf__chip<%= filters.status ? '' : ' is-active' %>" data-status="" aria-pressed="<%= !filters.status %>">All (<%= performanceTotal || 0 %>)</button>
               <% (performanceChips || []).forEach(function(chip) { %>
                 <% const chipTitle = String(chip.title || 'Status'); %>
-                <button type="button" class="corp-perf__chip<%= filters.status === chip._id ? ' is-active' : '' %>" data-status="<%= chip._id %>"><%= chipTitle === chipTitle.toUpperCase() ? chipTitle.charAt(0) + chipTitle.slice(1).toLowerCase() : chipTitle %> (<%= chip.count || 0 %>)</button>
+                <button type="button" class="corp-perf__chip<%= filters.status === chip._id ? ' is-active' : '' %>" data-status="<%= chip._id %>" aria-pressed="<%= filters.status === chip._id %>"><%= chipTitle === chipTitle.toUpperCase() ? chipTitle.charAt(0) + chipTitle.slice(1).toLowerCase() : chipTitle %> (<%= chip.count || 0 %>)</button>
               <% }); %>
               <% if (!(performanceChips || []).length) { %>
                 <span class="corp-perf__empty">No statuses yet. Add them from Status.</span>
@@ -133,7 +93,7 @@
             </div>
           </section>
           <script type="application/json" id="corp-hiring-options"><%- JSON.stringify({
-            jobs: (jobs || []).map(function (job) { return { id: String(job._id), title: job.title || 'Job' }; }),
+            jobs: (jobs || []).map(function (job) { return { id: String(job._id), title: job.label || job.title || 'Job' }; }),
             people: (company.companyExecutives || []).map(function (person) { return { id: String(person._id), name: person.name || 'Executive' }; })
           }).replace(/</g, '\\u003c') %></script>
           <div class="company-student-list">
@@ -149,6 +109,7 @@
                 qualification: application._candidate?.highestQualification?.name,
                 stage: application.hiringStatus?.status || 'Interested',
                 hiringEditable: true,
+                dashboardActions: true,
                 hiringStatusValue: String(application.hiringStatus?.status || '').toLowerCase(),
                 hiringJob: application.hiringStatus?.job || application._job?._id || '',
                 hiringDate: application.hiringDate || '',
@@ -219,347 +180,12 @@
             </div>
           <% } %>
         </section>
-        <style>
-          body:has(.recruiter-sidebar):has(.corp-app-filter) .app-content.content { padding-top: 0 !important; }
-          .corp-app-filter {
-            margin-bottom: 8px;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif;
-            -webkit-font-smoothing: antialiased;
-            -moz-osx-font-smoothing: grayscale;
-          }
-          .corp-app-filter__spacer { height: 128px; }
-          .corp-app-filter__bar {
-            display: flex;
-            align-items: flex-end;
-            justify-content: space-between;
-            gap: 20px;
-            background: #fff;
-            border: 0;
-            border-radius: 0;
-            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-            position: fixed;
-            top: var(--recruiter-header-height);
-            left: calc(220px + 36px + max(0px, (100vw - 220px - 72px - 1500px) / 2));
-            width: min(1500px, calc(100vw - 220px - 88px));
-            z-index: 1025;
-            padding: 8px 28px;
-            margin: 0;
-            font-family: inherit;
-          }
-          .corp-app-filter__lead { flex: 1 1 auto; min-width: 0; padding-left: 0; }
-          .corp-app-filter__title-row { display: flex; align-items: baseline; justify-content: flex-start; gap: 10px; margin-bottom: 4px; }
-          body:has(.recruiter-sidebar) .corp-app-filter__title-row h2 { margin: 0; font-size: 1.1rem; font-weight: 700; color: #212529; line-height: 1.2; font-family: inherit; }
-          .corp-app-filter__viewall { font-size: 12px; font-weight: 600; white-space: nowrap; }
-          .corp-app-filter__pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
-          .corp-app-filter__pill {
-            display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-            height: 26px; padding: 0 10px; border: 1.5px solid #e5e7eb; border-radius: 999px;
-            background: #fff; color: #4b5563; font-size: 12px; font-weight: 600; line-height: 1;
-            white-space: nowrap; cursor: pointer; text-decoration: none; box-shadow: none;
-            font-family: inherit;
-          }
-          .corp-app-filter__pill:hover { border-color: rgba(250, 85, 121, 0.45); color: rgb(250, 85, 121); background: rgba(250, 85, 121, 0.06); text-decoration: none; }
-          .corp-app-filter__pill.is-active { background: #fc567b; border-color: rgb(250, 85, 121); color: #fff; box-shadow: 0 2px 8px rgba(250, 85, 121, 0.22); }
-          .corp-app-filter__pill--clear { border-color: #fca5a5; color: #dc2626; }
-          .corp-app-filter__pill--clear:hover { background: #fef2f2; color: #b91c1c; }
-          .corp-app-filter__range { position: relative; }
-          .corp-app-filter__dropdown {
-            position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 280px;
-            padding: 12px; background: #fff; border: 1px solid #e8eaed; border-radius: 12px;
-            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
-          }
-          .corp-app-filter__dropdown[hidden] { display: none; }
-          .corp-app-filter__dropdown-title { font-size: 12px; font-weight: 700; color: #1f2937; margin-bottom: 8px; }
-          .corp-app-filter__dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-          body:has(.recruiter-sidebar) .corp-app-filter__dates label { display: grid; gap: 4px; margin: 0; font-size: 11px; font-weight: 600; color: #6b7280; }
-          .corp-app-filter__dates input { height: 34px; border: 1.5px solid #e8eaed; border-radius: 8px; padding: 0 8px; font-size: 12px; color: #1f2937; background: #f9fafb; }
-          .corp-app-filter__apply { width: 100%; margin-top: 10px; height: 32px; border: 0; border-radius: 8px; background: #fc567b; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
-          .corp-app-filter__dropdowns {
-            display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: flex-end; justify-content: flex-end;
-            gap: 12px; width: auto;
-          }
-          .corp-app-filter__item { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 0 0 auto; width: 132px; max-width: none; }
-          .corp-app-filter__item--job { width: 180px; max-width: none; flex: 0 0 auto; }
-          body:has(.recruiter-sidebar) .corp-app-filter__label {
-            margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase;
-            color: #6b7280; line-height: 1.2; white-space: nowrap; overflow: visible; text-overflow: clip;
-            font-family: inherit;
-          }
-          .corp-app-filter__label i { margin-right: 4px; color: rgb(250, 85, 121); font-size: 11px; }
-          .corp-app-filter__item select {
-            width: 100%; height: 30px; padding: 4px 22px 4px 10px; border: 1.5px solid #e8eaed; border-radius: 8px;
-            background-color: #f9fafb; color: #1f2937; font-size: 12px; font-weight: 600; line-height: 1.3; cursor: pointer;
-            font-family: inherit;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); appearance: none;
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16'%3E%3Cpath fill='%236b7280' d='M4.427 6.427l3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.396 6H4.604a.25.25 0 0 0-.177.427z'/%3E%3C/svg%3E");
-            background-repeat: no-repeat; background-position: right 5px center; background-size: 10px;
-          }
-          .corp-app-filter__item select:hover { border-color: rgba(250, 85, 121, 0.4); background-color: #fff; }
-          .corp-app-filter__item select:focus { outline: none; border-color: rgb(250, 85, 121); background-color: #fff; box-shadow: 0 0 0 3px rgba(250, 85, 121, 0.14); }
-          .corp-app-filter .company-student-list { padding: 0; }
-          .corp-perf { position: relative; border: 1px solid #dee2e6; border-radius: 8px; background: #fff; padding: 14px 12px 10px; margin: 8px 0 14px; overflow: visible; }
-          .corp-perf__label { position: absolute; top: -10px; left: 14px; padding: 0 8px; background: #fff; font-size: 13px; font-weight: 700; color: #333; font-family: inherit; line-height: 1.2; }
-          .corp-perf__chips { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; align-items: center; padding-top: 2px; }
-          .corp-perf__chip { flex: 0 0 auto; border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; color: rgb(250, 85, 121); background: #fff; border: 1.5px solid rgb(250, 85, 121); font-family: inherit; }
-          .corp-perf__chip.is-active { color: #fff; background: rgb(250, 85, 121); border-color: rgb(250, 85, 121); }
-          .corp-perf__empty { font-size: 12px; font-weight: 600; color: #9ca3af; white-space: nowrap; }
-          @media (max-width: 1100px) {
-            .corp-app-filter__bar {
-              flex-wrap: wrap;
-              align-items: stretch;
-              left: calc(220px + 14px);
-              width: calc(100vw - 220px - 28px);
-              padding: 10px 14px;
-              gap: 10px;
-              box-sizing: border-box;
-            }
-            .corp-app-filter__lead { flex: 1 1 100%; }
-            .corp-app-filter__dropdowns {
-              flex: 1 1 100%;
-              flex-wrap: wrap;
-              justify-content: flex-start;
-              width: 100%;
-              gap: 10px;
-            }
-            .corp-app-filter__item,
-            .corp-app-filter__item--job {
-              flex: 1 1 140px;
-              width: auto;
-              min-width: 0;
-              max-width: none;
-            }
-          }
-          @media (max-width: 767px) {
-            body:has(.recruiter-sidebar):has(.corp-app-filter) .app-content.content {
-              overflow-x: hidden;
-              padding-left: 10px !important;
-              padding-right: 10px !important;
-            }
-            .corp-app-filter,
-            .corp-app-filter .content-body { width: 100%; max-width: 100%; min-width: 0; }
-            .corp-app-filter__bar {
-              left: 10px;
-              right: 10px;
-              width: auto;
-              padding: 10px 12px;
-              box-sizing: border-box;
-            }
-            .corp-app-filter__item,
-            .corp-app-filter__item--job { flex: 1 1 calc(50% - 10px); }
-            .corp-app-filter__dropdown { width: min(280px, calc(100% - 24px)); }
-            .corp-perf { margin-left: 0; margin-right: 0; width: 100%; box-sizing: border-box; }
-            .corp-app-filter .company-student-card,
-            .corp-app-filter .company-student-list { width: 100%; max-width: 100%; min-width: 0; }
-            .corp-app-filter .company-student-card { overflow-x: hidden; }
-            .corp-app-filter .company-student-strip { position: relative; flex-wrap: wrap; overflow-x: hidden; max-width: 100%; min-width: 0; width: 100%; box-sizing: border-box; }
-            .corp-app-filter .company-student-profile { flex: 1 1 100%; min-width: 0; max-width: 100%; width: 100%; }
-            .corp-app-filter .company-student-pair {
-              flex: 1 1 100%;
-              width: 100%;
-              min-width: 0;
-              max-width: 100%;
-              flex-direction: row;
-              flex-wrap: nowrap;
-              overflow-x: auto;
-              box-sizing: border-box;
-            }
-            .corp-app-filter .company-student-pair .company-student-status { flex: 0 0 46%; min-width: 140px; }
-            .corp-app-filter .company-student-pair .company-student-performance { flex: 0 0 54%; min-width: 160px; }
-            .corp-app-filter .company-followup-panel { flex: 1 1 calc(50% - 8px); max-width: calc(50% - 4px); min-width: 0; box-sizing: border-box; }
-            .corp-app-filter .company-student-actions { flex: 1 1 100%; min-width: 0; }
-          }
-
-          /* Dashboard cards match the college lead card: Montserrat, strip, and button colors. */
-          .corp-app-filter .company-student-card {
-            background: #e8edf3;
-            border: 1px solid #d7dee8;
-            border-radius: 14px;
-            box-shadow: none;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif;
-            -webkit-font-smoothing: antialiased;
-            -moz-osx-font-smoothing: grayscale;
-            color: #0f172a;
-          }
-          .corp-app-filter .company-student-card:hover { border-color: #d7dee8; box-shadow: none; }
-          .corp-app-filter .company-student-company-header {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 6px;
-            background: transparent;
-            border-bottom: 0;
-            min-height: 0;
-            padding: 8px 8px 0;
-          }
-          .corp-app-filter .company-student-company-badge {
-            background: #2563eb;
-            color: #fff;
-            border-radius: 999px;
-            font-weight: 800;
-          }
-          .corp-app-filter button.company-student-job-tab {
-            background: #fff;
-            color: #1e3a8a;
-            border: 1.5px solid #2563eb;
-          }
-          .corp-app-filter button.company-student-job-tab.is-active {
-            background: #dbeafe;
-            color: #1e3a8a;
-            border-color: #1d4ed8;
-          }
-          .corp-app-filter .company-student-strip {
-            background: transparent;
-            border: 0;
-            border-radius: 0;
-            padding-top: 6px;
-          }
-          .corp-app-filter .company-student-profile {
-            background: #fff;
-            border: 1px solid #d7dee8;
-            border-top: 3px solid #2563eb;
-            color: #0f172a;
-          }
-          .corp-app-filter .company-student-avatar { background: #eff6ff; color: #2563eb; }
-          .corp-app-filter .company-student-contact { background: #f8fafc; border-color: #e2e8f0; color: #334155; }
-          .corp-app-filter .company-student-contact > i { color: #2563eb; }
-          .corp-app-filter .company-student-panel {
-            background: #fff;
-            border: 1px solid #d7dee8;
-            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
-          }
-          .corp-app-filter .company-student-panel h3 { color: #1e293b; }
-          .corp-app-filter .company-student-panel h3 i { color: #3b82f6; }
-          .corp-app-filter .company-student-performance { border-top: 3px solid #3b82f6; }
-          .corp-app-filter .company-student-status { border-top: 3px solid #f59e0b; }
-          .corp-app-filter .company-student-kv > span { color: #64748b; }
-          .corp-app-filter .company-student-kv > strong,
-          .corp-app-filter .company-student-kv-pill {
-            background: #eff6ff;
-            border: 1px solid #bfdbfe;
-            color: #1d4ed8;
-            border-radius: 999px;
-          }
-          .corp-app-filter .company-student-status-pill { background: #ffedd5; color: #c2410c; border-radius: 999px; }
-          .corp-app-filter .company-followup-panel[data-followup-type="Call"] { border-top-color: #3b82f6; }
-          .corp-app-filter .company-followup-panel[data-followup-type="Visit"] { border-top-color: #64748b; }
-          .corp-app-filter .company-followup-panel[data-followup-type="Call"] .company-followup-stat { background: rgb(18, 179, 255); color: #fff; border-radius: 10px; }
-          .corp-app-filter .company-followup-panel[data-followup-type="Call"] .company-followup-stat--planned { background: rgb(12, 125, 180); }
-          .corp-app-filter .company-followup-panel[data-followup-type="Call"] .company-followup-stat--missed { background: rgb(8, 80, 120); }
-          .corp-app-filter .company-followup-panel[data-followup-type="Visit"] .company-followup-stat { background: rgb(75, 85, 99); color: #fff; border-radius: 10px; }
-          .corp-app-filter .company-followup-panel[data-followup-type="Visit"] .company-followup-stat--planned { background: rgb(55, 65, 81); }
-          .corp-app-filter .company-followup-panel[data-followup-type="Visit"] .company-followup-stat--missed { background: rgb(35, 42, 52); }
-          .corp-app-filter .company-followup-panel--empty { background: #ff4646; border-color: #ff4646 !important; }
-          .corp-app-filter .company-followup-panel--empty h3,
-          .corp-app-filter .company-followup-panel--empty h3 > i,
-          .corp-app-filter .company-followup-panel--empty .company-followup-link { color: #fff; }
-          .corp-app-filter .company-followup-panel--empty .company-followup-next,
-          .corp-app-filter .company-followup-panel--empty .company-followup-next strong { color: #7f1d1d; }
-          .corp-app-filter .company-student-card .company-student-icon {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            color: #475569;
-            border-radius: 8px;
-          }
-          .corp-app-filter .company-student-card .company-student-icon:hover {
-            background: #eff6ff;
-            border-color: #bfdbfe;
-            color: #2563eb;
-          }
-          .corp-app-filter .company-student-panel-edit {
-            position: absolute;
-            right: -8px;
-            bottom: -8px;
-            width: 18px;
-            height: 18px;
-            border-radius: 8px;
-            border: 1px solid #bfdbfe;
-            background: #eff6ff;
-            color: #2563eb;
-          }
-          .corp-app-filter .company-student-approval-edit {
-            position: absolute;
-            top: -9px;
-            left: -9px;
-            width: 15px;
-            height: 15px;
-            border-radius: 8px;
-            border: 1px solid #e2e8f0;
-            background: #fff;
-            color: #2563eb;
-          }
-          @media (max-width: 767px) {
-            .corp-app-filter .company-student-panel-edit { right: 8px; bottom: 8px; }
-            .corp-app-filter .company-student-approval-edit { top: auto; right: auto; bottom: 8px; left: 8px; }
-          }
-          .corp-app-filter .company-student-card .company-student-chevron {
-            
-            color: #fff;
-          }
-          .corp-app-filter .company-student-card .company-student-chevron:hover {
-           
-            color: #fff;
-          }
-          .corp-app-filter .company-student-card .company-student-profile-button {
-            width: 100%;
-            padding: 6px 10px;
-            background: linear-gradient(135deg, #059669, #10b981);
-            border: none;
-            color: #fff;
-            border-radius: 8px;
-            font-size: 11px;
-            font-weight: 700;
-            line-height: 1.25;
-            box-shadow: 0 2px 8px rgba(16, 185, 129, 0.28);
-          }
-          .corp-app-filter .company-student-actions { border-top: 3px solid #10b981; }
-          .corp-app-pagination {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin: 12px 0 4px;
-            padding: 10px 4px 0;
-            border-top: 1px solid #e5e7eb;
-          }
-          .corp-app-pagination__meta {
-            font-size: 13px;
-            font-weight: 600;
-            color: #475569;
-          }
-          .corp-app-pagination__hint {
-            font-weight: 500;
-            color: #94a3b8;
-            margin-left: 4px;
-          }
-          .corp-app-pagination .pagination { gap: 4px; }
-          .corp-app-pagination .page-link {
-            border-radius: 8px;
-            border: 1px solid #dbe3ef;
-            color: #1e3a8a;
-            font-weight: 700;
-            min-width: 36px;
-            text-align: center;
-          }
-          .corp-app-pagination .page-item.active .page-link {
-            background: #2563eb;
-            border-color: #2563eb;
-            color: #fff;
-          }
-        </style>
         <script>
           (function () {
             var form = document.getElementById('corpAppFilters');
-            var spacer = document.getElementById('corpAppFilterSpacer');
-            function placeFilterBar() {
-              if (form && spacer) spacer.style.height = (form.offsetHeight + 12) + 'px';
-            }
-            placeFilterBar();
-            window.addEventListener('resize', placeFilterBar);
-            if (!form) return;
             var dateInput = document.getElementById('corpDate');
             var statusInput = document.getElementById('corpStatus');
-            document.querySelectorAll('[data-status]').forEach(function (button) {
+            document.querySelectorAll('.corp-perf__chip').forEach(function (button) {
               button.addEventListener('click', function () {
                 var next = button.getAttribute('data-status') || '';
                 statusInput.value = statusInput.value === next ? '' : next;
@@ -580,15 +206,23 @@
             form.querySelectorAll('select').forEach(function (select) {
               select.addEventListener('change', function () { form.submit(); });
             });
-            if (toggle) {
-              toggle.addEventListener('click', function () {
-                var open = dropdown.hasAttribute('hidden');
-                dropdown.hidden = !open;
-                toggle.setAttribute('aria-expanded', String(open));
-              });
+            var fieldToggle = form.querySelector('.corp-app-filter__toggle');
+            fieldToggle.addEventListener('click', function () {
+              fieldToggle.setAttribute('aria-expanded', String(fieldToggle.getAttribute('aria-expanded') === 'false'));
+            });
+            function setRangeOpen(open) {
+              dropdown.hidden = !open;
+              toggle.setAttribute('aria-expanded', String(open));
             }
+            toggle.addEventListener('click', function () { setRangeOpen(dropdown.hidden); });
             document.addEventListener('click', function (event) {
-              if (!event.target.closest('.corp-app-filter__range')) dropdown.hidden = true;
+              if (!event.target.closest('.corp-app-filter__range')) setRangeOpen(false);
+            });
+            form.addEventListener('keydown', function (event) {
+              if (event.key === 'Escape' && !dropdown.hidden) {
+                setRangeOpen(false);
+                toggle.focus();
+              }
             });
           })();
           function openMap(lat, long) {
@@ -609,12 +243,8 @@
             });
           }
         </script>
-        <div class="recruiter-quickgrid">
-          <a class="recruiter-quickcard" href="<%= process.env.MIPIE_BACKEND_URL %>/company/list-candidates"><i class="feather icon-search" aria-hidden="true"></i><h3>Search candidates</h3><p>Find promising candidates for your next opening.</p></a>
-          <a class="recruiter-quickcard" href="<%= process.env.MIPIE_BACKEND_URL %>/company/candidate/shortlisted"><i class="feather icon-award" aria-hidden="true"></i><h3>Your shortlist</h3><p>Review saved profiles and take the next hiring step.</p></a>
-          <a class="recruiter-quickcard" href="<%= process.env.MIPIE_BACKEND_URL %>/company/notifications"><i class="feather icon-bell" aria-hidden="true"></i><h3>Notifications</h3><p>Stay up to date with activity in your workspace.</p></a>
-        </div>
       </main>
     </div>
   </div>
+  <% include ./partials/dashboard-history %>
   <% include ./partials/footer %>

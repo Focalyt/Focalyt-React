@@ -12,6 +12,14 @@ const hiringStatusSchema = new Schema(
 		isRejected: {type: Boolean},
 		eventDate: {type: Date},
 		concernedPerson: {type: String},
+		stageHistory: {
+			type: [{
+				status: String,
+				comment: String,
+				changedAt: Date
+			}],
+			select: false
+		},
 		isDeleted: {
 			type: Boolean,
 			default: false,

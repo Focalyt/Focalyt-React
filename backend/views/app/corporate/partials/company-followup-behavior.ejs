@@ -1,14 +1,114 @@
 <script>
 (function () {
   if (!document.querySelector('.company-followup-panel')) return;
+  const backendUrl = <%- JSON.stringify(process.env.MIPIE_BACKEND_URL || '') %>;
+  const googleClientId = <%- JSON.stringify(process.env.GOOGLE_CLIENT_ID || '') %>;
+  const companyUserId = <%- JSON.stringify(currentUser && currentUser._id ? String(currentUser._id) : '') %>;
+  const googleStorageKey = 'companyGoogleAuthToken';
   const el = (tag, className, text) => { const node = document.createElement(tag); node.className = className || ''; if (text != null) node.textContent = text; return node; };
   const formatDate = value => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const statusOf = item => item.status === 'planned' && new Date(item.followupDate) < new Date() ? 'missed' : item.status;
+
+  function readGoogleToken() {
+    try {
+      const raw = localStorage.getItem(googleStorageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.accessToken ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function isGoogleConnected() {
+    return Boolean(readGoogleToken()?.accessToken);
+  }
+
+  function getGoogleAuthCode() {
+    return new Promise((resolve, reject) => {
+      if (!googleClientId) {
+        reject(new Error('Google Calendar is not configured.'));
+        return;
+      }
+      const params = new URLSearchParams({
+        client_id: googleClientId,
+        redirect_uri: window.location.origin,
+        response_type: 'code',
+        scope: ['openid', 'profile', 'email', 'https://www.googleapis.com/auth/calendar'].join(' '),
+        access_type: 'offline',
+        prompt: 'consent',
+        include_granted_scopes: 'true',
+        state: 'company_auth_' + Date.now(),
+      });
+      const popup = window.open(
+        'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString(),
+        'googleOAuthCompany',
+        'width=500,height=600,scrollbars=yes,resizable=yes'
+      );
+      if (!popup) {
+        reject(new Error('Popup blocked. Please allow popups and try again.'));
+        return;
+      }
+      const pollTimer = setInterval(() => {
+        try {
+          if (popup.closed) {
+            clearInterval(pollTimer);
+            reject(new Error('Google sign-in was cancelled.'));
+            return;
+          }
+          let popupUrl;
+          try { popupUrl = popup.location.href; } catch (_) { return; }
+          if (!popupUrl || !popupUrl.includes(window.location.origin)) return;
+          clearInterval(pollTimer);
+          const urlParams = new URLSearchParams(new URL(popupUrl).search);
+          const code = urlParams.get('code');
+          const error = urlParams.get('error');
+          popup.close();
+          if (error) reject(new Error('OAuth error: ' + error));
+          else if (code) resolve(code);
+          else reject(new Error('No authorization code received.'));
+        } catch (_) { /* cross-origin while on Google */ }
+      }, 1000);
+      setTimeout(() => {
+        clearInterval(pollTimer);
+        if (!popup.closed) popup.close();
+        reject(new Error('Google sign-in timed out.'));
+      }, 300000);
+    });
+  }
+
+  async function exchangeGoogleCode(code) {
+    if (!companyUserId) throw new Error('Please sign in again to connect Google Calendar.');
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    const token = localStorage.getItem('token');
+    if (token) headers['x-auth'] = token;
+    const response = await fetch(backendUrl + '/api/getgoogleauth', {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        code,
+        redirectUri: window.location.origin,
+        user: { _id: companyUserId },
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success || !data.data) {
+      throw new Error(data.error || data.message || 'Failed to connect Google Calendar.');
+    }
+    localStorage.setItem(googleStorageKey, JSON.stringify(data.data));
+    return data.data;
+  }
+
+  function disconnectGoogle() {
+    localStorage.removeItem(googleStorageKey);
+  }
+
   async function request(card, method, payload, id) {
     const headers = { Accept: 'application/json' };
     const token = localStorage.getItem('token'); if (token) headers['x-auth'] = token;
     if (payload) headers['Content-Type'] = 'application/json';
-    const response = await fetch('<%= process.env.MIPIE_BACKEND_URL %>/company/candidate/' + encodeURIComponent(card.dataset.candidateId) + '/followups' + (id ? '/' + encodeURIComponent(id) : ''), {
+    const response = await fetch(backendUrl + '/company/candidate/' + encodeURIComponent(card.dataset.candidateId) + '/followups' + (id ? '/' + encodeURIComponent(id) : ''), {
       method, headers, credentials: 'same-origin', ...(payload ? { body: JSON.stringify(payload) } : {}),
     });
     if (response.redirected || response.status === 401 || response.status === 403) throw new Error('Please sign in again to manage follow-ups.');
@@ -30,38 +130,147 @@
     });
   }
   let dialog;
+  function closeFollowupDialog(instance) {
+    if (!instance || !instance.open) return;
+    if (instance.classList.contains('is-closing')) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+      instance.close();
+      return;
+    }
+    instance.classList.add('is-closing');
+    const finish = () => {
+      instance.classList.remove('is-closing');
+      if (instance.open) instance.close();
+    };
+    instance.addEventListener('animationend', finish, { once: true });
+    window.setTimeout(finish, 260);
+  }
   async function openFollowups(card, type) {
     if (!card.dataset.candidateId) return;
     if (!dialog) { dialog = el('dialog', 'company-followup-dialog'); document.body.appendChild(dialog); }
+    let calendarHint = null;
+    dialog.classList.remove('is-closing');
     dialog.replaceChildren();
     const header = el('div', 'company-followup-dialog-header');
-    const heading = el('h2', '', 'Candidate follow-ups'); heading.id = 'company-followup-heading'; dialog.setAttribute('aria-labelledby', heading.id);
-    const close = el('button', 'company-student-icon', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Close follow-ups'); close.addEventListener('click', () => dialog.close());
-    header.append(heading, close); dialog.appendChild(header);
+    const heading = el('h2', '', card.closest('.recruiter-dashboard') ? type + ' follow-up' : 'Candidate follow-ups'); heading.id = 'company-followup-heading'; dialog.setAttribute('aria-labelledby', heading.id);
+    const headerActions = el('div', 'company-followup-header-actions');
+    const googleBtn = el('button', 'company-followup-google-btn', '');
+    googleBtn.type = 'button';
+    const close = el('button', 'company-student-icon', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Close follow-ups'); close.addEventListener('click', () => closeFollowupDialog(dialog));
+    headerActions.append(googleBtn, close);
+    header.append(heading, headerActions); dialog.appendChild(header);
     const content = el('div', 'company-followup-dialog-content'); dialog.appendChild(content);
     const message = el('div', 'company-followup-message', 'Loading follow-ups…'); message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite'); content.appendChild(message);
+
+    const connectGate = el('div', 'company-followup-connect-gate');
+    const gateIcon = el('div', 'company-followup-connect-icon');
+    gateIcon.innerHTML = '<i class="feather icon-calendar" aria-hidden="true"></i>';
+    connectGate.appendChild(gateIcon);
+    connectGate.appendChild(el('h3', '', 'Connect Google Calendar'));
+    connectGate.appendChild(el('p', '', 'Link your Google account to schedule Call/Visit follow-ups'));
+    const gateConnectBtn = el('button', 'company-followup-submit company-followup-connect-cta', 'Connect Google Calendar');
+    gateConnectBtn.type = 'button';
+    connectGate.appendChild(gateConnectBtn);
+    connectGate.appendChild(el('p', 'company-followup-connect-note', 'Required before you can schedule a follow-up.'));
+    content.appendChild(connectGate);
+
+    let form = null;
+    let select = null;
+    let typeSelect = null;
+    let date = null;
+    let remarks = null;
+    let submit = null;
+    let applications = [];
+
+    const setMessage = (text, tone = '') => {
+      message.textContent = text || '';
+      message.classList.remove('company-followup-message--success', 'company-followup-message--error');
+      if (tone === 'success') message.classList.add('company-followup-message--success');
+      if (tone === 'error') message.classList.add('company-followup-message--error');
+    };
+
+    const syncFormVisibility = () => {
+      const connected = isGoogleConnected();
+      connectGate.hidden = connected;
+      if (form) form.hidden = !connected;
+      googleBtn.hidden = !connected;
+    };
+
+    const syncGoogleBtn = () => {
+      const connected = isGoogleConnected();
+      googleBtn.textContent = 'Disconnect';
+      googleBtn.title = 'Disconnect Google Calendar';
+      googleBtn.classList.toggle('company-followup-google--connected', connected);
+      gateConnectBtn.disabled = false;
+      gateConnectBtn.textContent = 'Connect Google Calendar';
+      syncFormVisibility();
+    };
+
+    const connectGoogle = async () => {
+      setMessage('');
+      googleBtn.disabled = true;
+      gateConnectBtn.disabled = true;
+      gateConnectBtn.textContent = 'Connecting…';
+      try {
+        const code = await getGoogleAuthCode();
+        await exchangeGoogleCode(code);
+        syncGoogleBtn();
+        setMessage('Google Calendar connected. You can schedule a follow-up now.', 'success');
+      } catch (error) {
+        setMessage(error.message || 'Failed to connect Google Calendar.', 'error');
+      } finally {
+        googleBtn.disabled = false;
+        gateConnectBtn.disabled = false;
+        syncGoogleBtn();
+      }
+    };
+
+    syncGoogleBtn();
+    googleBtn.addEventListener('click', async () => {
+      if (!isGoogleConnected()) {
+        await connectGoogle();
+        return;
+      }
+      disconnectGoogle();
+      syncGoogleBtn();
+      setMessage('Disconnected. Connect Google Calendar again to schedule follow-ups.');
+    });
+    gateConnectBtn.addEventListener('click', () => { connectGoogle(); });
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeFollowupDialog(dialog);
+    }, { once: true });
     dialog.showModal();
     let data;
     try { data = await request(card, 'GET'); } catch(error) {
-      message.textContent = error.message;
-      const retry = el('button', 'company-followup-submit', 'Retry'); retry.type = 'button'; retry.addEventListener('click', () => { dialog.close(); openFollowups(card, type); }); content.appendChild(retry); return;
+      setMessage(error.message, 'error');
+      connectGate.hidden = true;
+      const retry = el('button', 'company-followup-submit', 'Retry'); retry.type = 'button'; retry.addEventListener('click', () => { closeFollowupDialog(dialog); window.setTimeout(() => openFollowups(card, type), 220); }); content.appendChild(retry); return;
     }
-    message.textContent = '';
-    const applications = (data.applications || []).filter(application => !card.dataset.applicationId || application.id === card.dataset.applicationId);
-    if (!applications.length) { message.textContent = 'Follow-ups can be scheduled after this candidate applies to one of your jobs.'; return; }
-    const form = el('form', 'company-followup-form');
+    setMessage('');
+    applications = (data.applications || []).filter(application => !card.dataset.applicationId || application.id === card.dataset.applicationId);
+    if (!applications.length) {
+      connectGate.hidden = true;
+      googleBtn.hidden = true;
+      setMessage('Follow-ups can be scheduled after this candidate applies to one of your jobs.');
+      return;
+    }
+    form = el('form', 'company-followup-form');
     function field(title, input) { const label = el('label', '', title); label.appendChild(input); form.appendChild(label); return input; }
-    const select = el('select', 'form-control'); select.name = 'applicationId'; select.required = true;
+    select = el('select', 'form-control'); select.name = 'applicationId'; select.required = true;
     select.appendChild(new Option('Choose job application', ''));
     applications.forEach(application => select.appendChild(new Option(application.jobTitle, application.id)));
     const selectedId = card.dataset.applicationId || card.dataset.followupApplicationId || (applications.length === 1 ? applications[0].id : '');
     select.value = selectedId; field('Job application', select);
-    const typeSelect = el('select', 'form-control'); typeSelect.name = 'type'; typeSelect.append(new Option('Call', 'Call'), new Option('Visit', 'Visit')); typeSelect.value = type; field('Follow-up type', typeSelect);
-    const date = el('input', 'form-control'); date.name = 'followupDate'; date.type = 'datetime-local'; date.required = true; date.min = new Date(Date.now() + 330 * 60000).toISOString().slice(0,16); field('Date and time · Asia/Kolkata (IST)', date);
-    const remarks = el('textarea', 'form-control'); remarks.name = 'remarks'; remarks.maxLength = 2000; remarks.rows = 3; field('Remarks', remarks).parentElement.classList.add('company-followup-full');
-    const submit = el('button', 'company-followup-submit', 'Schedule follow-up'); submit.type = 'submit'; form.appendChild(submit);
+    typeSelect = el('select', 'form-control'); typeSelect.name = 'type'; typeSelect.append(new Option('Call', 'Call'), new Option('Visit', 'Visit')); typeSelect.value = type; field('Follow-up type', typeSelect);
+    date = el('input', 'form-control'); date.name = 'followupDate'; date.type = 'datetime-local'; date.required = true; date.min = new Date(Date.now() + 330 * 60000).toISOString().slice(0,16); field('Date and time', date);
+    remarks = el('textarea', 'form-control'); remarks.name = 'remarks'; remarks.maxLength = 2000; remarks.rows = 3; field('Remarks', remarks).parentElement.classList.add('company-followup-full');
+    calendarHint = el('p', 'company-followup-calendar-banner', 'Added to Google Calendar');
+    form.appendChild(calendarHint);
+    submit = el('button', 'company-followup-submit company-followup-full', 'Schedule follow-up'); submit.type = 'submit'; form.appendChild(submit);
     content.appendChild(form);
-    const history = el('div', 'company-followup-history'); content.appendChild(history);
+    syncFormVisibility();
     function selected() { return applications.find(application => application.id === select.value); }
     function syncApplication(application) {
       applications.splice(applications.findIndex(item => item.id === application.id), 1, application);
@@ -80,43 +289,48 @@
         } catch (error) { /* keep previous cache */ }
       });
     }
-    function renderHistory() {
-      history.replaceChildren();
-      const application = selected(); submit.disabled = !application;
-      if (!application) { history.appendChild(el('p', 'company-followup-message', 'Choose a job application to view its follow-ups.')); return; }
-      updatePanels(card, application);
-      history.appendChild(el('h3', '', typeSelect.value + ' follow-up history'));
-      const rows = application.followups.filter(item => item.type === typeSelect.value).sort((a,b) => new Date(b.followupDate) - new Date(a.followupDate));
-      if (!rows.length) history.appendChild(el('p', 'company-followup-message', 'No follow-ups scheduled yet.'));
-      rows.forEach(item => {
-        const row = el('div', 'company-followup-history-row');
-        const detail = el('div'); detail.append(el('strong', '', formatDate(item.followupDate)), el('span', 'company-followup-history-status', statusOf(item)));
-        if (item.remarks) detail.appendChild(el('p', '', item.remarks));
-        if (item.completedAt) detail.appendChild(el('small', '', 'Completed ' + formatDate(item.completedAt)));
-        row.appendChild(detail);
-        if (statusOf(item) !== 'done') {
-          const done = el('button', 'company-followup-done', 'Mark done'); done.type = 'button';
-          done.addEventListener('click', async () => {
-            done.disabled = true; message.textContent = '';
-            try { const result = await request(card, 'PATCH', { applicationId: application.id }, item.id); syncApplication(result.application); renderHistory(); message.textContent = 'Follow-up marked done.'; }
-            catch(error) { message.textContent = error.message; done.disabled = false; }
-          }); row.appendChild(done);
-        }
-        history.appendChild(row);
-      });
+    function syncSelectedApplication() {
+      const application = selected();
+      submit.disabled = !application || !isGoogleConnected();
+      if (application) updatePanels(card, application);
     }
-    select.addEventListener('change', () => { message.textContent = ''; renderHistory(); });
-    typeSelect.addEventListener('change', () => { message.textContent = ''; renderHistory(); }); renderHistory();
+    select.addEventListener('change', () => { setMessage(''); syncSelectedApplication(); });
+    typeSelect.addEventListener('change', () => {
+      if (card.closest('.recruiter-dashboard')) heading.textContent = typeSelect.value + ' follow-up';
+      setMessage('');
+    });
+    syncSelectedApplication();
     form.addEventListener('submit', async event => {
-      event.preventDefault(); if (submit.disabled || !selected()) return;
-      submit.disabled = true; message.textContent = '';
+      event.preventDefault();
+      if (!isGoogleConnected()) {
+        setMessage('Connect Google Calendar first to schedule a follow-up.', 'error');
+        syncFormVisibility();
+        return;
+      }
+      if (submit.disabled || !selected()) return;
+      submit.disabled = true; setMessage('');
       try {
         const localDate = new Date(date.value + ':00+05:30');
         if (!Number.isFinite(localDate.getTime()) || localDate <= new Date()) throw new Error('Choose a future follow-up date and time.');
-        const result = await request(card, 'POST', { applicationId: select.value, type: typeSelect.value, followupDate: localDate.toISOString(), remarks: remarks.value.trim() });
-        syncApplication(result.application); date.value = ''; remarks.value = ''; renderHistory(); message.textContent = 'Follow-up scheduled.';
-      } catch(error) { message.textContent = error.message; }
-      finally { submit.disabled = !selected(); }
+        const result = await request(card, 'POST', {
+          applicationId: select.value,
+          type: typeSelect.value,
+          followupDate: localDate.toISOString(),
+          remarks: remarks.value.trim(),
+          googleCalendarEvent: true,
+        });
+        syncApplication(result.application); date.value = ''; remarks.value = '';
+        if (result.calendarError) {
+          setMessage('Follow-up scheduled. Calendar event was not created: ' + result.calendarError, 'error');
+          window.setTimeout(() => closeFollowupDialog(dialog), 1200);
+        } else {
+          setMessage('Follow-up scheduled and added to Google Calendar.', 'success');
+          window.setTimeout(() => closeFollowupDialog(dialog), 700);
+        }
+      } catch(error) {
+        setMessage(error.message, 'error');
+        submit.disabled = !selected() || !isGoogleConnected();
+      }
     });
   }
   document.addEventListener('click', event => {

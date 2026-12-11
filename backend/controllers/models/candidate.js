@@ -220,6 +220,8 @@ const candidateSchema = new Schema(
   { timestamps: true }
 );
 
+candidateSchema.index({ location: '2dsphere' });
+
 candidateSchema.methods = {
   async generateAuthToken() {
     const data = { id: this._id.toHexString() };

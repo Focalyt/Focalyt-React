@@ -45,6 +45,7 @@ const Candidate = require('../../models/candidateProfile');
 const { mobileLookupValues, markLeadDuplicateOnReapply, ensureCandidateUser } = require('../../../helpers/b2cDuplicate');
 const { jobProfileMatchMessage, jobFieldMessage } = require('../../../helpers/jobProfileMatch');
 const { qualificationEligibilityMessage } = require('../../../helpers/qualificationEligibility');
+const { getDefaultCompanyLeadStatus } = require('../corporate/companyLeadDefaults');
 
 module.exports.getProfileDetail = async (req, res) => {
   try {
@@ -1502,6 +1503,7 @@ module.exports.publicApply = async (req, res) => {
         candidateUpdate
       );
 
+      const defaultLead = await getDefaultCompanyLeadStatus(vacancy._company);
       await AppliedJobs.create({
         _candidate: candidate._id,
         _job: vacancy._id,
@@ -1509,6 +1511,8 @@ module.exports.publicApply = async (req, res) => {
         college: collegeId,
         source: applySource,
         logs: [leadLog],
+        ...(defaultLead.leadStatus ? { leadStatus: defaultLead.leadStatus } : {}),
+        ...(defaultLead.leadSubstatus ? { leadSubstatus: defaultLead.leadSubstatus } : {}),
       });
 
       return res.send({

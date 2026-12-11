@@ -1,0 +1,52 @@
+const CompanyStatus = require('../../models/companyStatus');
+
+
+async function getDefaultCompanyLeadStatus(companyId) {
+  if (!companyId) return { leadStatus: null, leadSubstatus: null };
+
+  const marked = await CompanyStatus.findOne({
+    company: companyId,
+    'substatuses.isDefault': true,
+  }).select('_id substatuses').lean();
+
+  if (marked) {
+    const sub = (marked.substatuses || []).find((item) => item.isDefault);
+    if (sub?._id) {
+      return {
+        leadStatus: marked._id,
+        leadSubstatus: sub._id,
+      };
+    }
+  }
+
+  const first = await CompanyStatus.findOne({ company: companyId })
+    .sort({ index: 1, createdAt: 1 })
+    .select('_id substatuses')
+    .lean();
+
+  if (!first) return { leadStatus: null, leadSubstatus: null };
+
+  return {
+    leadStatus: first._id,
+    leadSubstatus: first.substatuses?.[0]?._id || null,
+  };
+}
+
+async function clearCompanyDefaultSubstatuses(companyId) {
+  const statuses = await CompanyStatus.find({ company: companyId });
+  await Promise.all(statuses.map((status) => {
+    let changed = false;
+    (status.substatuses || []).forEach((sub) => {
+      if (sub.isDefault) {
+        sub.isDefault = false;
+        changed = true;
+      }
+    });
+    return changed ? status.save() : null;
+  }));
+}
+
+module.exports = {
+  getDefaultCompanyLeadStatus,
+  clearCompanyDefaultSubstatuses,
+};

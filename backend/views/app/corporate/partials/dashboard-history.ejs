@@ -1,0 +1,108 @@
+<dialog id="dashboard-history" class="company-followup-dialog" aria-labelledby="dashboard-history-heading" data-application-url="<%= process.env.MIPIE_BACKEND_URL || '' %>/company/application/">
+  <div class="company-followup-dialog-header">
+    <h2 id="dashboard-history-heading"><i class="feather icon-clock" aria-hidden="true"></i> Candidate history</h2>
+    <form method="dialog"><button type="submit" class="company-student-icon" aria-label="Close candidate history" autofocus><i class="feather icon-x" aria-hidden="true"></i></button></form>
+  </div>
+  <div class="company-followup-dialog-content">
+    <p class="dashboard-history-job"></p>
+    <div class="dashboard-history-filters" role="group" aria-label="Activity type">
+      <% ['All', 'Application', 'Performance', 'Hiring', 'Follow-up'].forEach(function(type) { %>
+        <button type="button" data-activity-type="<%= type %>" aria-pressed="<%= type === 'All' %>"><%= type %></button>
+      <% }); %>
+    </div>
+    <p class="dashboard-history-message" role="status"></p>
+    <ol class="dashboard-history-list"></ol>
+  </div>
+</dialog>
+<script>
+(function () {
+  const dialog = document.getElementById('dashboard-history');
+  const filters = dialog.querySelector('.dashboard-history-filters');
+  const job = dialog.querySelector('.dashboard-history-job');
+  const message = dialog.querySelector('.dashboard-history-message');
+  const timeline = dialog.querySelector('.dashboard-history-list');
+  const dateFormat = new Intl.DateTimeFormat('en-IN', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
+  });
+  let controller;
+  let returnFocus;
+  let activities;
+
+  function addText(parent, tag, value) {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    parent.appendChild(element);
+    return element;
+  }
+
+  function render(type) {
+    filters.querySelectorAll('[data-activity-type]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.activityType === type));
+    });
+    const visible = activities.filter(activity => type === 'All' || activity.type === type);
+    timeline.replaceChildren();
+    message.textContent = visible.length
+      ? visible.length + (visible.length === 1 ? ' activity' : ' activities')
+      : 'No activity in this category.';
+    for (const activity of visible) {
+      const item = document.createElement('li');
+      addText(item, 'strong', activity.title);
+      const date = new Date(activity.date);
+      if (activity.date && !Number.isNaN(date.getTime())) {
+        const time = addText(item, 'time', dateFormat.format(date) + ' IST');
+        time.dateTime = date.toISOString();
+      }
+      if (activity.detail) addText(item, 'p', activity.detail);
+      timeline.appendChild(item);
+    }
+  }
+
+  filters.addEventListener('click', event => {
+    const button = event.target.closest('[data-activity-type]');
+    if (button) render(button.dataset.activityType);
+  });
+
+  dialog.addEventListener('close', () => {
+    controller?.abort();
+    returnFocus?.focus();
+  });
+
+  document.addEventListener('click', async event => {
+    const trigger = event.target.closest('.company-candidate-history-open');
+    if (!trigger || dialog.open) return;
+    const card = trigger.closest('.company-student-card');
+    const applicationId = card?.dataset.applicationId;
+    if (!applicationId) return;
+    const menu = trigger.closest('.company-student-more');
+    returnFocus = menu ? menu.querySelector('.company-student-more-toggle') : trigger;
+    controller?.abort();
+    controller = new AbortController();
+    const { signal } = controller;
+    job.textContent = '';
+    filters.hidden = true;
+    timeline.replaceChildren();
+    message.textContent = 'Loading candidate history…';
+    dialog.showModal();
+
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(dialog.dataset.applicationUrl + encodeURIComponent(applicationId) + '/history', {
+        headers: token ? { 'x-auth': token } : {},
+        credentials: 'same-origin',
+        signal,
+      });
+      if (!response.ok) throw new Error('Unable to load candidate history.');
+      const data = await response.json();
+      if (signal.aborted || !dialog.open) return;
+      job.textContent = data.jobTitle;
+      activities = data.activities;
+      filters.hidden = false;
+      render('All');
+    } catch (error) {
+      if (!signal.aborted && dialog.open) {
+        message.textContent = 'Unable to load candidate history. Close and reopen to try again.';
+      }
+    }
+  });
+})();
+</script>

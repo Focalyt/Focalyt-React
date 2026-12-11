@@ -7,11 +7,27 @@
       <main class="content-body lead-flow">
         <% if (notice) { %><div class="lead-flow__notice"><%= notice %></div><% } %>
         <% if (error) { %><div class="lead-flow__error"><%= error %></div><% } %>
+        <%
+          var entryDefault = null;
+          statuses.forEach(function(status) {
+            (status.substatuses || []).forEach(function(sub) {
+              if (sub.isDefault) entryDefault = { statusId: String(status._id), statusTitle: status.title, subId: String(sub._id), subTitle: sub.title };
+            });
+          });
+        %>
         <div class="lead-flow__head">
-          <h1>Lead Status Flow</h1>
-          <button type="button" class="lead-flow__add" id="openStatusModal">
-            <span>+</span> Add New Status
-          </button>
+          <div>
+            <h1>Lead Status Flow</h1>
+            
+          </div>
+          <div class="lead-flow__head-actions">
+            <button type="button" class="lead-flow__entry" id="openEntryModal" <%= statuses.length ? '' : 'disabled' %>>
+              Set  Status
+            </button>
+            <button type="button" class="lead-flow__add" id="openStatusModal">
+              <span>+</span> Add New Status
+            </button>
+          </div>
         </div>
         <div class="lead-flow__board">
           <% if (statuses.length) { %>
@@ -42,9 +58,12 @@
                     <div class="lead-flow__subs" data-sub-panel>
                       <div class="lead-flow__subs-label">Substatus</div>
                       <% if (status.substatuses && status.substatuses.length) { status.substatuses.forEach(function(sub) { %>
-                        <div class="lead-flow__sub">
+                        <div class="lead-flow__sub<%= sub.isDefault ? ' lead-flow__sub--default' : '' %>">
                           <div>
-                            <div class="lead-flow__sub-title"><%= sub.title %></div>
+                            <div class="lead-flow__sub-title">
+                              <%= sub.title %>
+                              <% if (sub.isDefault) { %><span class="lead-flow__badge lead-flow__badge--default">Entry</span><% } %>
+                            </div>
                             <% if (sub.description) { %><div class="lead-flow__sub-desc"><%= sub.description %></div><% } %>
                             <div class="lead-flow__badges">
                               <% if (sub.hasRemarks) { %><span class="lead-flow__badge" style="background:#e6fffa;color:#0f766e">Remarks</span><% } %>
@@ -114,10 +133,42 @@
     </form>
   </div>
 
+  <div class="lead-flow__modal" id="entryModal" hidden>
+    <form class="lead-flow__dialog" id="entryForm" method="POST" action="<%= process.env.MIPIE_BACKEND_URL %>/company/status/default-entry">
+      <h3>Set Status</h3>
+      <div class="lead-flow__field">
+        <label for="entryStatus">Status</label>
+        <select id="entryStatus" name="statusId" required>
+          <option value="">Select status</option>
+          <% statuses.forEach(function(status) { %>
+            <option value="<%= status._id %>" <%= entryDefault && entryDefault.statusId === String(status._id) ? 'selected' : '' %>><%= status.title %></option>
+          <% }); %>
+        </select>
+      </div>
+      <div class="lead-flow__field">
+        <label for="entrySubstatus">Substatus</label>
+        <select id="entrySubstatus" name="subStatusId" required>
+          <option value="">Select substatus</option>
+        </select>
+      </div>
+      <div class="lead-flow__actions">
+        <button type="button" class="lead-flow__cancel" id="closeEntryModal">Cancel</button>
+        <button type="submit" class="lead-flow__save">Save Entry Status</button>
+      </div>
+    </form>
+  </div>
+
   <style>
     .lead-flow { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 8px 0 24px; }
     .lead-flow__head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
     body:has(.recruiter-sidebar) .lead-flow__head h1 { margin: 0; font-size: 24px; font-weight: 600; color: #333; letter-spacing: 0; }
+    .lead-flow__hint { margin: 6px 0 0; color: #64748b; font-size: 13px; max-width: 520px; }
+    .lead-flow__head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .lead-flow__entry { display: inline-flex; align-items: center; gap: 8px; background: #fff; color: #2563eb; border: 1px solid #2563eb; border-radius: 4px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
+    .lead-flow__entry:disabled { opacity: .45; cursor: not-allowed; }
+    .lead-flow__entry:not(:disabled):hover { background: #eff6ff; }
+    .lead-flow__sub--default { border: 1px solid #93c5fd; background: #eff6ff; }
+    .lead-flow__badge--default { background: #dbeafe; color: #1d4ed8; margin-left: 6px; vertical-align: middle; }
     .lead-flow__add { display: inline-flex; align-items: center; gap: 8px; background: #3b82f6; color: #fff; border: 0; border-radius: 4px; padding: 10px 20px; font-weight: 500; cursor: pointer; }
     .lead-flow__add span { font-size: 18px; }
     .lead-flow__notice, .lead-flow__error { margin-bottom: 12px; padding: 8px 12px; border-radius: 6px; font-size: 13px; }
@@ -167,7 +218,32 @@
     (function () {
       var modal = document.getElementById('statusModal');
       var form = document.getElementById('statusForm');
+      var entryModal = document.getElementById('entryModal');
+      var entryStatus = document.getElementById('entryStatus');
+      var entrySubstatus = document.getElementById('entrySubstatus');
       var base = '<%= process.env.MIPIE_BACKEND_URL %>/company/status';
+      var statusOptions = <%- JSON.stringify((statuses || []).map(function(status) {
+        return {
+          id: String(status._id),
+          title: status.title,
+          substatuses: (status.substatuses || []).map(function(sub) {
+            return { id: String(sub._id), title: sub.title, isDefault: !!sub.isDefault };
+          })
+        };
+      })) %>;
+      var currentEntry = <%- JSON.stringify(entryDefault || null) %>;
+
+      function fillEntrySubstatuses(statusId, selectedSubId) {
+        entrySubstatus.innerHTML = '';
+        entrySubstatus.appendChild(new Option('Select substatus', ''));
+        var match = statusOptions.find(function (item) { return item.id === String(statusId || ''); });
+        (match && match.substatuses || []).forEach(function (sub) {
+          var option = new Option(sub.title, sub.id);
+          if (selectedSubId && String(selectedSubId) === sub.id) option.selected = true;
+          entrySubstatus.appendChild(option);
+        });
+      }
+
       function openModal(mode) {
         form.reset();
         document.getElementById('statusMilestone').value = '';
@@ -188,6 +264,19 @@
       });
       document.getElementById('closeStatusModal').addEventListener('click', function () { modal.hidden = true; });
       modal.addEventListener('click', function (event) { if (event.target === modal) modal.hidden = true; });
+
+      document.getElementById('openEntryModal').addEventListener('click', function () {
+        if (!statusOptions.length) return;
+        entryStatus.value = (currentEntry && currentEntry.statusId) || '';
+        fillEntrySubstatuses(entryStatus.value, currentEntry && currentEntry.subId);
+        entryModal.hidden = false;
+      });
+      document.getElementById('closeEntryModal').addEventListener('click', function () { entryModal.hidden = true; });
+      entryModal.addEventListener('click', function (event) { if (event.target === entryModal) entryModal.hidden = true; });
+      entryStatus.addEventListener('change', function () {
+        fillEntrySubstatuses(entryStatus.value, '');
+      });
+
       document.querySelectorAll('[data-edit-status]').forEach(function (button) {
         button.addEventListener('click', function () {
           openModal('edit');

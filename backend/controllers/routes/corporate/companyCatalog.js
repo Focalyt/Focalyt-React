@@ -4,6 +4,7 @@ const { isCompany } = require('../../../helpers');
 const { Company, AppliedJobs } = require('../../models');
 const CompanyStatus = require('../../models/companyStatus');
 const CompanyMilestone = require('../../models/companyMilestone');
+const { clearCompanyDefaultSubstatuses } = require('./companyLeadDefaults');
 
 const router = express.Router();
 
@@ -157,6 +158,33 @@ router.post('/status', isCompany, async (req, res) => {
   } catch (error) {
     console.error(error);
     return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to create status`);
+  }
+});
+
+router.post('/status/default-entry', isCompany, async (req, res) => {
+  try {
+    const company = await loadCompany(req);
+    if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
+    const statusId = String(req.body.statusId || '');
+    const subStatusId = String(req.body.subStatusId || '');
+    if (!mongoose.Types.ObjectId.isValid(statusId) || !mongoose.Types.ObjectId.isValid(subStatusId)) {
+      return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Select both status and substatus`);
+    }
+    const status = await CompanyStatus.findOne({ _id: statusId, company: company._id });
+    const substatus = status && status.substatuses.id(subStatusId);
+    if (!substatus) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Selected substatus not found`);
+
+    await clearCompanyDefaultSubstatuses(company._id);
+    const refreshed = await CompanyStatus.findOne({ _id: statusId, company: company._id });
+    const target = refreshed && refreshed.substatuses.id(subStatusId);
+    if (!target) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Selected substatus not found`);
+    target.isDefault = true;
+    await refreshed.save();
+
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?notice=New leads will enter as ${refreshed.title} / ${target.title}`);
+  } catch (error) {
+    console.error(error);
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to set entry status`);
   }
 });
 

@@ -6,6 +6,7 @@ const CompanySubstatusSchema = new mongoose.Schema({
   hasRemarks: { type: Boolean, default: false },
   hasFollowup: { type: Boolean, default: false },
   hasAttachment: { type: Boolean, default: false },
+  isDefault: { type: Boolean, default: false },
 }, { timestamps: true });
 
 const CompanyStatusSchema = new mongoose.Schema({

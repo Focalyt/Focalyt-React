@@ -1,18 +1,17 @@
 <aside class="recruiter-sidebar" id="recruiter-sidebar" aria-label="Company workspace">
   <a class="recruiter-brand" href="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">
     <img src="<%= process.env.MIPIE_BACKEND_URL %>/images/logo/logo.png" alt="Focalyt">
-    <small>Recruiter</small>
   </a>
-  <div class="recruiter-nav-label">Talent acquisition</div>
+  <div class="recruiter-nav-label">Talent Acquisition</div>
   <nav aria-label="Company navigation">
     <% const recruiterLinks = [
-      ['dashboard', '/dashboard', 'airplay', 'Dashboard'],
+      ['dashboard', '/dashboard', 'home', 'Dashboard'],
       ['list-candidates', '/list-candidates', 'search', 'Search candidates'],
-      ['jobs', '/list/jobs', 'file-text', 'Jobs & responses'],
+      ['jobs', '/list/jobs', 'layers', 'Jobs & responses'],
       ['interested-candidates', '/interested-candidates', 'heart', 'Interested candidates'],
       ['nearbyCandidates', '/nearbyCandidates', 'map-pin', 'Candidates near me'],
-      ['shortlisted-candidates', '/candidate/shortlisted', 'award', 'Shortlisted candidates'],
-      ['ongoing-candidates', '/onGoingHiring', 'briefcase', 'Ongoing hiring'],
+      ['shortlisted-candidates', '/candidate/shortlisted', 'bookmark', 'Shortlisted candidates'],
+      ['ongoing-candidates', '/onGoingHiring', 'users', 'Ongoing hiring'],
       ['status', '/status', 'flag', 'Status'],
       ['milestone', '/milestone', 'check-circle', 'Milestones'],
       ['Notifications', '/notifications', 'bell', 'Notifications'],
@@ -26,5 +25,5 @@
       </a>
     <% }); %>
   </nav>
-  <div class="recruiter-sidefoot"><strong>Your hiring workspace</strong><br>Find talent, review applications and move your hiring forward.</div>
 </aside>
+<div class="recruiter-menu-backdrop" aria-hidden="true"></div>

@@ -153,6 +153,33 @@ const groupApplicationsByCandidate = (applications = [], { companyFallbackName =
   });
 };
 
+const withExistingCandidateStages = [
+  {
+    $lookup: {
+      from: 'candidateprofiles',
+      localField: '_candidate',
+      foreignField: '_id',
+      as: '_candidateProfile',
+    },
+  },
+  {
+    $lookup: {
+      from: 'candidates',
+      localField: '_candidate',
+      foreignField: '_id',
+      as: '_candidateUser',
+    },
+  },
+  {
+    $match: {
+      $or: [
+        { '_candidateProfile.0': { $exists: true } },
+        { '_candidateUser.0': { $exists: true } },
+      ],
+    },
+  },
+];
+
 const apiKey = process.env.MIPIE_RAZORPAY_KEY
 const razorSecretKey = process.env.MIPIE_RAZORPAY_SECRET
 
@@ -190,7 +217,14 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       isDeleted: false
     }).countDocuments();
 
-    let jobs = await Vacancy.find({ _company: company._id, status: true }).select('_id title').sort({ createdAt: -1 });
+    let jobs = await Vacancy.find({ _company: company._id, status: true })
+      .select('_id title displayCompanyName')
+      .sort({ createdAt: -1 })
+      .lean();
+    jobs = jobs.map((job) => ({
+      ...job,
+      label: `${job.title || 'Job requirement'}${job.displayCompanyName || company.name ? ` (${job.displayCompanyName || company.name})` : ''}`,
+    }));
     const applicationCount = await AppliedJobs.countDocuments({ _company: company._id, isDeleted: false });
 
     const allowedExperience = ['0', '1', '3', '5'];
@@ -257,6 +291,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       .lean();
     const performanceCounts = await AppliedJobs.aggregate([
       { $match: applicationQuery },
+      ...withExistingCandidateStages,
       { $group: { _id: '$leadStatus', count: { $sum: 1 } } },
     ]);
     const performanceCountByStatus = new Map(performanceCounts.map((row) => [String(row._id), row.count]));
@@ -276,6 +311,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       },
       {
         path: '_candidate',
+        model: 'CandidateProfile',
         select: 'name mobile email whatsapp sex totalExperience isExperienced highestQualification',
         populate: {
           path: 'highestQualification',
@@ -296,6 +332,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     const requestedPage = Math.max(1, parseInt(req.query.page, 10) || 1);
     const uniqueCandidates = await AppliedJobs.aggregate([
       { $match: applicationQuery },
+      ...withExistingCandidateStages,
       { $sort: { createdAt: -1 } },
       {
         $group: {
@@ -313,10 +350,39 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     const pageApplicationIds = pageSlice.flatMap((row) => row.applicationIds || []);
 
     let appliedCandidates = pageApplicationIds.length
-      ? await AppliedJobs.find({ _id: { $in: pageApplicationIds } })
-        .populate(populate)
-        .sort({ createdAt: -1 })
+      ? await AppliedJobs.find({ _id: { $in: pageApplicationIds } }).sort({ createdAt: -1 })
       : [];
+    const applicationCandidateId = new Map(
+      appliedCandidates.map((row) => [String(row._id), row._candidate])
+    );
+    if (appliedCandidates.length) {
+      appliedCandidates = await AppliedJobs.populate(appliedCandidates, populate);
+    }
+
+    const missingCandidateIds = [...new Set(
+      appliedCandidates
+        .filter((application) => !(application._candidate && application._candidate.name != null))
+        .map((application) => applicationCandidateId.get(String(application._id)))
+        .filter((id) => id && mongoose.Types.ObjectId.isValid(id))
+        .map((id) => String(id))
+    )].map((id) => new mongoose.Types.ObjectId(id));
+
+    if (missingCandidateIds.length) {
+      const fallbackCandidates = await Candidate.find({ _id: { $in: missingCandidateIds } })
+        .select('name mobile email whatsapp sex totalExperience isExperienced highestQualification')
+        .populate({ path: 'highestQualification', select: 'name', model: 'Qualification' });
+      const fallbackById = new Map(fallbackCandidates.map((row) => [String(row._id), row]));
+      appliedCandidates = appliedCandidates.map((application) => {
+        if (application._candidate && application._candidate.name != null) return application;
+        const rawId = applicationCandidateId.get(String(application._id));
+        const fallback = rawId ? fallbackById.get(String(rawId)) : null;
+        if (fallback) application._candidate = fallback;
+        return application;
+      });
+    }
+    appliedCandidates = appliedCandidates.filter(
+      (application) => application._candidate && application._candidate.name != null
+    );
 
     const candidateIds = appliedCandidates
       .map((application) => application._candidate && application._candidate._id)
@@ -520,113 +586,134 @@ router.get("/search-candidates", isCompany, async (req, res) => {
   return res.redirect('/company/list-candidates' + search);
 });
 router.get("/list-candidates", isCompany, async (req, res) => {
-  let data = req.query;
-  const menu = "list-candidates";
-  const qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 })
-  const company = await Company.findOne({
-    _concernPerson: req.session.user._id,
-  });
-  let companyLat = Number(company.latitude);
-  let companyLong = Number(company.longitude)
-  const filterFields = {
-    status: true,
-    isProfileCompleted: true,
-    isDeleted: false,
-    visibility: true
-  };
-  if (!company) throw req.ykError("Company doesn't exist!");
-  let shortlistedCandidates = [];
-  let shortlisted = await HiringStatus.find({ company: company._id, isDeleted: false }).select('_id candidate')
-  shortlisted.forEach((i) => {
-    shortlistedCandidates.push(new mongoose.Types.ObjectId(i.candidate));
-  });
-  filterFields._id = { $nin: shortlistedCandidates };
-
-  if (data.stateId) {
-    filterFields["locationPreferences"] = { $elemMatch: { state: new mongoose.Types.ObjectId(data.stateId) } }
-  }
-  if (data.cityId) {
-    filterFields["locationPreferences"] = { $elemMatch: { city: new mongoose.Types.ObjectId(data.cityId) } }
-  }
-  if (data.highestqualification) {
-    filterFields["highestQualification"] = data.highestqualification;
-  }
-  if (data.experience) {
-    data.experience == "0"
-      ? (filterFields["$or"] = [
-        { isExperienced: false },
-        { totalExperience: { $gte: Number(data.experience) } },
-      ])
-      : (filterFields["totalExperience"] = { $gte: Number(data.experience) });
-  }
-  if (data.subQualification) {
-    filterFields["qualifications"] = { $elemMatch: { subQualification: new mongoose.Types.ObjectId(data.subQualification) } }
-  }
-  if (data.gender) {
-    filterFields["sex"] = data.gender;
-  }
-  if (data.techSkills) {
-    filterFields["techSkills"] = { $elemMatch: { id: new mongoose.Types.ObjectId(data.techSkills) } }
-  }
-  if (data.nonTechSkills) {
-    filterFields["nonTechSkills"] = { $elemMatch: { id: new mongoose.Types.ObjectId(data.nonTechSkills) } }
-  }
-  let sorting = []
-  if (data.jdLocation) {
-    let loc = data.jdLocation.split(',')
-    companyLong = Number(loc[0])
-    companyLat = Number(loc[1])
-  } else {
-    sorting = [
-      { $sort: { appliedJobs: -1 } }
-    ]
-  }
-  const perPage = 20;
-  const p = parseInt(req.query.page);
-  const page = p || 1;
-  const count = await Candidate.find({ ...filterFields, location: { $exists: true } }).countDocuments();
-  let agg = candidateServices.companyCandidateList(sorting, perPage, page, filterFields, [companyLong, companyLat], company._id)
-  let candidates = await Candidate.aggregate(agg)
-  const totalPages = Math.ceil(count / perPage);
-  const pageCount = candidates.length
-  const state = await State.find({ countryId: "101" });
-  let cityByState;
-  let city;
-  if (data.stateId) {
-    cityByState = state.findIndex((x) => x._id == req.query.stateId);
-    city = await City.find({
-      stateId: state[cityByState].stateId,
-      status: { $ne: false },
+  try {
+    let data = req.query;
+    const menu = "list-candidates";
+    const qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 })
+    const company = await Company.findOne({
+      _concernPerson: req.session.user._id,
     });
-  }
-  let subQualification = await SubQualification.find({ status: true })
-  let skills = await Skill.find({ status: true })
-  let today = moment().startOf('day').toDate()
-  const jobs = await Vacancy.find({ _company: company._id, status: true, validity: { $gte: today } });
-  const coinsRequired = await CoinsAlgo.findOne().select("SMS shortlist")
-  let vacancies = await Vacancy.find({ _company: company._id, location: { $exists: true }, status: true, validity: { $gte: today } }).select('location title')
-  let template = await templates.find({ status: true }).select("name templateId categories message")
+    if (!company) throw req.ykError("Company doesn't exist!");
+    let companyLat = Number(company.latitude);
+    let companyLong = Number(company.longitude)
+    const filterFields = {
+      status: true,
+      isProfileCompleted: true,
+      isDeleted: false,
+      visibility: true
+    };
+    let shortlistedCandidates = [];
+    let shortlisted = await HiringStatus.find({ company: company._id, isDeleted: false }).select('_id candidate')
+    shortlisted.forEach((i) => {
+      shortlistedCandidates.push(new mongoose.Types.ObjectId(i.candidate));
+    });
+    filterFields._id = { $nin: shortlistedCandidates };
 
-  res.render(`${req.vPath}/app/corporate/listCandidates`, {
-    cache: false,
-    menu,
-    candidates,
-    state,
-    qualification,
-    city,
-    data,
-    totalPages,
-    page,
-    subQualification,
-    skills,
-    company,
-    jobs,
-    count,
-    template,
-    coinsRequired,
-    pageCount,
-    jdLocation: vacancies
-  });
+    if (data.stateId) {
+      filterFields["locationPreferences"] = { $elemMatch: { state: new mongoose.Types.ObjectId(data.stateId) } }
+    }
+    if (data.cityId) {
+      filterFields["locationPreferences"] = { $elemMatch: { city: new mongoose.Types.ObjectId(data.cityId) } }
+    }
+    if (data.highestqualification) {
+      filterFields["highestQualification"] = data.highestqualification;
+    }
+    if (data.experience) {
+      data.experience == "0"
+        ? (filterFields["$or"] = [
+          { isExperienced: false },
+          { totalExperience: { $gte: Number(data.experience) } },
+        ])
+        : (filterFields["totalExperience"] = { $gte: Number(data.experience) });
+    }
+    if (data.subQualification) {
+      filterFields["qualifications"] = { $elemMatch: { subQualification: new mongoose.Types.ObjectId(data.subQualification) } }
+    }
+    if (data.gender) {
+      filterFields["sex"] = data.gender;
+    }
+    if (data.techSkills) {
+      filterFields["techSkills"] = { $elemMatch: { id: new mongoose.Types.ObjectId(data.techSkills) } }
+    }
+    if (data.nonTechSkills) {
+      filterFields["nonTechSkills"] = { $elemMatch: { id: new mongoose.Types.ObjectId(data.nonTechSkills) } }
+    }
+    let sorting = []
+    if (data.jdLocation) {
+      let loc = data.jdLocation.split(',')
+      companyLong = Number(loc[0])
+      companyLat = Number(loc[1])
+    } else {
+      sorting = [
+        { $sort: { appliedJobs: -1 } }
+      ]
+    }
+    const perPage = 20;
+    const p = parseInt(req.query.page);
+    const page = p || 1;
+    const count = await Candidate.find({ ...filterFields, location: { $exists: true } }).countDocuments();
+    const coordinates = [companyLong, companyLat];
+    let candidates;
+    try {
+      candidates = await Candidate.aggregate(
+        candidateServices.companyCandidateList(sorting, perPage, page, filterFields, coordinates, company._id, { useGeo: true })
+      );
+    } catch (geoError) {
+      // Test/local DBs often miss the 2dsphere index — keep Search Candidates usable without crashing the app.
+      console.warn('list-candidates geoNear failed, falling back to non-geo list:', geoError.message);
+      try {
+        await Candidate.collection.createIndex({ location: '2dsphere' });
+      } catch (indexError) {
+        console.warn('Could not create candidates location 2dsphere index:', indexError.message);
+      }
+      candidates = await Candidate.aggregate(
+        candidateServices.companyCandidateList(sorting, perPage, page, filterFields, coordinates, company._id, { useGeo: false })
+      );
+    }
+    const totalPages = Math.ceil(count / perPage);
+    const pageCount = candidates.length
+    const state = await State.find({ countryId: "101" });
+    let cityByState;
+    let city;
+    if (data.stateId) {
+      cityByState = state.findIndex((x) => x._id == req.query.stateId);
+      city = await City.find({
+        stateId: state[cityByState].stateId,
+        status: { $ne: false },
+      });
+    }
+    let subQualification = await SubQualification.find({ status: true })
+    let skills = await Skill.find({ status: true })
+    let today = moment().startOf('day').toDate()
+    const jobs = await Vacancy.find({ _company: company._id, status: true, validity: { $gte: today } });
+    const coinsRequired = await CoinsAlgo.findOne().select("SMS shortlist")
+    let vacancies = await Vacancy.find({ _company: company._id, location: { $exists: true }, status: true, validity: { $gte: today } }).select('location title')
+    let template = await templates.find({ status: true }).select("name templateId categories message")
+
+    res.render(`${req.vPath}/app/corporate/listCandidates`, {
+      cache: false,
+      menu,
+      candidates,
+      state,
+      qualification,
+      city,
+      data,
+      totalPages,
+      page,
+      subQualification,
+      skills,
+      company,
+      jobs,
+      count,
+      template,
+      coinsRequired,
+      pageCount,
+      jdLocation: vacancies
+    });
+  } catch (error) {
+    console.error('list-candidates error:', error);
+    res.status(500).send('Unable to load Search Candidates right now.');
+  }
 });
 
 router.post("/promote", isCompany, async (req, res) => {
@@ -1039,6 +1126,7 @@ router.get(
   }
 );
 router.get('/candidate/:candidateId/card-details', [isCompany], require('./candidateCardDetails'));
+router.get('/application/:applicationId/history', isCompany, require('./candidateApplicationHistory'));
 const companyFollowups = require('./companyFollowups');
 router.get('/candidate/:candidateId/followups', [isCompany], companyFollowups.list);
 router.post('/candidate/:candidateId/followups', [isCompany], companyFollowups.create);
@@ -2051,7 +2139,11 @@ router.post('/candidate/hiring-stage', isCompany, async (req, res) => {
     if (eventDate && !Number.isNaN(eventDate.getTime())) update.eventDate = eventDate;
     await HiringStatus.findOneAndUpdate(
       { company: company._id, candidate: candidateId, isDeleted: false },
-      { $set: update, $setOnInsert: { candidate: candidateId, company: company._id } },
+      {
+        $set: update,
+        $setOnInsert: { candidate: candidateId, company: company._id },
+        $push: { stageHistory: { status, comment: update.comment, changedAt: new Date() } },
+      },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
     await sendNotification({
@@ -2104,7 +2196,14 @@ router.post("/candidate/statusUpdate", [isCompany, authenti], async (req, res) =
   if (!candidateDetails) {
     return res.status(404).send({ status: false, message: "Candidate doesn't exist" })
   }
-  const candidateStatus = await HiringStatus.findOneAndUpdate({ company: company._id, candidate, isDeleted: false }, hiringDetails, { upsert: true })
+  const candidateStatus = await HiringStatus.findOneAndUpdate(
+    { company: company._id, candidate, isDeleted: false },
+    {
+      $set: hiringDetails,
+      $push: { stageHistory: { status, comment: hiringDetails.comment || '', changedAt: new Date() } },
+    },
+    { upsert: true }
+  )
   if (candidateStatus && status == 'interviewed') {
     let data = {
       title: 'Interview Scheduling',
@@ -2719,74 +2818,101 @@ router.get(
   "/getNearbyCandidatesForMap",
   [isCompany],
   async (req, res) => {
-    const user = req.companyUser;
-    const company = await Company.findOne({ _concernPerson: user });
-    if (!company.latitude || !company.longitude) {
-      req.flash("error", "Add Your Current Location!");
-      return res.send({ candidates: [], nearest: {}, status: false })
-    }
-    let lat = Number(company.latitude);
-    let long = Number(company.longitude);
-    const { highestQualification, subQualification, experience, gender, state, city, techSkills, nonTechSkills, jdLocation } = req.query
-    let filter = {}
-    if (highestQualification) {
-      filter['highestQualification'] = highestQualification
-    }
-    if (state) {
-      filter["locationPreferences"] = { $elemMatch: { state: new mongoose.Types.ObjectId(state) } }
-    }
-    if (city) {
-      filter["locationPreferences"] = { $elemMatch: { city: new mongoose.Types.ObjectId(city) } }
-    }
-    if (experience) {
-      filter['totalExperience'] = { $gte: Number(experience) }
-    }
-    if (gender) {
-      filter['sex'] = gender
-    }
-    if (techSkills) {
-      filter["techSkills"] = { $elemMatch: { id: new mongoose.Types.ObjectId(techSkills) } }
-    }
-    if (nonTechSkills) {
-      filter["nonTechSkills"] = { $elemMatch: { id: new mongoose.Types.ObjectId(nonTechSkills) } }
-    }
-    if (subQualification) {
-      filter["qualifications"] = { $elemMatch: { subQualification: new mongoose.Types.ObjectId(subQualification) } }
-    }
-    if (jdLocation) {
-      let loc = jdLocation.split(',')
-      long = Number(loc[0])
-      lat = Number(loc[1])
-    }
-    const candidates = await Candidate.aggregate([
-      {
-        $geoNear: {
-          near: { type: "Point", coordinates: [long, lat] },
-          distanceField: "distance",
-          maxDistance: Infinity,
-          query: { location: { $exists: true } },
-        },
-      },
-      { $match: filter },
-      {
-        $lookup: {
-          from: 'qualifications',
-          localField: 'highestQualification',
-          foreignField: '_id',
-          as: 'highestQualification'
+    try {
+      const user = req.companyUser;
+      const company = await Company.findOne({ _concernPerson: user });
+      if (!company.latitude || !company.longitude) {
+        req.flash("error", "Add Your Current Location!");
+        return res.send({ candidates: [], nearest: {}, status: false })
+      }
+      let lat = Number(company.latitude);
+      let long = Number(company.longitude);
+      const { highestQualification, subQualification, experience, gender, state, city, techSkills, nonTechSkills, jdLocation } = req.query
+      let filter = {}
+      if (highestQualification) {
+        filter['highestQualification'] = highestQualification
+      }
+      if (state) {
+        filter["locationPreferences"] = { $elemMatch: { state: new mongoose.Types.ObjectId(state) } }
+      }
+      if (city) {
+        filter["locationPreferences"] = { $elemMatch: { city: new mongoose.Types.ObjectId(city) } }
+      }
+      if (experience) {
+        filter['totalExperience'] = { $gte: Number(experience) }
+      }
+      if (gender) {
+        filter['sex'] = gender
+      }
+      if (techSkills) {
+        filter["techSkills"] = { $elemMatch: { id: new mongoose.Types.ObjectId(techSkills) } }
+      }
+      if (nonTechSkills) {
+        filter["nonTechSkills"] = { $elemMatch: { id: new mongoose.Types.ObjectId(nonTechSkills) } }
+      }
+      if (subQualification) {
+        filter["qualifications"] = { $elemMatch: { subQualification: new mongoose.Types.ObjectId(subQualification) } }
+      }
+      if (jdLocation) {
+        let loc = jdLocation.split(',')
+        long = Number(loc[0])
+        lat = Number(loc[1])
+      }
+      let candidates;
+      try {
+        candidates = await Candidate.aggregate([
+          {
+            $geoNear: {
+              near: { type: "Point", coordinates: [long, lat] },
+              distanceField: "distance",
+              maxDistance: Infinity,
+              query: { location: { $exists: true } },
+              key: "location",
+            },
+          },
+          { $match: filter },
+          {
+            $lookup: {
+              from: 'qualifications',
+              localField: 'highestQualification',
+              foreignField: '_id',
+              as: 'highestQualification'
+            }
+          }
+        ]);
+      } catch (geoError) {
+        console.warn('getNearbyCandidatesForMap geoNear failed, falling back:', geoError.message);
+        try {
+          await Candidate.collection.createIndex({ location: '2dsphere' });
+        } catch (indexError) {
+          console.warn('Could not create candidates location 2dsphere index:', indexError.message);
+        }
+        candidates = await Candidate.aggregate([
+          { $match: { location: { $exists: true }, ...filter } },
+          { $addFields: { distance: null } },
+          {
+            $lookup: {
+              from: 'qualifications',
+              localField: 'highestQualification',
+              foreignField: '_id',
+              as: 'highestQualification'
+            }
+          }
+        ]);
+      }
+      let nearest = candidates[0]
+      if (candidates.length < 1) {
+        nearest = {
+          location: {
+            coordinates: [long, lat]
+          }
         }
       }
-
-    ])
-    let nearest = candidates[0]
-    if (candidates.length < 1) {
-      nearest = {
-        location: {
-          coordinates: [long, lat]
-        }
-      }
+      res.send({ candidates, nearest });
+    } catch (error) {
+      console.error('getNearbyCandidatesForMap error:', error);
+      res.status(500).send({ candidates: [], nearest: {}, status: false, message: error.message });
     }
-    res.send({ candidates, nearest });
   }
 )
 router.route('/notifications').get([isCompany], async (req, res) => {
@@ -2841,6 +2967,7 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
       },
       {
         path: '_candidate',
+        model: 'CandidateProfile',
         select: 'name mobile email sex dob totalExperience highestQualification qualifications',
         populate: [
           {
@@ -2864,6 +2991,7 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
     // Unique students (one card each), newest application first.
     const uniqueCandidates = await AppliedJobs.aggregate([
       { $match: { _company: company._id, isDeleted: { $ne: true } } },
+      ...withExistingCandidateStages,
       { $sort: { createdAt: -1 } },
       {
         $group: {

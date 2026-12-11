@@ -176,66 +176,54 @@ module.exports = {
     });
     return agg;
   },
-  companyCandidateList: (sorting, perPage, page, filter, coordinates, companyId) => {
-    let agg = [
-      {
+  companyCandidateList: (sorting, perPage, page, filter, coordinates, companyId, options = {}) => {
+    const { useGeo = true } = options;
+    const companyObjectId = new mongoose.Types.ObjectId(companyId);
+    const appliedJobsLookup = {
+      $lookup: {
+        from: "appliedjobs",
+        let: { id: "$_id" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$_candidate", "$$id"] },
+                  { $eq: ["$_company", companyObjectId] },
+                ],
+              },
+            },
+          },
+        ],
+        as: "appliedJobs",
+      },
+    };
+    const hasValidCoordinates = Array.isArray(coordinates)
+      && coordinates.length === 2
+      && coordinates.every((value) => Number.isFinite(Number(value)));
+    const agg = [];
+
+    if (useGeo && hasValidCoordinates) {
+      agg.push({
         $geoNear: {
-          near: { type: "Point", coordinates: [...coordinates] },
+          near: { type: "Point", coordinates: [Number(coordinates[0]), Number(coordinates[1])] },
           distanceField: "distance",
           maxDistance: Infinity,
           query: { ...filter },
+          key: "location",
         },
-      },
-    ];
-    if (sorting.length) {
-      agg.push(
-        {
-          $lookup: {
-            from: "appliedjobs",
-            let: { id: "$_id" },
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: ["$_candidate", "$$id"] },
-                      { $eq: ["$_company",  new mongoose.Types.ObjectId(companyId)] },
-                    ],
-                  },
-                },
-              },
-            ],
-            as: "appliedJobs",
-          },
-        },
-        ...sorting,
-        { $skip: perPage * page - perPage },
-        { $limit: perPage }
-      );
+      });
     } else {
       agg.push(
-        { $skip: perPage * page - perPage },
-        { $limit: perPage },
-        {
-          $lookup: {
-            from: "appliedjobs",
-            let: { id: "$_id" },
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: ["$_candidate", "$$id"] },
-                      { $eq: ["$_company", mongoose.Types.ObjectId(companyId)] },
-                    ],
-                  },
-                },
-              },
-            ],
-            as: "appliedJobs",
-          },
-        }
+        { $match: { ...filter, location: { $exists: true } } },
+        { $addFields: { distance: null } }
       );
+    }
+
+    if (sorting.length) {
+      agg.push(appliedJobsLookup, ...sorting, { $skip: perPage * page - perPage }, { $limit: perPage });
+    } else {
+      agg.push({ $skip: perPage * page - perPage }, { $limit: perPage }, appliedJobsLookup);
     }
 
     agg.push(

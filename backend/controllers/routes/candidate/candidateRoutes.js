@@ -12,6 +12,7 @@ const { ykError, headerAuthKey, extraEdgeAuthToken, extraEdgeUrl, env, fbConvers
   fbConversionAccessToken,
   baseUrl } = require("../../../config");
 const { updateSpreadSheetValues } = require("../services/googleservice")
+const { getDefaultCompanyLeadStatus } = require("../corporate/companyLeadDefaults");
 
 const CandidateDoc = require('../../models/candidatedoc');
 const UploadCandidates = require('../../models/uploadCandidates');
@@ -2525,6 +2526,9 @@ router.post("/job/:jobId/apply", [isCandidate, authenti], async (req, res) => {
     data["_candidate"] = candidate._id;
     data["_company"] = vacancy._company;
     // data["coinsDeducted"] = coinsDeducted
+    const defaultLead = await getDefaultCompanyLeadStatus(vacancy._company);
+    if (defaultLead.leadStatus) data.leadStatus = defaultLead.leadStatus;
+    if (defaultLead.leadSubstatus) data.leadSubstatus = defaultLead.leadSubstatus;
    
     const appliedData = await AppliedJobs.create(data);
 

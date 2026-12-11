@@ -2,14 +2,14 @@
   <div class="recruiter-top-bar">
   <button class="recruiter-icon-button recruiter-menu-toggle" type="button" aria-label="Open navigation" aria-controls="recruiter-sidebar" aria-expanded="false"><i class="feather icon-menu" aria-hidden="true"></i></button>
   <nav class="recruiter-topnav" aria-label="Quick navigation">
-    <a href="<%= process.env.MIPIE_BACKEND_URL %>/company/list-candidates">Search talent</a>
-    <a href="<%= process.env.MIPIE_BACKEND_URL %>/company/list/jobs">Jobs &amp; responses</a>
-    <a href="<%= process.env.MIPIE_BACKEND_URL %>/company/onGoingHiring">Ongoing hiring</a>
+    <a href="<%= process.env.MIPIE_BACKEND_URL %>/company/list-candidates"><i class="feather icon-search" aria-hidden="true"></i> Search talent</a>
+    <a href="<%= process.env.MIPIE_BACKEND_URL %>/company/list/jobs"><i class="feather icon-layers" aria-hidden="true"></i> Jobs &amp; responses</a>
+    <a href="<%= process.env.MIPIE_BACKEND_URL %>/company/onGoingHiring"><i class="feather icon-users" aria-hidden="true"></i> Ongoing hiring</a>
   </nav>
   <% const recruiterPageNames = { dashboard: 'Dashboard', 'list-candidates': 'Search Candidates', jobList: 'Jobs & Responses', 'view-jd': 'Job Details', addjobs: 'Post a job', 'edit-jd': 'Edit job', 'interested-candidates': 'Interested Candidates', nearbyCandidates: 'Candidates Near Me', 'shortlisted-candidates': 'Shortlisted Candidates', 'ongoing-candidates': 'On Going Hiring', status: 'Status', milestone: 'Milestones', Notifications: 'Notifications', myProfile: 'Your Profile' }; %>
-  <span class="recruiter-crumb"><%= recruiterPageNames[menu] || 'Company workspace' %></span>
+  <span class="recruiter-crumb<%= menu === 'dashboard' ? ' recruiter-crumb--active' : '' %>"><% if (menu === 'dashboard') { %><i class="feather icon-bar-chart-2" aria-hidden="true"></i><% } %><%= recruiterPageNames[menu] || 'Company workspace' %></span>
   <div class="recruiter-top-actions">
-    <a class="btn btn-primary" href="<%= process.env.MIPIE_BACKEND_URL %>/company/addjobs">+ Post a job</a>
+    <a class="btn btn-primary recruiter-post-job" href="<%= process.env.MIPIE_BACKEND_URL %>/company/addjobs"><i class="feather icon-plus" aria-hidden="true"></i> Post a job</a>
     <a class="recruiter-icon-button" href="<%= process.env.MIPIE_BACKEND_URL %>/company/notifications" aria-label="Notifications"><i class="feather icon-bell" aria-hidden="true"></i><span class="recruiter-notification-count" id="notification" hidden></span></a>
     <div class="recruiter-account">
       <button class="recruiter-avatar" id="logout-block" type="button" aria-label="Account menu" aria-controls="logout-div" aria-expanded="false"><i class="feather icon-user" aria-hidden="true"></i></button>
@@ -33,16 +33,38 @@
     accountButton.setAttribute('aria-expanded', String(!accountMenu.hidden));
   });
   const menuButton = document.querySelector('.recruiter-menu-toggle');
-  function closeNavigation() { document.body.classList.remove('recruiter-menu-open'); menuButton.setAttribute('aria-expanded', 'false'); }
+  function closeNavigation(restoreFocus) {
+    const wasOpen = document.body.classList.contains('recruiter-menu-open');
+    document.body.classList.remove('recruiter-menu-open');
+    menuButton.setAttribute('aria-expanded', 'false');
+    menuButton.setAttribute('aria-label', 'Open navigation');
+    if (restoreFocus && wasOpen) menuButton.focus();
+  }
   menuButton.addEventListener('click', function () {
     const open = document.body.classList.toggle('recruiter-menu-open');
     menuButton.setAttribute('aria-expanded', String(open));
+    menuButton.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+    if (open) document.querySelector('#recruiter-sidebar .recruiter-brand').focus();
   });
   document.addEventListener('click', function (event) {
     if (!event.target.closest('.recruiter-account')) closeAccount();
-    if (!event.target.closest('.recruiter-sidebar, .recruiter-menu-toggle')) closeNavigation();
+    if (!event.target.closest('.recruiter-sidebar, .recruiter-menu-toggle')) {
+      closeNavigation(event.target.closest('.recruiter-menu-backdrop'));
+    }
   });
-  document.addEventListener('keydown', function (event) { if (event.key === 'Escape') { closeAccount(); closeNavigation(); } });
+  document.addEventListener('focusin', function (event) {
+    if (!event.target.closest('.recruiter-sidebar, .recruiter-menu-toggle')) closeNavigation(false);
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+      if (!accountMenu.hidden) {
+        closeAccount();
+        accountButton.focus();
+      }
+      closeNavigation(true);
+    }
+  });
+  window.matchMedia('(max-width: 767px)').addEventListener('change', function () { closeNavigation(false); });
   document.getElementById('recruiter-logout').addEventListener('click', function () {
     $.ajax({ type: 'GET', url: '<%= process.env.MIPIE_BACKEND_URL %>/api/logout', headers: { 'x-auth': localStorage.getItem('token') }, success: function () {
       localStorage.clear(); sessionStorage.clear(); window.location.href = '<%= process.env.MIPIE_BACKEND_URL %>/company/login';

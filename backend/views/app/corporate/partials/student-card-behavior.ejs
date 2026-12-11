@@ -12,7 +12,9 @@
     if (!details) return;
     details.hidden = !open;
     card.classList.toggle('company-student-card--expanded', open);
-    card.querySelectorAll('[aria-expanded]').forEach(button => button.setAttribute('aria-expanded', String(open)));
+    card.querySelectorAll('.company-student-expand[aria-expanded], .company-student-open-documents').forEach(button => {
+      button.setAttribute('aria-expanded', String(open));
+    });
     card.querySelectorAll('.company-student-expand .icon-chevron-down, .company-student-expand .icon-chevron-up').forEach(icon => {
       icon.classList.toggle('icon-chevron-up', open);
       icon.classList.toggle('icon-chevron-down', !open);
@@ -26,6 +28,37 @@
     });
     card.querySelectorAll('[data-student-panel]').forEach(panel => { panel.hidden = panel.dataset.studentPanel !== name; });
   }
+  const mobileDashboard = window.matchMedia('(max-width: 767px)');
+  function setDashboardExpanded(card, open) {
+    const toggle = card.querySelector('.dashboard-card-toggle');
+    card.classList.toggle('dashboard-card--open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'Hide Profile and Documents tabs' : 'Show Profile and Documents tabs');
+  }
+  function setDashboardTab(card, name) {
+    card.querySelectorAll('[data-dashboard-view]').forEach(tab => {
+      tab.setAttribute('aria-pressed', String(tab.dataset.dashboardView === name));
+    });
+  }
+  function showDashboardView(card, name) {
+    setDashboardExpanded(card, true);
+    document.querySelectorAll('.company-student-card--expanded').forEach(other => {
+      if (other === card) return;
+      setExpanded(other, false);
+      setDashboardTab(other);
+    });
+    selectTab(card, name);
+    setExpanded(card, true);
+    setDashboardTab(card, name);
+    loadDetails(card);
+  }
+  mobileDashboard.addEventListener('change', event => {
+    if (!event.matches) return;
+    document.querySelectorAll('.company-student-card--dashboard.company-student-card--expanded').forEach(card => {
+      const tab = card.querySelector('[data-student-tab][aria-selected="true"]');
+      showDashboardView(card, tab?.dataset.studentTab || 'profile');
+    });
+  });
   let viewer;
   function previewDocument(doc) {
     let url;
@@ -143,8 +176,13 @@
   let openToggle = null;
   function placeMenu(menu, toggle) {
     const rect = toggle.getBoundingClientRect();
-    menu.style.top = (rect.bottom + 6) + 'px';
-    menu.style.left = Math.max(8, rect.right - menu.offsetWidth) + 'px';
+    const below = rect.bottom + 6;
+    const above = rect.top - menu.offsetHeight - 6;
+    const maxTop = window.innerHeight - menu.offsetHeight - 8;
+    const maxLeft = document.documentElement.clientWidth - menu.offsetWidth - 8;
+    const top = below <= maxTop ? below : above;
+    menu.style.top = Math.max(8, Math.min(maxTop, top)) + 'px';
+    menu.style.left = Math.max(8, Math.min(maxLeft, rect.right - menu.offsetWidth)) + 'px';
   }
   function closeMenus(except) {
     document.querySelectorAll('.company-student-more-menu').forEach(menu => {
@@ -163,13 +201,23 @@
   }
   function followOpenMenu() {
     if (!openMenu || openMenu.hidden || !openToggle) return;
+    const rect = openToggle.getBoundingClientRect();
+    if (!openToggle.getClientRects().length || rect.bottom < 0 || rect.top > window.innerHeight) {
+      closeMenus();
+      return;
+    }
     placeMenu(openMenu, openToggle);
   }
   document.addEventListener('scroll', followOpenMenu, true);
   window.addEventListener('resize', followOpenMenu);
   document.addEventListener('click', event => {
     const toggle = event.target.closest('.company-student-more-toggle');
-    if (!toggle) { closeMenus(); return; }
+    if (!toggle) {
+      const menu = event.target.closest('.recruiter-dashboard .company-student-more-menu');
+      if (menu) menu.parentElement.querySelector('.company-student-more-toggle').focus();
+      closeMenus();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const menu = toggle.parentElement.querySelector('.company-student-more-menu');
@@ -177,25 +225,68 @@
     closeMenus(open ? menu : null);
     menu.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
-    if (open) placeMenu(menu, toggle);
+    if (open) {
+      placeMenu(menu, toggle);
+      if (toggle.closest('.dashboard-card-actions')) {
+        menu.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
+      }
+    }
   });
   document.addEventListener('click', event => {
+    const dashboardButton = event.target.closest('.dashboard-card-toggle, [data-dashboard-view]');
+    if (dashboardButton) {
+      const card = dashboardButton.closest('.company-student-card');
+      if (dashboardButton.dataset.dashboardView) {
+        showDashboardView(card, dashboardButton.dataset.dashboardView);
+      } else {
+        const open = !card.classList.contains('dashboard-card--open');
+        setDashboardExpanded(card, open);
+        if (!open) {
+          setExpanded(card, false);
+          setDashboardTab(card);
+        }
+      }
+      return;
+    }
     const button = event.target.closest('.company-student-expand, .company-student-open-documents, [data-student-tab]');
     if (!button) return;
     const card = button.closest('.company-student-card'); if (!card) return;
     const details = card.querySelector('.company-student-details'); if (!details) return;
     const documents = button.classList.contains('company-student-open-documents');
+    if (mobileDashboard.matches && card.classList.contains('company-student-card--dashboard')) {
+      showDashboardView(card, button.dataset.studentShow || button.dataset.studentTab || (documents ? 'documents' : 'profile'));
+      return;
+    }
     const open = button.dataset.studentTab || documents ? true : details.hidden;
     document.querySelectorAll('.company-student-card--expanded').forEach(other => { if (other !== card) setExpanded(other, false); });
     setExpanded(card, open);
     if (open) { selectTab(card, button.dataset.studentTab || (documents ? 'documents' : 'profile')); loadDetails(card); }
   });
   document.addEventListener('keydown', event => {
+    if (openMenu && event.key === 'Escape') {
+      event.preventDefault();
+      openToggle.focus();
+      closeMenus();
+      return;
+    }
+    if (openMenu && openMenu.contains(event.target) && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const items = Array.from(openMenu.querySelectorAll('[role="menuitem"]'));
+      const current = items.indexOf(event.target);
+      let next = event.key === 'ArrowDown' ? current + 1 : current - 1;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = items.length - 1;
+      items[(next + items.length) % items.length]?.focus();
+      return;
+    }
     if (!event.target.matches('[data-student-tab]') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const card = event.target.closest('.company-student-card');
     const name = event.key === 'Home' ? 'profile' : event.key === 'End' ? 'documents' : event.target.dataset.studentTab === 'profile' ? 'documents' : 'profile';
     selectTab(card, name); card.querySelector('[data-student-tab="' + name + '"]').focus();
+  });
+  document.addEventListener('focusin', event => {
+    if (openMenu && !openMenu.parentElement.contains(event.target)) closeMenus();
   });
 })();
 </script>

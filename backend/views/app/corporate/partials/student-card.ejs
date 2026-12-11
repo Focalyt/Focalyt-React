@@ -5,7 +5,9 @@
    const contactVisible = studentCard.contactVisible === true && studentCard.masked !== true;
    const showWhatsapp = contactVisible || studentCard.showWhatsapp === true;
    const needsUnmask = studentCard.masked === true && !!student._id;
+   const showDashboardHistory = studentCard.dashboardActions && studentCard.applicationId && student._id;
    const detailsId = 'student-details-' + String(studentCard.recordId || student._id || 'unavailable').replace(/[^a-zA-Z0-9_-]/g, '-');
+   const canCall = contactVisible && /^[+\d\s()-]+$/.test(phone);
    const jobApplications = Array.isArray(studentCard.jobApplications) ? studentCard.jobApplications.filter(function(item) { return item && item.id; }) : [];
    const cardCompanyNames = Array.isArray(studentCard.companyNames) && studentCard.companyNames.length
      ? studentCard.companyNames.filter(Boolean)
@@ -15,7 +17,7 @@
      ? (cardCompanyNames.length ? cardCompanyNames : (cardCompanyName ? [cardCompanyName] : []))
      : [];
 %>
-<article class="company-student-card<%= needsUnmask ? ' company-student-card--masked' : '' %>" data-candidate-id="<%= student._id || '' %>" data-application-id="<%= studentCard.applicationId || (jobApplications[0] && jobApplications[0].id) || '' %>" data-source="<%= studentCard.source || 'candidate' %>" aria-label="<%= student.name || 'Candidate' %>">
+<article class="company-student-card<%= needsUnmask ? ' company-student-card--masked' : '' %><%= studentCard.dashboardActions ? ' company-student-card--dashboard' : '' %>" data-candidate-id="<%= student._id || '' %>" data-application-id="<%= studentCard.applicationId || (jobApplications[0] && jobApplications[0].id) || '' %>" data-source="<%= studentCard.source || 'candidate' %>" aria-label="<%= student.name || 'Candidate' %>">
   <% if(studentCard.bulkCandidate) { %><input type="hidden" class="candidateId" value="<%= student._id %>"><% } %>
   <% if(jobApplications.length) { %>
   <div class="company-student-company-header company-student-job-tabs" role="tablist" aria-label="Jobs for this candidate">
@@ -50,6 +52,40 @@
         <span class="company-student-avatar"><%= (student.name || 'C').trim().slice(0,1).toUpperCase() %></span>
         <div class="company-student-name"><% if(profileUrl) { %><button type="button" class="company-student-expand company-student-name-button" aria-expanded="false" aria-controls="<%= detailsId %>"><%= student.name || 'Candidate unavailable' %></button><% } else { %>Candidate unavailable<% } %></div>
         <% if(profileUrl) { %><button type="button" class="company-student-icon company-student-open-documents" aria-label="Open candidate documents" aria-expanded="false" aria-controls="<%= detailsId %>"><i class="feather icon-file-text" aria-hidden="true"></i></button><% } %>
+        <% if(studentCard.dashboardActions) { %>
+          <% if(student._id) { %>
+            <div class="dashboard-card-actions">
+              <div class="dashboard-card-menu">
+                <button type="button" class="dashboard-card-action dashboard-card-action--primary company-student-more-toggle" aria-label="Actions" aria-haspopup="menu" aria-expanded="false" aria-controls="<%= detailsId %>-actions"><i class="feather icon-grid" aria-hidden="true"></i></button>
+                <div class="company-student-more-menu" id="<%= detailsId %>-actions" role="menu" aria-label="Candidate actions" hidden>
+                  <% if(studentCard.applicationId) { %><button type="button" class="company-lead-status-open" role="menuitem">Update status</button><% } %>
+                  <% if(studentCard.hiringEditable) { %><button type="button" class="company-hiring-open" role="menuitem">Hiring status</button><% } %>
+                  <button type="button" class="company-followup-open" data-followup-type="Call" role="menuitem">Call follow-up</button>
+                  <button type="button" class="company-followup-open" data-followup-type="Visit" role="menuitem">Visit follow-up</button>
+                </div>
+              </div>
+              <% if(canCall) { %>
+                <a class="dashboard-card-action" href="tel:<%= phone %>" aria-label="Call candidate"><i class="feather icon-phone" aria-hidden="true"></i></a>
+              <% } else { %>
+                <button type="button" class="dashboard-card-action" <% if(needsUnmask) { %>data-candidate-id="<%= student._id %>" onclick="maskUnmask(this.dataset.candidateId)" aria-label="Unmask contact to call"<% } else { %>disabled aria-label="Contact not available"<% } %>><i class="feather icon-phone" aria-hidden="true"></i></button>
+              <% } %>
+              <% if(showDashboardHistory) { %><button type="button" class="dashboard-card-action company-candidate-history-open" aria-label="View history" aria-haspopup="dialog"><i class="feather icon-clock" aria-hidden="true"></i></button><% } %>
+              <div class="dashboard-card-menu">
+                <button type="button" class="dashboard-card-action company-student-more-toggle" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="<%= detailsId %>-more"><i class="feather icon-more-horizontal" aria-hidden="true"></i></button>
+                <div class="company-student-more-menu" id="<%= detailsId %>-more" role="menu" aria-label="More candidate actions" hidden>
+                  <button type="button" class="company-student-expand" data-student-show="profile" aria-controls="<%= detailsId %>" role="menuitem">View profile</button>
+                  <button type="button" class="company-student-expand" data-student-show="documents" aria-controls="<%= detailsId %>" role="menuitem">Documents</button>
+                  <% if(needsUnmask) { %><button type="button" data-candidate-id="<%= student._id %>" onclick="maskUnmask(this.dataset.candidateId)" role="menuitem">Unmask details</button><% } %>
+                </div>
+              </div>
+            </div>
+          <% } %>
+          <% if(profileUrl) { %>
+            <button type="button" class="dashboard-card-action dashboard-card-toggle" aria-label="Show Profile and Documents tabs" aria-expanded="false" aria-controls="<%= detailsId %>-views <%= detailsId %>">
+              <i class="feather icon-chevron-down" aria-hidden="true"></i>
+            </button>
+          <% } %>
+        <% } %>
       </div>
       <div class="company-student-contact"><i class="feather icon-phone" aria-hidden="true"></i>
         <% if(needsUnmask) { %><button type="button" class="company-student-unmask" data-candidate-id="<%= student._id %>" onclick="maskUnmask(this.dataset.candidateId)">Unmask contact</button><% } else if(contactVisible && phone) { %><span><%= phone %></span><% } else { %><span>Contact not available</span><% } %>
@@ -87,7 +123,15 @@
     <section class="company-student-panel company-followup-panel <%= knownFollowups && !upcoming ? 'company-followup-panel--empty' : '' %>" data-followup-type="<%= followupType %>">
       <h3><i class="fas fa-<%= followupType === 'Call' ? 'phone-alt' : 'user-check' %>" aria-hidden="true"></i><%= followupType === 'Call' ? 'Call follow-up' : 'Visit follow-up' %></h3>
       <span class="company-followup-job" data-followup-job hidden></span>
-      <div class="company-followup-stats"><% ['done','planned','missed'].forEach(function(status) { %><div class="company-followup-stat company-followup-stat--<%= status %>"><span><%= status.charAt(0).toUpperCase() + status.slice(1) %></span><strong data-followup-count="<%= status %>"><%= knownFollowups ? String(rows.filter(item => bucket(item) === status).length).padStart(2,'0') : '—' %></strong></div><% }); %></div>
+      <div class="company-followup-stats">
+        <% const statTag = studentCard.dashboardActions ? 'button' : 'div';
+           ['done','planned','missed'].forEach(function(status) { %>
+          <<%= statTag %> class="company-followup-stat company-followup-stat--<%= status %><%= studentCard.dashboardActions ? ' company-followup-open' : '' %>" <% if(studentCard.dashboardActions) { %>type="button" aria-haspopup="dialog"<% } %>>
+            <span><%= status.charAt(0).toUpperCase() + status.slice(1) %></span>
+            <strong data-followup-count="<%= status %>"><%= knownFollowups ? String(rows.filter(item => bucket(item) === status).length).padStart(2,'0') : '—' %></strong>
+          </<%= statTag %>>
+        <% }); %>
+      </div>
       <div class="company-followup-next">
         <div class="company-followup-next-copy">
           <span>Next follow-up date</span>
@@ -97,12 +141,18 @@
       </div>
     </section>
     <% }); %>
+    <% if(studentCard.dashboardActions && profileUrl) { %>
+      <div class="dashboard-card-views" id="<%= detailsId %>-views" role="group" aria-label="Candidate views">
+        <button type="button" data-dashboard-view="profile" aria-pressed="false" aria-controls="<%= detailsId %>-profile">Profile</button>
+        <button type="button" data-dashboard-view="documents" aria-pressed="false" aria-controls="<%= detailsId %>-documents">Documents</button>
+      </div>
+    <% } %>
     <section class="company-student-panel company-student-actions">
       <h3><i class="feather icon-grid" aria-hidden="true"></i> 
         <span class="company-student-head-actions">
           <% if(profileUrl) { %><button type="button" class="company-student-icon company-student-expand company-student-view-profile" aria-expanded="false" aria-controls="<%= detailsId %>" aria-label="View profile" title="View profile"><i class="feather icon-user" aria-hidden="true"></i></button><% } %>
           <% if(needsUnmask) { %><button type="button" class="company-student-icon company-student-unmask-top" data-candidate-id="<%= student._id %>" onclick="maskUnmask(this.dataset.candidateId)" aria-label="Unmask details" title="Unmask details"><i class="feather icon-eye" aria-hidden="true"></i></button><% } %>
-          <% if(contactVisible && /^[+\d\s()-]+$/.test(phone)) { %><a class="company-student-icon" href="tel:<%= phone %>" aria-label="Call candidate"><i class="feather icon-phone" aria-hidden="true"></i></a><% } else if(needsUnmask) { %><button type="button" class="company-student-icon" data-candidate-id="<%= student._id %>" onclick="maskUnmask(this.dataset.candidateId)" aria-label="Unmask contact to call"><i class="feather icon-phone" aria-hidden="true"></i></button><% } else { %><button type="button" class="company-student-icon" disabled aria-label="Contact not available"><i class="feather icon-phone" aria-hidden="true"></i></button><% } %>
+          <% if(canCall) { %><a class="company-student-icon" href="tel:<%= phone %>" aria-label="Call candidate"><i class="feather icon-phone" aria-hidden="true"></i></a><% } else if(needsUnmask) { %><button type="button" class="company-student-icon" data-candidate-id="<%= student._id %>" onclick="maskUnmask(this.dataset.candidateId)" aria-label="Unmask contact to call"><i class="feather icon-phone" aria-hidden="true"></i></button><% } else { %><button type="button" class="company-student-icon" disabled aria-label="Contact not available"><i class="feather icon-phone" aria-hidden="true"></i></button><% } %>
           <span class="company-student-more">
             <button type="button" class="company-student-icon company-student-more-toggle" aria-expanded="false" aria-haspopup="menu" aria-label="More actions"><i class="fas fa-ellipsis-v" aria-hidden="true"></i></button>
             <div class="company-student-more-menu" role="menu" hidden>
@@ -110,6 +160,8 @@
               <% if(studentCard.latitude != null && studentCard.longitude != null) { %><button type="button" role="menuitem" data-latitude="<%= studentCard.latitude %>" data-longitude="<%= studentCard.longitude %>" onclick="openMap(this.dataset.latitude,this.dataset.longitude)">Location</button><% } %>
               <% if(contactVisible && studentCard.resumeUrl) { %><a role="menuitem" href="<%= studentCard.resumeUrl %>" download>Download resume</a><% } %>
               <% if(studentCard.applicationId) { %><button type="button" class="company-lead-status-open" role="menuitem">Update status</button><% } %>
+              <% if(studentCard.dashboardActions && studentCard.hiringEditable && student._id) { %><button type="button" class="company-hiring-open" role="menuitem" aria-haspopup="dialog">Hiring status</button><% } %>
+              <% if(showDashboardHistory) { %><button type="button" class="company-candidate-history-open" role="menuitem" aria-haspopup="dialog">View history</button><% } %>
             </div>
           </span>
           <% if(profileUrl) { %><button class="company-student-icon company-student-expand company-student-chevron" type="button" aria-expanded="false" aria-controls="<%= detailsId %>" aria-label="Expand candidate details"><i class="feather icon-chevron-down" aria-hidden="true"></i></button><% } %>
@@ -121,6 +173,7 @@
       </div>
       <% if(profileUrl) { %><button type="button" class="company-student-profile-button company-student-expand" aria-expanded="false" aria-controls="<%= detailsId %>">View profile</button><% } %>
       <% if(needsUnmask) { %><button type="button" class="company-student-unmask company-student-profile-button" data-candidate-id="<%= student._id %>" onclick="maskUnmask(this.dataset.candidateId)">Unmask details</button><% } %>
+      <% if(showDashboardHistory) { %><button type="button" class="company-candidate-history-open company-candidate-history-link" aria-haspopup="dialog"><i class="feather icon-clock" aria-hidden="true"></i> View history</button><% } %>
     </section>
   </div>
   <% if(profileUrl) { %>

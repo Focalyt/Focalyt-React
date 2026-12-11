@@ -81,4 +81,8 @@
     <% include ./recruiter-theme %>
     <% include ./student-card-theme %>
     <% include ../../../partials/portal-theme %>
+    <% include ./recruiter-navigation-theme %>
+    <% if (typeof menu !== 'undefined' && menu === 'dashboard') { %>
+        <% include ./dashboard-theme %>
+    <% } %>
 </head>
