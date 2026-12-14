@@ -13,7 +13,7 @@ const BatchSchema = new Schema({
   trainers: [ { type: ObjectId, ref: 'User' } ],
   seniorTrainer: { type: ObjectId, ref: 'User', default: null, index: true },
   status: { type: String, enum: ['active', 'completed', 'inactive'], default: 'active' },
-  courseId: { type: Types.ObjectId, ref: 'Course', required: true },
+  courseId: { type: Types.ObjectId, ref: 'courses', required: true },
   centerId: { type: Types.ObjectId, ref: 'Center', required: true },
   createdBy: { type: Types.ObjectId, ref: 'User' },
   approvedBy: { type: Types.ObjectId, ref: 'User' },
