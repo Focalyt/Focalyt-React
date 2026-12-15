@@ -364,6 +364,7 @@ function Event() {
   box-shadow: 0 10px 28px color-mix(in srgb, var(--ev-accent) 12%, rgba(0,0,0,.06));
   display: flex;
   flex-direction: column;
+  row-gap: 0px;
 }
 .foc-events-page .events-grid .event-card:nth-child(4n + 1) { --ev-accent: var(--cyan); border-radius: 14px 20px 14px 16px; }
 .foc-events-page .events-grid .event-card:nth-child(4n + 2) { --ev-accent: var(--red); border-radius: 18px 12px 22px 14px; }

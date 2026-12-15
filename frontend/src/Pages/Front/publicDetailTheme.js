@@ -286,6 +286,7 @@ body:has(.foc-public-detail) .header {
   box-shadow: 0 10px 28px rgba(27, 167, 255, 0.1);
   display: flex;
   flex-direction: column;
+  row-gap: 0px;
   min-height: 100%;
   padding: 0;
 }

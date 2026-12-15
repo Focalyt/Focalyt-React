@@ -1875,6 +1875,7 @@ const STYLES = `
   box-shadow: 0 10px 28px color-mix(in srgb, var(--ev-accent) 12%, rgba(0,0,0,.06));
   display: flex;
   flex-direction: column;
+  row-gap: 0px;
   min-height: 100%;
 }
 .events-grid .event-card:nth-child(4n + 1) { --ev-accent: var(--cyan); border-radius: 14px 20px 14px 16px; }
@@ -2080,6 +2081,7 @@ const STYLES = `
   box-shadow: 0 10px 28px color-mix(in srgb, var(--cr-accent) 12%, rgba(0,0,0,.06));
   display: flex;
   flex-direction: column;
+  row-gap: 0px;
   height: 100%;
   padding: 0;
   transition: .25s var(--ease);
@@ -2341,6 +2343,7 @@ const STYLES = `
   box-shadow: 0 10px 28px color-mix(in srgb, var(--cr-accent) 12%, rgba(0,0,0,.06));
   display: flex;
   flex-direction: column;
+  row-gap: 0px;
   height: auto;
   min-height: 0;
   align-self: flex-start;

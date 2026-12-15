@@ -2121,7 +2121,7 @@ Provide analysis in clear format.`;
 }
 
 
-.foc-courses-page .course-card { background: var(--surface); border: 1px solid color-mix(in srgb, var(--cr-accent) 22%, var(--border)); border-radius: var(--r); overflow: hidden; position: relative; --cr-accent: var(--cyan); box-shadow: 0 10px 28px color-mix(in srgb, var(--cr-accent) 12%, rgba(0,0,0,.06)); display: flex; flex-direction: column; min-height: 100%; transition: .25s var(--ease); padding: 0; }
+.foc-courses-page .course-card { background: var(--surface); border: 1px solid color-mix(in srgb, var(--cr-accent) 22%, var(--border)); border-radius: var(--r); overflow: hidden; position: relative; --cr-accent: var(--cyan); box-shadow: 0 10px 28px color-mix(in srgb, var(--cr-accent) 12%, rgba(0,0,0,.06)); display: flex; flex-direction: column; row-gap: 0px; min-height: 100%; transition: .25s var(--ease); padding: 0; }
 .foc-courses-page .course-card:hover { transform: translateY(-3px); box-shadow: 0 14px 36px color-mix(in srgb, var(--cr-accent) 18%, rgba(0,0,0,.08)); }
 .foc-courses-page .courses-grid .course-card:nth-child(4n + 1) { --cr-accent: var(--cyan); border-radius: 14px 20px 14px 16px; }
 .foc-courses-page .courses-grid .course-card:nth-child(4n + 2) { --cr-accent: var(--red); border-radius: 18px 12px 22px 14px; }
