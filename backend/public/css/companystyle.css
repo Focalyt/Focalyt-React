@@ -271,6 +271,15 @@ input.custom-placeholder:focus {
   z-index: 9999;
 }
 
+.modal .alert,
+.modal-body .alert,
+#addUserModal .alert {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  z-index: auto !important;
+}
+
 .alertAdmin {
   position: absolute;
   top: 5%;
@@ -436,6 +445,18 @@ ol.carousel-indicators {
   top: 3%;
   left: 40%;
   z-index: 9999;
+}
+
+/* Keep alerts in normal flow inside modals / Access Management forms */
+.modal .alert,
+.modal-body .alert,
+.am-user-form .alert,
+#addUserModal .alert {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  z-index: auto !important;
+  transform: none !important;
 }
 
 /* .alertLogin {
@@ -1771,5 +1792,18 @@ width: 21%!important;
 .pagination .page-item.active .page-link {
   color: #fff!important;
   background-color: #FC2B5A !important;
+}
+
+/* Access Management: never let floating .alert cover modal form fields */
+body .modal .alert,
+body .modal-dialog .alert,
+body #addUserModal .alert,
+body .modal-body .alert {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  z-index: auto !important;
+  transform: none !important;
 }
 /*  */

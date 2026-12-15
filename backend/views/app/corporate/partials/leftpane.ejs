@@ -4,20 +4,48 @@
   </a>
   <div class="recruiter-nav-label">Talent Acquisition</div>
   <nav aria-label="Company navigation">
-    <% const recruiterLinks = [
-      ['dashboard', '/dashboard', 'home', 'Dashboard'],
-      ['list-candidates', '/list-candidates', 'search', 'Search candidates'],
-      ['jobs', '/list/jobs', 'layers', 'Jobs & responses'],
-      ['interested-candidates', '/interested-candidates', 'heart', 'Interested candidates'],
-      ['nearbyCandidates', '/nearbyCandidates', 'map-pin', 'Candidates near me'],
-      ['shortlisted-candidates', '/candidate/shortlisted', 'bookmark', 'Shortlisted candidates'],
-      ['ongoing-candidates', '/onGoingHiring', 'users', 'Ongoing hiring'],
-      ['status', '/status', 'flag', 'Status'],
-      ['milestone', '/milestone', 'check-circle', 'Milestones'],
-      ['Notifications', '/notifications', 'bell', 'Notifications'],
-      ['myProfile', '/myProfile', 'user', 'Your profile']
-    ]; %>
+    <%
+      const permType = (typeof currentUser !== 'undefined' && currentUser && currentUser.permissions)
+        ? currentUser.permissions.permission_type
+        : 'Admin';
+      const customPerms = (typeof currentUser !== 'undefined' && currentUser && currentUser.permissions && currentUser.permissions.custom_permissions)
+        ? currentUser.permissions.custom_permissions
+        : {};
+      function canSee(key) {
+        if (!permType || permType === 'Admin') return true;
+        if (permType === 'View Only') {
+          return [
+            'can_view_jobs',
+            'can_view_candidates',
+            'can_search_candidates',
+            'can_view_interested_candidates',
+            'can_view_nearby_candidates',
+            'can_view_ongoing_hiring',
+            'can_view_notifications',
+            'can_view_users',
+            'can_view_coins',
+            'can_shortlist_candidates'
+          ].indexOf(key) >= 0;
+        }
+        return customPerms[key] === true;
+      }
+      const recruiterLinks = [
+        ['dashboard', '/dashboard', 'home', 'Dashboard', null],
+        ['list-candidates', '/list-candidates', 'search', 'Search candidates', 'can_search_candidates'],
+        ['jobs', '/list/jobs', 'layers', 'Jobs & responses', 'can_view_jobs'],
+        ['interested-candidates', '/interested-candidates', 'heart', 'Interested candidates', 'can_view_interested_candidates'],
+        ['nearbyCandidates', '/nearbyCandidates', 'map-pin', 'Candidates near me', 'can_view_nearby_candidates'],
+        ['shortlisted-candidates', '/candidate/shortlisted', 'bookmark', 'Shortlisted candidates', 'can_shortlist_candidates'],
+        ['ongoing-candidates', '/onGoingHiring', 'users', 'Ongoing hiring', 'can_view_ongoing_hiring'],
+        ['status', '/status', 'flag', 'Status', 'can_manage_company_status'],
+        ['milestone', '/milestone', 'check-circle', 'Milestones', 'can_manage_company_milestones'],
+        ['Notifications', '/notifications', 'bell', 'Notifications', 'can_view_notifications'],
+        ['accessManagement', '/accessManagement', 'shield', 'Access Management', 'can_view_users'],
+        ['myProfile', '/myProfile', 'user', 'Your profile', null]
+      ];
+    %>
     <% recruiterLinks.forEach(function(link) {
+      if (link[4] && !canSee(link[4])) return;
       const active = link[0] === 'jobs' ? ['jobList', 'view-jd', 'addjobs', 'edit-jd'].includes(menu) : link[0] === menu;
     %>
       <a href="<%= process.env.MIPIE_BACKEND_URL %>/company<%= link[1] %>" class="<%= active ? 'active' : '' %>" <% if(active) { %>aria-current="page"<% } %>>

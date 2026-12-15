@@ -160,6 +160,16 @@ function CompanyLogin() {
           localStorage.setItem('company', loginResponse.data.name);
           localStorage.setItem('registeredEmail', loginResponse.data.email);
           localStorage.setItem('token', loginResponse.data.token);
+          const companyUser = loginResponse.data.user || {
+            name: loginResponse.data.name,
+            email: loginResponse.data.email,
+            token: loginResponse.data.token,
+            companyId: loginResponse.data.companyId,
+            companyName: loginResponse.data.companyName,
+            permissions: loginResponse.data.permissions || { permission_type: 'Admin' },
+          };
+          localStorage.setItem('companyUser', JSON.stringify(companyUser));
+          sessionStorage.setItem('companyUser', JSON.stringify(companyUser));
           window.location.href = '/company/dashboard';
         } else {
           showError('Login failed !!!');

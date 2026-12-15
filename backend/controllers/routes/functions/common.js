@@ -39,7 +39,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage }).single('file');
 const {
-  Country, EducationBoard, State, City, College, Qualification, SubQualification, Skill, University, User, Vacancy, QualificationCourse, CourseSectors, Center, Courses, AppliedCourses, AppliedJobs, ReEnquire
+  Country, EducationBoard, State, City, College, Company, Qualification, SubQualification, Skill, University, User, Vacancy, QualificationCourse, CourseSectors, Center, Courses, AppliedCourses, AppliedJobs, ReEnquire
 } = require('../../models');
 const Candidate = require('../../models/candidateProfile');
 const { mobileLookupValues, markLeadDuplicateOnReapply, ensureCandidateUser } = require('../../../helpers/b2cDuplicate');
@@ -592,20 +592,61 @@ module.exports.otpCompanyLogin = async (req, res) => {
   try {
     const { mobile } = req.body;
     const user = await User.findOne({ mobile, role: '1' });
-    const token = await user.generateAuthToken();
     if (!user || user === null) {
       throw req.ykError('Login failed!');
     }
+    const token = await user.generateAuthToken();
+    const { findCompanyByUserId } = require('../../../helpers');
+    const company = await findCompanyByUserId(user._id, '_id name companyUsers');
+    if (!company) {
+      throw req.ykError('Company not found!');
+    }
+
+    // Backfill companyUsers for legacy companies that only have _concernPerson
+    const alreadyOnTeam = (company.companyUsers || []).some(
+      (entry) => String(entry._id) === String(user._id)
+    );
+    if (!alreadyOnTeam && String(company._concernPerson) === String(user._id)) {
+      await Company.findByIdAndUpdate(company._id, {
+        $addToSet: { companyUsers: { _id: user._id, defaultAdmin: true } }
+      });
+    }
+
+    // Ensure first/legacy company users have Admin if permissions missing
+    if (!user.permissions?.permission_type) {
+      user.permissions = { permission_type: 'Admin', custom_permissions: {} };
+      await user.save();
+    }
+
     let userData;
     if (user && user.role === 1) {
       userData = {
-        _id: user._id, name: user.name, role: 1, email: user.email, mobile: user.mobile, token
+        _id: user._id,
+        name: user.name,
+        role: 1,
+        email: user.email,
+        mobile: user.mobile,
+        token,
+        companyId: company._id,
+        companyName: company.name,
+        permissions: user.permissions || { permission_type: 'Admin' },
+        reporting_managers: user.reporting_managers || [],
+        my_team: user.my_team || [],
       };
       req.session.user = userData;
     } else {
       throw req.ykError('Invalid User!');
     }
-    res.status(200).send({ status: true, name: user.name, email: user.email, token })
+    res.status(200).send({
+      status: true,
+      name: user.name,
+      email: user.email,
+      token,
+      companyId: company._id,
+      companyName: company.name,
+      permissions: user.permissions || { permission_type: 'Admin' },
+      user: userData,
+    })
   } catch (err) {
     return req.errFunc(err);
   }

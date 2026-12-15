@@ -22,7 +22,13 @@ const companySchema = new Schema(
 			},
 		  ],
 		//   Courses: [{ type: ObjectId, ref: "courses"}],
+		  // Primary/legacy concern person (kept for backward-compatible queries)
 		  _concernPerson: { type: ObjectId, ref: "User" },
+		  // Team members under this company (Access Management) — mirrors institute _concernPerson[]
+		  companyUsers: [{
+			_id: { type: ObjectId, ref: "User" },
+			defaultAdmin: { type: Boolean, default: false }
+		  }],
 		_industry: { type: ObjectId, ref: "Industry" },
 		_subIndustry: { type: ObjectId, ref: "SubIndustry" },
 		unmasked: [{type: ObjectId, ref: "User"}],

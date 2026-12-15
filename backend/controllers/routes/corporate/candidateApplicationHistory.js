@@ -12,9 +12,15 @@ module.exports = async function candidateApplicationHistory(req, res) {
     return res.status(404).json({ message: 'Application not found.' });
   }
   try {
-    const company = await Company.findOne({
-      _concernPerson: req.companyUser, status: { $ne: false }, isDeleted: { $ne: true },
-    }).select('_id').lean();
+
+    const { companyUserMatch } = require('../../../helpers');
+    const company = req.company?._id
+      ? { _id: req.company._id }
+      : await Company.findOne({
+          ...companyUserMatch(req.companyUser),
+          status: { $ne: false },
+          isDeleted: { $ne: true },
+        }).select('_id').lean();
     if (!company) return res.status(404).json({ message: 'Application not found.' });
 
     const application = await AppliedJobs.findOne({

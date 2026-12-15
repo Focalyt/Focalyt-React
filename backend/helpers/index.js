@@ -15,6 +15,7 @@ const {
   UserActivityLog,
   User,
   College,
+  Company,
   University,
   Qualification,
   Industry,
@@ -210,22 +211,98 @@ const checkPermission = (permission) => {
   };
 };
 
+/** Find company for a user (primary concern person OR team member in companyUsers). */
+module.exports.findCompanyByUserId = async (userId, select) => {
+  if (!userId) return null;
+  const query = Company.findOne({
+    $or: [
+      { _concernPerson: userId },
+      { 'companyUsers._id': userId }
+    ]
+  });
+  if (select) query.select(select);
+  return query;
+};
+
+module.exports.companyUserMatch = (userId) => ({
+  $or: [
+    { _concernPerson: userId },
+    { 'companyUsers._id': userId }
+  ]
+});
+
+module.exports.hasCompanyPermission = (user, permission) => {
+  const permissionType = user?.permissions?.permission_type;
+  if (permissionType === 'Admin' || !permissionType) return true;
+
+  if (permissionType === 'View Only') {
+    const viewPermissions = [
+      'can_view_jobs',
+      'can_view_candidates',
+      'can_search_candidates',
+      'can_view_interested_candidates',
+      'can_view_nearby_candidates',
+      'can_view_ongoing_hiring',
+      'can_view_notifications',
+      'can_view_users',
+      'can_view_coins'
+    ];
+    return viewPermissions.includes(permission);
+  }
+
+  if (permissionType === 'Custom' && user.permissions?.custom_permissions) {
+    return user.permissions.custom_permissions[permission] === true;
+  }
+
+  return false;
+};
+
+module.exports.checkCompanyPermission = (permission) => {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required'
+      });
+    }
+    if (!module.exports.hasCompanyPermission(req.user, permission)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Insufficient permissions'
+      });
+    }
+    return next();
+  };
+};
+
 module.exports.isCompany = async (req, res, next) => {
   try {
     const error = req.ykError("You are not authorized");
-    const token = req.header('x-auth')|| req.session.user.token;
+    const token = req.header('x-auth') || req.session?.user?.token;
     console.log("token", token);
     if (!token) throw error;
     const decoded = jwt.verify(token, process.env.MIPIE_JWT_SECRET);
     const user = await User.findById(decoded.id);
     if (!user || user.role !== 1) throw error;
+    const company = await module.exports.findCompanyByUserId(user._id);
+    if (!company) throw error;
     req.companyUser = user._id;
-    req.user = user
+    req.user = user;
+    req.company = company;
+    user.company = company;
+    // Keep EJS leftpane permission gating in sync with DB
+    if (req.session?.user) {
+      req.session.user.permissions = user.permissions || { permission_type: 'Admin' };
+      req.session.user.companyId = company._id;
+    }
     return next();
   } catch (err) {
     const userAgent = req.get('User-Agent');
     const ipAddress = req.header('x-forwarded-for') || req.socket.remoteAddress;
     console.log("--- ERROR Company", ipAddress, userAgent, err);
+    if (req.header('x-auth')) {
+      return res.status(401).json({ status: false, message: err.message || 'You are not authorized' });
+    }
     req.flash("error", err.message);
     return res.redirect("/company/login");
   }

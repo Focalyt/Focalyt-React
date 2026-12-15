@@ -142,6 +142,7 @@ import OngoingHiring from './Pages/App/Company/Hirings/OnGoingHiring';
 import ShortListedCandidate from './Pages/App/Company/Candidate/ShortListedCandidate';
 import AddJd from './Pages/App/Company/Jobs/AddJd';
 import Coins from './Pages/App/Company/Coins/MyPieCoins';
+import CompanyAccessManagement from './Pages/App/Company/AccessManagement/AccessManagement';
 import Ranking from './Pages/App/College/Settings/LeadRanking/Ranking';
 import JobsCard from './Pages/App/College/HR/jobs';
 
@@ -440,6 +441,8 @@ const Layout = () => {
 
         <Route path="/cmp/login" element={<CompanyLogin />} />
         <Route path="/cmp/register" element={<CompanyRegister />} />
+        <Route path="/company/login" element={<CompanyLogin />} />
+        <Route path="/company/register" element={<CompanyRegister />} />
        
         <Route path="/cmp" element={<CompanyLayout />}>
         <Route path="dashboard" element={<CompanyDashboard />} />
@@ -457,8 +460,27 @@ const Layout = () => {
         <Route path="list-candidates" element={<ListCandidate/>}/>
         <Route path="nearbyCandidates" element={<NearByCandidate/>}/>
         <Route path="Coins" element={<Coins/>}/>
+        <Route path="accessManagement" element={<CompanyAccessManagement />} />
         <Route path="club/*" element={<ClubApp mode="company" basePath="/cmp/club" />}/>
 
+        </Route>
+
+        <Route path="/company" element={<CompanyLayout />}>
+        <Route path="dashboard" element={<CompanyDashboard />} />
+        <Route path="myProfile" element={<CompanyProfile />} />
+        <Route path="list/jobs" element={<AllJd />} />
+        <Route path="shortlisted" element={<ShortListedCandidate />} />
+        <Route path="onGoingHiring" element={<OngoingHiring />} />
+        <Route path="candidate/:candidateId" element={<CandidateProfile />} />
+        <Route path="addjobs" element={<AddJd />} />
+        <Route path="viewJob/:jobId" element={<ViewJd />} />
+        <Route path="interested-candidates" element={<IntCandiate />} />
+        <Route path="notifications" element={<Notification />} />
+        <Route path="list-candidates" element={<ListCandidate />} />
+        <Route path="nearbyCandidates" element={<NearByCandidate />} />
+        <Route path="Coins" element={<Coins />} />
+        <Route path="accessManagement" element={<CompanyAccessManagement />} />
+        <Route path="club/*" element={<ClubApp mode="company" basePath="/company/club" />} />
         </Route>
 
         {/* Legacy Club URLs redirect into Candidate / Institute portals */}

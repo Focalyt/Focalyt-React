@@ -1,0 +1,318 @@
+<%
+  var formUser = typeof editUser !== 'undefined' && editUser ? editUser : {};
+  var selectedManagers = (formUser.reporting_managers || []).map(function(m) { return String(m._id || m); });
+  var accessLevel = formUser.access_level || '';
+  var perms = (formUser.permissions && formUser.permissions.custom_permissions) || formUser.custom_permissions || {};
+  var permissionGroups = [
+    { title: '💼 Jobs', items: [
+      ['can_view_jobs', '👀 View Jobs'],
+      ['can_add_jobs', '➕ Add Jobs'],
+      ['can_edit_jobs', '✏️ Edit Jobs'],
+      ['can_delete_jobs', '🗑️ Delete Jobs']
+    ]},
+    { title: '👥 Candidates', items: [
+      ['can_view_candidates', '👀 View / List Candidates'],
+      ['can_search_candidates', '🔍 Search Candidates'],
+      ['can_view_interested_candidates', '⭐ Interested Candidates'],
+      ['can_view_nearby_candidates', '📍 Candidates Near Me'],
+      ['can_shortlist_candidates', '✅ Shortlist Candidates'],
+      ['can_unmask_candidates', '🔓 Unmask Candidates']
+    ]},
+    { title: '📌 Hiring & Status', items: [
+      ['can_manage_company_status', '🎨 Manage Status Design'],
+      ['can_manage_company_milestones', '🏁 Manage Milestones']
+    ]},
+    { title: '🔔 Other', items: [
+      ['can_view_notifications', '🔔 View Notifications'],
+      ['can_view_coins', '🪙 View Coins']
+    ]},
+    { title: '👤 User Management', items: [
+      ['can_view_users', '👀 View Users'],
+      ['can_add_users', '➕ Add Users'],
+      ['can_edit_users', '✏️ Edit Users'],
+      ['can_delete_users', '🗑️ Delete Users']
+    ]}
+  ];
+  var accessLevels = [
+    ['admin', '👑 Admin Access (Full Control)', 'Complete access to all company modules and user management.'],
+    ['view_only', '👀 View Only Access', 'Read-only access to jobs, candidates, hiring and notifications.'],
+    ['custom', '⚙️ Custom Access', 'Manually configure specific permissions as needed.']
+  ];
+  var selectedLevelLabel = 'Not selected';
+  accessLevels.forEach(function(level) {
+    if (level[0] === accessLevel) selectedLevelLabel = level[1];
+  });
+%>
+
+<style>
+  .am-institute h5 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
+  .am-institute .am-title-primary { color: #007bff !important; }
+  .am-institute .am-title-info { color: #17a2b8 !important; }
+  .am-institute .am-title-warning { color: #ffc107 !important; }
+  .am-institute .am-title-danger { color: #dc3545 !important; }
+  .am-institute .am-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin-bottom: 14px; }
+  .am-institute .am-field { min-width: 0; }
+  .am-institute .am-field label,
+  .am-institute .am-block-label { display: block; font-weight: 600; margin-bottom: 6px; color: #243452; }
+  .am-institute input[type="text"],
+  .am-institute input[type="email"],
+  .am-institute textarea {
+    display: block; width: 100%; min-height: 42px; padding: 10px 12px;
+    border: 1px solid #d7dfea; border-radius: 7px; background: #fff; box-sizing: border-box;
+    color: #243452; position: relative; z-index: 1;
+  }
+  .am-institute textarea { min-height: 72px; resize: vertical; }
+  .am-section { margin-bottom: 22px; }
+  .am-card { border: 1px solid #e4e9f2; border-radius: 8px; background: #fff; overflow: hidden; margin-bottom: 12px; }
+  .am-card-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 12px 14px; background: #f8f9fa; border-bottom: 1px solid #e4e9f2; font-weight: 700;
+  }
+  .am-card-head-actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .am-btn-lite {
+    border-radius: 6px; padding: 4px 10px; font-size: 13px; background: #fff; cursor: pointer;
+  }
+  .am-btn-select { border: 1px solid #f3b4c4; color: #e11d48; }
+  .am-btn-clear { border: 1px solid #ced4da; color: #6c757d; }
+  .am-card-body { max-height: 250px; overflow-y: auto; padding: 8px 12px; }
+  .am-manager {
+    display: flex; align-items: flex-start; gap: 10px; padding: 10px 4px;
+    border-bottom: 1px solid #eef1f6; margin: 0; cursor: pointer; font-weight: 400;
+  }
+  .am-manager-body { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .am-manager-name { font-weight: 700; color: #212529; }
+  .am-manager-role { color: #007bff; font-size: 13px; }
+  .am-manager-meta { color: #6c757d; font-size: 13px; }
+  .am-active {
+    background: #28a745; color: #fff; border-radius: 12px; padding: 3px 8px;
+    font-size: 11px; font-weight: 700; flex-shrink: 0;
+  }
+  .am-card-foot { background: #f8f9fa; border-top: 1px solid #e4e9f2; padding: 10px 14px; font-size: 13px; }
+  .am-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .am-pill { background: #007bff; color: #fff; border-radius: 12px; padding: 3px 8px; font-size: 12px; }
+  .am-empty { text-align: center; padding: 24px 12px; color: #6c757d; }
+  .am-note {
+    background: #e7f3ff; border: 1px solid #b8daff; color: #004085;
+    border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px;
+  }
+  .am-note-warn {
+    background: #fff4e5; border: 1px solid #f0c36d; color: #7a4b00;
+    border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px;
+  }
+  .am-access {
+    display: block; border: 1px solid #e4e9f2; border-radius: 8px; padding: 14px 16px;
+    margin-bottom: 10px; cursor: pointer; background: #fff;
+  }
+  .am-access.is-selected { border-color: #007bff; background: rgba(0, 123, 255, 0.08); }
+  .am-access-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .am-access h6 { margin: 0 0 4px; font-size: 15px; }
+  .am-access p { margin: 0; color: #6c757d; font-size: 13px; font-weight: 400; }
+  .am-selected-badge { background: #007bff; color: #fff; border-radius: 12px; padding: 3px 8px; font-size: 12px; font-weight: 700; }
+  .am-perm-head { background: #007bff; color: #fff; padding: 8px 12px; font-weight: 700; }
+  .am-perm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 12px; }
+  .am-perm-grid label { font-weight: 500; margin: 0; }
+  .am-summary {
+    background: #e7f3ff; border: 1px solid #b8daff; color: #004085;
+    border-radius: 8px; padding: 12px 14px; font-size: 13px;
+  }
+  .am-summary h6 { margin: 0 0 8px; color: #004085 !important; }
+  @media (max-width: 700px) {
+    .am-institute .am-grid, .am-perm-grid { grid-template-columns: 1fr; }
+    .am-card-head { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+
+<div class="am-institute">
+  <div class="am-section">
+    <h5 class="am-title-primary">📝 Basic Information</h5>
+    <div class="am-grid">
+      <div class="am-field">
+        <label for="am_name">Name *</label>
+        <input id="am_name" name="name" type="text" required autocomplete="off"
+          value="<%= formUser.name || '' %>" placeholder="Enter full name">
+      </div>
+      <div class="am-field">
+        <label for="am_user_email">Email *</label>
+        <input id="am_user_email" name="user_email" type="text" required autocomplete="off"
+          value="<%= formUser.email || '' %>" placeholder="user@company.com">
+      </div>
+      <div class="am-field">
+        <label for="am_mobile">Mobile *</label>
+        <input id="am_mobile" name="mobile" type="text" required maxlength="10" pattern="[0-9]{10}" autocomplete="off"
+          value="<%= formUser.mobile || '' %>" placeholder="1234567890"
+          oninput="this.value=this.value.replace(/\D/g,'').slice(0,10)">
+      </div>
+      <div class="am-field">
+        <label for="am_role">Role/Designation *</label>
+        <input id="am_role" name="role_designation" type="text" required autocomplete="off"
+          value="<%= formUser.designation || formUser.role_designation || '' %>"
+          placeholder="e.g. Sales Manager, Team Lead, Admin">
+      </div>
+    </div>
+    <div class="am-field">
+      <label for="am_description">Description</label>
+      <textarea id="am_description" name="description" rows="2" placeholder="Brief description about the user"><%= formUser.description || '' %></textarea>
+    </div>
+  </div>
+
+  <div class="am-section">
+    <h5 class="am-title-info">👨‍💼 Reporting Managers</h5>
+    <% if (!(managerOptions || []).length) { %>
+      <div class="am-card">
+        <div class="am-empty">
+          <div style="font-size:2rem;margin-bottom:6px">👥</div>
+          <strong>No existing users found</strong>
+          <div>Add some users first to assign reporting managers for new users</div>
+        </div>
+      </div>
+    <% } else { %>
+      <div class="am-card">
+        <div class="am-card-head">
+          <span>Select Reporting Managers (<%= managerOptions.length %> available)</span>
+          <div class="am-card-head-actions">
+            <button type="button" class="am-btn-lite am-btn-select" onclick="amSelectAllManagers(true)">Select All</button>
+            <button type="button" class="am-btn-lite am-btn-clear" onclick="amSelectAllManagers(false)">Clear All</button>
+          </div>
+        </div>
+        <div class="am-card-body">
+          <% managerOptions.forEach(function(mgr) {
+            var checked = selectedManagers.indexOf(String(mgr._id)) >= 0;
+            var designation = mgr.designation || mgr.role_designation || 'No designation';
+          %>
+            <label class="am-manager">
+              <input class="am-manager-check" type="checkbox" name="reporting_managers" value="<%= mgr._id %>"
+                data-name="<%= mgr.name || '' %>" <%= checked ? 'checked' : '' %> onchange="amRefreshSelectedManagers()">
+              <span class="am-manager-body">
+                <span class="am-manager-name"><%= mgr.name %></span>
+                <span class="am-manager-role"><%= designation %></span>
+                <% if (mgr.email) { %><span class="am-manager-meta">📧 <%= mgr.email %></span><% } %>
+                <% if (mgr.mobile) { %><span class="am-manager-meta">📱 <%= mgr.mobile %></span><% } %>
+              </span>
+              <span class="am-active">Active</span>
+            </label>
+          <% }) %>
+        </div>
+        <div class="am-card-foot" id="amSelectedFooter" style="<%= selectedManagers.length ? '' : 'display:none' %>">
+          <strong>✅ Selected Managers: <span id="amSelectedCount"><%= selectedManagers.length %></span></strong>
+          <div class="am-pills" id="amSelectedManagers"></div>
+        </div>
+      </div>
+    <% } %>
+  </div>
+
+  <div class="am-section">
+    <h5 class="am-title-warning">🔒 Access Level Selection *</h5>
+    <div class="am-note">💡 <strong>Important:</strong> Select the appropriate access level. You can choose predefined levels or customize permissions manually.</div>
+    <% accessLevels.forEach(function(level) { %>
+      <label class="am-access <%= accessLevel === level[0] ? 'is-selected' : '' %>" data-level="<%= level[0] %>">
+        <div class="am-access-row">
+          <span>
+            <input type="radio" name="access_level" value="<%= level[0] %>" <%= accessLevel === level[0] ? 'checked' : '' %> required onchange="toggleCustomPerms(this.value)">
+            <h6 style="display:inline;margin-left:6px"><%= level[1] %></h6>
+            <p style="margin-left:22px"><%= level[2] %></p>
+          </span>
+          <span class="am-selected-badge" style="<%= accessLevel === level[0] ? '' : 'display:none' %>">Selected</span>
+        </div>
+      </label>
+    <% }) %>
+  </div>
+
+  <div id="customPermissionsBox" class="am-section" style="<%= accessLevel === 'custom' ? '' : 'display:none' %>">
+    <h5 class="am-title-danger">⚙️ Custom Permissions Configuration</h5>
+    <div class="am-note-warn">⚠️ <strong>Custom Mode:</strong> Configure individual permissions as needed. Dependencies will be automatically handled.</div>
+    <% permissionGroups.forEach(function(group) { %>
+      <div class="am-card">
+        <div class="am-perm-head"><%= group.title %></div>
+        <div class="am-perm-grid">
+          <% group.items.forEach(function(item) { %>
+            <label>
+              <input type="checkbox" name="permissions" value="<%= item[0] %>" <%= perms[item[0]] ? 'checked' : '' %> onchange="amRefreshSummary()">
+              <%= item[1] %>
+            </label>
+          <% }) %>
+        </div>
+      </div>
+    <% }) %>
+  </div>
+
+  <div class="am-summary">
+    <h6>📋 Summary</h6>
+    <div><strong>Name:</strong> <span id="amSumName"><%= formUser.name || 'Not set' %></span></div>
+    <div><strong>Role/Designation:</strong> <span id="amSumRole"><%= formUser.designation || formUser.role_designation || 'Not set' %></span></div>
+    <div><strong>Access Level:</strong> <span id="amSumAccess"><%= selectedLevelLabel %></span></div>
+    <div><strong>Total Permissions:</strong> <span id="amSumPerms">0</span></div>
+    <div><strong>Reporting Managers:</strong> <span id="amSumManagers"><%= selectedManagers.length %></span> selected</div>
+  </div>
+</div>
+
+<script>
+  function amSelectAllManagers(checked) {
+    document.querySelectorAll('.am-manager-check').forEach(function (el) { el.checked = checked; });
+    amRefreshSelectedManagers();
+  }
+
+  function amRefreshSelectedManagers() {
+    var checks = document.querySelectorAll('.am-manager-check:checked');
+    var footer = document.getElementById('amSelectedFooter');
+    var countEl = document.getElementById('amSelectedCount');
+    var box = document.getElementById('amSelectedManagers');
+    var sum = document.getElementById('amSumManagers');
+    if (footer) footer.style.display = checks.length ? 'block' : 'none';
+    if (countEl) countEl.textContent = checks.length;
+    if (sum) sum.textContent = checks.length;
+    if (box) {
+      box.textContent = '';
+      checks.forEach(function (el) {
+        var pill = document.createElement('span');
+        pill.className = 'am-pill';
+        pill.textContent = el.getAttribute('data-name') || 'Manager';
+        box.appendChild(pill);
+      });
+    }
+  }
+
+  function toggleCustomPerms(value) {
+    var box = document.getElementById('customPermissionsBox');
+    if (box) box.style.display = value === 'custom' ? 'block' : 'none';
+    document.querySelectorAll('.am-access').forEach(function (card) {
+      var on = card.getAttribute('data-level') === value;
+      card.classList.toggle('is-selected', on);
+      var badge = card.querySelector('.am-selected-badge');
+      if (badge) badge.style.display = on ? 'inline-block' : 'none';
+    });
+    var labels = {
+      admin: '👑 Admin Access (Full Control)',
+      view_only: '👀 View Only Access',
+      custom: '⚙️ Custom Access'
+    };
+    var accessEl = document.getElementById('amSumAccess');
+    if (accessEl) accessEl.textContent = labels[value] || 'Not selected';
+    amRefreshSummary();
+  }
+
+  function amRefreshSummary() {
+    var nameEl = document.getElementById('am_name');
+    var roleEl = document.getElementById('am_role');
+    var sumName = document.getElementById('amSumName');
+    var sumRole = document.getElementById('amSumRole');
+    var sumPerms = document.getElementById('amSumPerms');
+    if (sumName && nameEl) sumName.textContent = nameEl.value.trim() || 'Not set';
+    if (sumRole && roleEl) sumRole.textContent = roleEl.value.trim() || 'Not set';
+    if (sumPerms) {
+      var box = document.getElementById('customPermissionsBox');
+      var visible = box && box.style.display !== 'none';
+      sumPerms.textContent = visible
+        ? document.querySelectorAll('#customPermissionsBox input[name="permissions"]:checked').length
+        : 0;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    ['am_name', 'am_role'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('input', amRefreshSummary);
+    });
+    amRefreshSelectedManagers();
+    amRefreshSummary();
+  });
+</script>

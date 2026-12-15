@@ -1,0 +1,127 @@
+<% include ./partials/header %>
+<body class="vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static" data-open="click" data-menu="vertical-menu-modern" data-col="2-columns">
+  <% include ./partials/navbar %>
+  <% include ./partials/leftpane %>
+  <div class="app-content content">
+    <div class="content-wrapper">
+      <main class="content-body">
+        <div class="recruiter-head d-flex justify-content-between align-items-start flex-wrap">
+          <div>
+            <div class="recruiter-eyebrow">COMPANY SETTINGS</div>
+            <h1>Access Management</h1>
+            <p>Manage company users, custom permissions, and team hierarchy for <%= company?.name || 'your company' %>.</p>
+          </div>
+          <% if (canAddUsers) { %>
+            <button type="button" class="btn btn-primary" data-toggle="modal" data-target="#addUserModal">+ Add User</button>
+          <% } %>
+        </div>
+
+        <% if (notice) { %><div class="am-page-notice am-page-notice--success"><%= notice %></div><% } %>
+        <% if (error) { %><div class="am-page-notice am-page-notice--error"><%= error %></div><% } %>
+        <% if (temporaryPassword) { %>
+          <div class="am-page-notice am-page-notice--info">
+            Temporary password for new user: <strong><%= temporaryPassword %></strong>
+          </div>
+        <% } %>
+        <style>
+          .am-page-notice {
+            position: static !important;
+            left: auto !important;
+            top: auto !important;
+            margin: 0 0 12px;
+            padding: 10px 14px;
+            border-radius: 8px;
+            z-index: auto !important;
+          }
+          .am-page-notice--success { background: #e8f8ef; border: 1px solid #9ad4b3; color: #1b5e3b; }
+          .am-page-notice--error { background: #fdecea; border: 1px solid #f1b0a8; color: #8a1f1a; }
+          .am-page-notice--info { background: #eaf2ff; border: 1px solid #a8c4f0; color: #1e3a6e; }
+        </style>
+
+        <section class="card recruiter-panel">
+          <div class="recruiter-bar">
+            <h2>Company Users</h2>
+            <span class="recruiter-muted"><%= users.length %></span>
+          </div>
+          <% if (!users.length) { %>
+            <p class="recruiter-muted mb-0">No users found.</p>
+          <% } else { %>
+            <div class="table-responsive">
+              <table class="table table-hover mb-0">
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Access</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% users.forEach(function(user) { %>
+                    <tr>
+                      <td>
+                        <strong><%= user.name %></strong>
+                        <div class="recruiter-muted small"><%= user.email %></div>
+                        <div class="recruiter-muted small"><%= user.designation || '-' %></div>
+                      </td>
+                      <td>
+                        <span class="badge badge-light"><%= user.permissions?.permission_type || 'Admin' %></span>
+                        <% if (user.defaultAdmin) { %>
+                          <span class="badge badge-danger">Default Admin</span>
+                        <% } %>
+                      </td>
+                      <td>
+                        <% if (user.status !== false) { %>
+                          <span class="badge badge-success">Active</span>
+                        <% } else { %>
+                          <span class="badge badge-secondary">Inactive</span>
+                        <% } %>
+                      </td>
+                      <td><%= user.createdAt ? moment(user.createdAt).format('DD/MM/YYYY') : '-' %></td>
+                      <td>
+                        <% if (canEditUsers) { %>
+                          <a class="btn btn-sm btn-outline-primary" href="/company/accessManagement/edit/<%= user._id %>">Edit</a>
+                        <% } %>
+                        <% if (canDeleteUsers && !user.defaultAdmin) { %>
+                          <form method="POST" action="/company/accessManagement/delete/<%= user._id %>" style="display:inline" onsubmit="return confirm('Delete user <%= user.name %>?')">
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                          </form>
+                        <% } %>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <% if (canAddUsers) { %>
+  <div class="modal fade" id="addUserModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable" role="document">
+      <div class="modal-content">
+        <form method="POST" action="/company/accessManagement/add">
+          <div class="modal-header" style="background:#fff !important">
+            <h4 class="modal-title mb-0">👤 Add New User</h4>
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+          </div>
+          <div class="modal-body" style="max-height:70vh;overflow-y:auto">
+            <% include ./partials/accessManagementForm %>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn" style="background:#28a745 !important;border-color:#28a745 !important;color:#fff !important">✅ Add User</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <% } %>
+
+  <% include ./partials/footer %>
+</body>
+</html>

@@ -292,6 +292,7 @@ const blockIPMiddleware = (req, res, next) => {
 const serveUploadMiddleware = require('./helpers/serveUpload');
 
 app.set("view engine", "ejs");
+app.set("view cache", false);
 app.use(blockIPMiddleware);
 app.use('/upload', serveUploadMiddleware);
 app.use('/api/upload', serveUploadMiddleware);
