@@ -52,7 +52,8 @@ module.exports = async function candidateCardDetails(req, res) {
     return res.status(400).json({ message: 'Invalid candidate or application.' });
   }
   try {
-    const company = await Company.findOne({ _concernPerson: req.companyUser, status: { $ne: false }, isDeleted: { $ne: true } })
+    const { companyUserMatch } = require('../../../helpers');
+    const company = await Company.findOne({ ...companyUserMatch(req.companyUser), status: { $ne: false }, isDeleted: { $ne: true } })
       .select('_id name unmasked').lean();
     if (!company) return res.status(404).json({ message: 'Company not found.' });
 

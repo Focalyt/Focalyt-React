@@ -13175,7 +13175,7 @@ router.get("/leads/my-followups", isCollege, async (req, res) => {
 router.get("/lead-history/:leadId", isCollege, async (req, res) => {
 	try {
 		const { leadId } = req.params;
-		const lead = await AppliedCourses.findById(leadId)
+		const lead = await AppliedJobs.findById(leadId)
 			.select('logs')
 			.populate({
 				path: 'logs.user',

@@ -1,0 +1,28 @@
+<% include ./partials/header %>
+<body class="vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static" data-open="click" data-menu="vertical-menu-modern" data-col="2-columns">
+  <% include ./partials/navbar %>
+  <% include ./partials/leftpane %>
+  <div class="app-content content">
+    <div class="content-wrapper">
+      <main class="content-body">
+        <div class="recruiter-head">
+          <div class="recruiter-eyebrow">COMPANY SETTINGS</div>
+          <h1>Edit User</h1>
+          <p>Update access level, permissions, and reporting managers.</p>
+        </div>
+        <% if (error) { %><div class="alert alert-danger"><%= error %></div><% } %>
+        <section class="card recruiter-panel">
+          <form method="POST" action="/company/accessManagement/update/<%= editUser._id %>">
+            <% include ./partials/accessManagementForm %>
+            <div class="mt-3 d-flex justify-content-end" style="gap:8px">
+              <a class="btn btn-secondary" href="/company/accessManagement">Cancel</a>
+              <button type="submit" class="btn" style="background:#28a745 !important;border-color:#28a745 !important;color:#fff !important">✅ Update User</button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+  </div>
+  <% include ./partials/footer %>
+</body>
+</html>

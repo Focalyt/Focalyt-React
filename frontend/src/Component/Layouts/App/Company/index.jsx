@@ -23,12 +23,33 @@ import {
 function CompanyLayout({ children }) {
   const navigate = useNavigate();
   const [user, setUser] = useState();
+  const [permissions, setPermissions] = useState(null);
   const location = useLocation();
   // popup model 
   const [showProfileForm, setShowProfileForm] = useState(false);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
   // Backend URL
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
+
+  const hasPermission = (key) => {
+    const type = permissions?.permission_type;
+    if (!permissions || type === 'Admin') return true;
+    if (type === 'View Only') {
+      const viewKeys = [
+        'can_view_jobs',
+        'can_view_candidates',
+        'can_search_candidates',
+        'can_view_interested_candidates',
+        'can_view_nearby_candidates',
+        'can_view_ongoing_hiring',
+        'can_view_notifications',
+        'can_view_users',
+        'can_view_coins',
+      ];
+      return viewKeys.includes(key);
+    }
+    return permissions?.custom_permissions?.[key] === true;
+  };
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -63,20 +84,62 @@ function CompanyLayout({ children }) {
   }, [backendUrl]);
 
   useEffect(() => {
-    const storedUser = sessionStorage.getItem('company') || localStorage.getItem('company');
+    const storedUser =
+      sessionStorage.getItem('companyUser') ||
+      localStorage.getItem('companyUser') ||
+      sessionStorage.getItem('company') ||
+      localStorage.getItem('company');
     if (storedUser) {
       try {
         const parsed = JSON.parse(storedUser);
         setUser(parsed);
+        if (parsed?.permissions) setPermissions(parsed.permissions);
       } catch (error) {
         console.error("Invalid JSON in storage for 'company':", error);
         // Optional fallback: store as plain string
         setUser({ name: storedUser });
       }
-    } else {
+    } else if (!localStorage.getItem('token')) {
       navigate('/company/login');
     }
   }, []);
+
+  useEffect(() => {
+    const refreshPermissions = async () => {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      try {
+        const res = await axios.get(`${backendUrl}/company/users/permission`, {
+          headers: { 'x-auth': token },
+        });
+        if (res.data?.status && res.data?.data?.permissions) {
+          setPermissions(res.data.data.permissions);
+          const stored = (() => {
+            try {
+              return JSON.parse(
+                sessionStorage.getItem('companyUser') ||
+                  localStorage.getItem('companyUser') ||
+                  '{}'
+              );
+            } catch (_) {
+              return {};
+            }
+          })();
+          const next = {
+            ...stored,
+            permissions: res.data.data.permissions,
+            companyId: res.data.data.companyId || stored.companyId,
+            companyName: res.data.data.companyName || stored.companyName,
+          };
+          sessionStorage.setItem('companyUser', JSON.stringify(next));
+          localStorage.setItem('companyUser', JSON.stringify(next));
+        }
+      } catch (error) {
+        console.error('Failed to refresh company permissions:', error);
+      }
+    };
+    refreshPermissions();
+  }, [backendUrl]);
 
   const [openDropdown, setOpenDropdown] = useState(null);
   const profileMenuRef = useRef(null);
@@ -177,68 +240,94 @@ function CompanyLayout({ children }) {
               </li>
 
               {/* Notifications */}
+              {hasPermission('can_view_notifications') && (
               <li className={`nav-item ${isActiveMenuItem('/company/notifications') ? 'active' : ''}`}>
                 <Link to="/company/notifications" onClick={handleSidebarClose}>
                   <FontAwesomeIcon icon={faBell} className="fa" />
                   <span className="menu-title" data-i18n="Todo">Notifications</span>
                 </Link>
               </li>
+              )}
 
               {/* Job Details */}
-              <li className={`nav-item ${isActiveMenuItem(['/company/list/jobs', '/company/jobs', '/company/addjobs', '/company/editJobs']) ? 'active' : ''}`}>
+              {hasPermission('can_view_jobs') && (
+              <li className={`nav-item ${isActiveMenuItem(['/company/list/jobs', '/company/jobs', '/company/addjobs', '/company/editJobs', '/cmp/list/jobs']) ? 'active' : ''}`}>
                 <Link to="/company/list/jobs" onClick={handleSidebarClose}>
                   <FontAwesomeIcon icon={faFileText} className="feather" />
                   <span className="menu-title" data-i18n="Todo">Job Details</span>
                 </Link>
               </li>
+              )}
 
               {/* List Candidates */}
+              {hasPermission('can_view_candidates') && (
               <li className={`nav-item ${isActiveMenuItem('/company/list-candidates') ? 'active' : ''}`}>
                 <Link to="/company/list-candidates" onClick={handleSidebarClose}>
                   <FontAwesomeIcon icon={faList} className="feather" />
                   <span className="menu-title" data-i18n="Todo">List Candidates</span>
                 </Link>
               </li>
+              )}
 
               {/* Interested Candidates */}
+              {hasPermission('can_view_interested_candidates') && (
               <li className={`nav-item ${isActiveMenuItem('/company/interested-candidates') ? 'active' : ''}`}>
                 <Link to="/company/interested-candidates" onClick={handleSidebarClose}>
                   <FontAwesomeIcon icon={faList} className="feather" />
                   <span className="menu-title" data-i18n="Todo">Interested Candidates</span>
                 </Link>
               </li>
+              )}
 
               {/* Candidates Near Me */}
+              {hasPermission('can_view_nearby_candidates') && (
               <li className={`nav-item ${isActiveMenuItem('/company/nearbyCandidates') ? 'active' : ''}`}>
                 <Link to="/company/nearbyCandidates" onClick={handleSidebarClose}>
                   <FontAwesomeIcon icon={faMapPin} className="feather" />
                   <span className="menu-title" data-i18n="Todo">Candidates Near Me</span>
                 </Link>
               </li>
+              )}
 
               {/* Shortlisted Candidates */}
+              {hasPermission('can_shortlist_candidates') && (
               <li className={`nav-item ${isActiveMenuItem('/company/shortlisted') ? 'active' : ''}`}>
                 <Link to="/company/shortlisted" onClick={handleSidebarClose}>
                   <FontAwesomeIcon icon={faAward} className="feather" />
                   <span className="menu-title" data-i18n="Todo">Shortlisted Candidates</span>
                 </Link>
               </li>
+              )}
 
               {/* On Going Hiring */}
+              {hasPermission('can_view_ongoing_hiring') && (
               <li className={`nav-item ${isActiveMenuItem('/company/onGoingHiring') ? 'active' : ''}`}>
                 <Link to="/company/onGoingHiring" onClick={handleSidebarClose}>
                   <FontAwesomeIcon icon={faStar} className="feather" />
                   <span className="menu-title" data-i18n="Todo">On Going Hiring</span>
                 </Link>
               </li>
+              )}
 
               {/* Coins */}
+              {hasPermission('can_view_coins') && (
               <li className={`nav-item ${isActiveMenuItem('/company/Coins') ? 'active' : ''}`}>
                 <Link to="/company/Coins" onClick={handleSidebarClose}>
                   <FontAwesomeIcon icon={faCircle} className="feather" />
                   <span className="menu-title" data-i18n="Todo">Coins</span>
                 </Link>
               </li>
+              )}
+
+              {/* Access Management */}
+              {hasPermission('can_view_users') && (
+              <li className={`nav-item ${isActiveMenuItem(['/company/accessManagement', '/cmp/accessManagement']) ? 'active' : ''}`}>
+                <Link to="/company/accessManagement" onClick={handleSidebarClose}>
+                  <FontAwesomeIcon icon={faUser} className="feather" />
+                  <span className="menu-title" data-i18n="Access">Access Management</span>
+                </Link>
+              </li>
+              )}
 
               {/* Club */}
               <li className={`nav-item ${isActiveMenuItem('/cmp/club') ? 'active' : ''}`}>

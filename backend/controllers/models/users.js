@@ -115,7 +115,25 @@ const userSchema = new Schema(
 				can_bulk_export: { type: Boolean, default: false },
 				can_bulk_update: { type: Boolean, default: false },
 				can_bulk_delete: { type: Boolean, default: false },
-				can_bulk_communication: { type: Boolean, default: false }
+				can_bulk_communication: { type: Boolean, default: false },
+
+				// Company Access Management (role 1)
+				can_view_jobs: { type: Boolean, default: false },
+				can_add_jobs: { type: Boolean, default: false },
+				can_edit_jobs: { type: Boolean, default: false },
+				can_delete_jobs: { type: Boolean, default: false },
+				can_view_candidates: { type: Boolean, default: false },
+				can_search_candidates: { type: Boolean, default: false },
+				can_view_interested_candidates: { type: Boolean, default: false },
+				can_view_nearby_candidates: { type: Boolean, default: false },
+				can_shortlist_candidates: { type: Boolean, default: false },
+				can_unmask_candidates: { type: Boolean, default: false },
+				can_view_ongoing_hiring: { type: Boolean, default: false },
+				can_manage_hiring_status: { type: Boolean, default: false },
+				can_manage_company_status: { type: Boolean, default: false },
+				can_manage_company_milestones: { type: Boolean, default: false },
+				can_view_notifications: { type: Boolean, default: false },
+				can_view_coins: { type: Boolean, default: false }
 			}
 		},
 		password: {

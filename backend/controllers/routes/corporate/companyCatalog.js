@@ -1,6 +1,6 @@
 const express = require('express');
 const mongoose = require('mongoose');
-const { isCompany } = require('../../../helpers');
+const { isCompany, findCompanyByUserId } = require('../../../helpers');
 const { Company, AppliedJobs } = require('../../models');
 const CompanyStatus = require('../../models/companyStatus');
 const CompanyMilestone = require('../../models/companyMilestone');
@@ -12,9 +12,10 @@ const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$
 
 
 async function loadCompany(req) {
+  if (req.company) return req.company;
   const userId = req.companyUser || req.session?.user?._id;
   if (!userId) return null;
-  return Company.findOne({ _concernPerson: userId }).select('_id name');
+  return findCompanyByUserId(userId, '_id name');
 }
 
 function cleanText(value, max) {

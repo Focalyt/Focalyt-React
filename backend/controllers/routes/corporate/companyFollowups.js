@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { Company, AppliedJobs, User } = require('../../models');
 const { createGoogleCalendarEvent } = require('../services/googleservice');
+const { companyUserMatch } = require('../../../helpers');
 
 function serializeApplication(application) {
   return {
@@ -16,8 +17,14 @@ function serializeApplication(application) {
 }
 
 async function companyFor(req) {
-  return Company.findOne({ _concernPerson: req.companyUser, status: { $ne: false }, isDeleted: { $ne: true } })
-    .select('_id').lean();
+  if (req.company?._id) {
+    return { _id: req.company._id };
+  }
+  return Company.findOne({
+    ...companyUserMatch(req.companyUser),
+    status: { $ne: false },
+    isDeleted: { $ne: true },
+  }).select('_id').lean();
 }
 function validId(value) { return typeof value === 'string' && mongoose.isValidObjectId(value); }
 

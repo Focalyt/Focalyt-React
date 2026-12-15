@@ -58,7 +58,7 @@ const router = express.Router();
 const uuid = require("uuid/v1");
 const puppeteer = require("puppeteer");
 const path = require("path");
-const { authenti, isCompany, getDistanceFromLatLonInKm, sendSms, isCandidate } = require("../../../helpers");
+const { authenti, isCompany, getDistanceFromLatLonInKm, sendSms, isCandidate, companyUserMatch, findCompanyByUserId } = require("../../../helpers");
 const candidate = require("../../models/candidateProfile");
 const { urlencoded } = require("body-parser");
 const skills = require("../../models/skills");
@@ -194,8 +194,7 @@ router.route('/')
 
 router.route("/dashboard").get(isCompany, async (req, res) => {
   try {
-    const company = await Company.findOne({
-      _concernPerson: req.session.user._id,
+    const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
     }).select('_id availableCredit unmasked name creditLeft companyExecutives');
 
     const vacancyCount = await Vacancy.find({
@@ -460,7 +459,7 @@ router
       mobile: req.session.user.mobile,
       role: "1",
     });
-    const company = await Company.findOne({ _concernPerson: user._id });
+    const company = await Company.findOne({ ...companyUserMatch(user._id) });
     const state = await State.find({
       countryId: "101",
       status: { $ne: false },
@@ -491,8 +490,7 @@ router
   })
   .post(isCompany, async (req, res) => {
     // const { email, mobile } = req.body.personalInfo;
-    const company = await Company.findOne({
-      _concernPerson: req.session.user._id,
+    const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
     });
     if (company.isProfileCompleted == false) {
       let notificationData = {
@@ -559,7 +557,7 @@ router
     }
 
     const companyUpdate = await Company.findOneAndUpdate(
-      { _concernPerson: req.session.user._id },
+      { ...companyUserMatch(req.session.user._id) },
       updatedFields,
       { new: true }
     ).populate({ path: '_concernPerson' });
@@ -590,8 +588,7 @@ router.get("/list-candidates", isCompany, async (req, res) => {
     let data = req.query;
     const menu = "list-candidates";
     const qualification = await Qualification.find({ status: true }).sort({ level: 1, name: 1 })
-    const company = await Company.findOne({
-      _concernPerson: req.session.user._id,
+    const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
     });
     if (!company) throw req.ykError("Company doesn't exist!");
     let companyLat = Number(company.latitude);
@@ -726,8 +723,7 @@ router.post("/promote", isCompany, async (req, res) => {
         }
       })
     }
-    const company = await Company.findOne({
-      _concernPerson: req.session.user._id,
+    const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
     }).select();
     consume._company = company._id;
     const consumeTemplate = await Consumption.create(consume)
@@ -747,7 +743,7 @@ router.get("/candidate/shortlisted", isCompany, async (req, res) => {
     let user = req.companyUser;
     let filterType = req.query.filterType;
     let data = req.query;
-    let company = await Company.findOne({ _concernPerson: user });
+    let company = await Company.findOne({ ...companyUserMatch(user) });
     let filter = {
       company: company._id,
       status: { "$regex": `${filterType || ''}`, "$options": "i" },
@@ -918,6 +914,10 @@ router
           email,
           mobile: phoneNumber,
           role: 1,
+          permissions: {
+            permission_type: 'Admin',
+            custom_permissions: {}
+          },
           // password: hashedPassword,
         });
         if (!user) {
@@ -929,6 +929,7 @@ router
         let coins = await CoinsAlgo.findOne()
         let company = await Company.create({
           _concernPerson: user._id,
+          companyUsers: [{ _id: user._id, defaultAdmin: true }],
           name: companyName,
           availableCredit: coins?.companyCoins,
           creditLeft: coins?.companyCoins
@@ -1139,7 +1140,7 @@ router.get("/candidate/:candidateId", [isCompany], async (req, res) => {
   else if (src == 'shortlisted') { menu = "shortlisted-candidates"; }
   else { menu = "list-candidates"; }
   const user = req.companyUser;
-  let company = await Company.findOne({ _concernPerson: user }).select('companyExecutives _id unmasked availableCredit creditLeft');
+  let company = await Company.findOne({ ...companyUserMatch(user) }).select('companyExecutives _id unmasked availableCredit creditLeft');
 
   const populate = [
     {
@@ -1220,7 +1221,7 @@ router.get("/newcandidate/:candidateId", [isCompany], async (req, res) => {
   else if (src == 'shortlisted') { menu = "shortlisted-candidates"; }
   else { menu = "list-candidates"; }
   const user = req.companyUser;
-  let company = await Company.findOne({ _concernPerson: user }).select('companyExecutives _id unmasked availableCredit creditLeft');
+  let company = await Company.findOne({ ...companyUserMatch(user) }).select('companyExecutives _id unmasked availableCredit creditLeft');
 
   const populate = [
     {
@@ -1270,14 +1271,13 @@ router.get("/newcandidate/:candidateId", [isCompany], async (req, res) => {
   });
 });
 router.post("/removeimage", isCompany, async (req, res) => {
-  const company = await Company.findOne({
-    _concernPerson: req.session.user._id,
+  const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
   });
   if (!company) throw req.ykError("Company doesn't exist!");
 
   let gallery = company.mediaGallery.filter((i) => i !== req.body.key);
   const companyUpdate = await Company.findOneAndUpdate(
-    { _concernPerson: req.session.user._id },
+    { ...companyUserMatch(req.session.user._id) },
     { mediaGallery: gallery }
   );
   if (!companyUpdate) throw req.ykError("Candidate not updated!");
@@ -1286,13 +1286,12 @@ router.post("/removeimage", isCompany, async (req, res) => {
 });
 
 router.post("/removevideo", isCompany, async (req, res) => {
-  const company = await Company.findOne({
-    _concernPerson: req.session.user._id,
+  const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
   });
   if (!company) throw req.ykError("Company doesn't exist!");
 
   const companyUpdate = await Company.findOneAndUpdate(
-    { _concernPerson: req.session.user._id },
+    { ...companyUserMatch(req.session.user._id) },
     { mediaGalaryVideo: '' }
   );
   if (!companyUpdate) throw req.ykError("Candidate not updated!");
@@ -1302,13 +1301,12 @@ router.post("/removevideo", isCompany, async (req, res) => {
 
 
 router.post("/removelogo", isCompany, async (req, res) => {
-  const company = await Company.findOne({
-    _concernPerson: req.session.user._id,
+  const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
   });
   if (!company) throw req.ykError("Company doesn't exist!");
 
   const companyUpdate = await Company.findOneAndUpdate(
-    { _concernPerson: req.session.user._id },
+    { ...companyUserMatch(req.session.user._id) },
     { logo: "" }
   );
   if (!companyUpdate) throw req.ykError("Candidate not updated!");
@@ -1358,7 +1356,7 @@ router.get("/list/jobs", isCompany, async (req, res) => {
     const menu = "jobList";
     const userId = req.session.user._id;
     const user = await User.findOne({ _id: userId })
-    const company = await Company.findOne({ _concernPerson: userId, status: true })
+    const company = await Company.findOne({ ...companyUserMatch(userId), status: true })
     let shortlistedCandCount;
     let canAdd = false;
     let perPage = 20;
@@ -1437,7 +1435,7 @@ router.get("/getTemplateByCategory", async (req, res) => {
 router.get("/checkCompany", async (req, res) => {
   const { userMail } = req.query;
   let user = await users.findOne({ email: userMail });
-  const company = await Company.findOne({ _concernPerson: user._id });
+  const company = await Company.findOne({ ...companyUserMatch(user._id) });
   res.send({ status: 200, companyName: company.name, userName: user.name });
 });
 router.get("/jobs/:id", isCompany, async (req, res) => {
@@ -1535,7 +1533,7 @@ router.get("/upload-on-s3", isCompany, async (req, res) => {
 
 router.get('/editJobs/:id', isCompany, async (req, res) => {
   try {
-    let company = await Company.findOne({ _concernPerson: req.companyUser }).select('name creditLeft availableCredit')
+    let company = await Company.findOne({ ...companyUserMatch(req.companyUser) }).select('name creditLeft availableCredit')
     let menu = "edit-jd"
     const state = await State.find({ countryId: "101", status: { $ne: false }, });
     const industry = await Industry.find({ status: true });
@@ -1602,7 +1600,7 @@ router.post('/editJobs/:jobId', isCompany, async (req, res) => {
         updatedJob['shiftTimingTo'] = req.body.shiftTimingTo
       }
     }
-    const company = await Company.findOne({ _concernPerson: req.session.user._id })
+    const company = await Company.findOne({ ...companyUserMatch(req.session.user._id) })
     updatedJob._company = company._id
     const industryValue = await Industry.findOne({
       _id: updatedJob.industry
@@ -1671,7 +1669,7 @@ router.post('/editJobs/:jobId', isCompany, async (req, res) => {
     const coins = +(coinsRequired.contactcoins)
     if (updatedJob.isContact == true && updatedJob.isedited == true && job?.isedited == false) {
       let jobDetails = await Company.findOneAndUpdate(
-        { _concernPerson: req.session.user._id },
+        { ...companyUserMatch(req.session.user._id) },
         {
           $inc: { creditLeft: -coins },
         },
@@ -1834,7 +1832,7 @@ router
         }
         city = await City.find({ stateId: st.stateId, status: { $ne: false } })
       }
-      let company = await Company.findOne({ _concernPerson: req.companyUser }).select('name creditLeft availableCredit')
+      let company = await Company.findOne({ ...companyUserMatch(req.companyUser) }).select('name creditLeft availableCredit')
       const menu = "addjobs";
       const coinsRequired = await CoinsAlgo.findOne().select("contactcoins")
       const industry = await Industry.find({ status: true });
@@ -1867,8 +1865,7 @@ router
     try {
       const coinsRequired = await CoinsAlgo.findOne().select("contactcoins")
       const jobDetails = {};
-      const company = await Company.findOne({
-        _concernPerson: req.session.user._id,
+      const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
         status: true
       });
       const jobTitle = req.body.title
@@ -2083,7 +2080,7 @@ router
       if (jobDetails.isContact === true || jobDetails.isContact === "true") {
         if (company.creditLeft >= coins) {
           let jobDetails = await Company.findOneAndUpdate(
-            { _concernPerson: req.session.user._id },
+            { ...companyUserMatch(req.session.user._id) },
             {
               $inc: { creditLeft: -coins },
             },
@@ -2117,7 +2114,7 @@ router.post('/candidate/hiring-stage', isCompany, async (req, res) => {
     return res.status(400).json({ message: 'Select a hiring status.' });
   }
   try {
-    const company = await Company.findOne({ _concernPerson: req.companyUser, isDeleted: { $ne: true } }).select('_id name');
+    const company = await Company.findOne({ ...companyUserMatch(req.companyUser), isDeleted: { $ne: true } }).select('_id name');
     if (!company) return res.status(404).json({ message: 'Company not found.' });
     let person = await Candidate.findOne({ _id: candidateId, isDeleted: false }).select('name mobile');
     if (!person) person = await CandidateProfile.findOne({ _id: candidateId }).select('name mobile');
@@ -2167,7 +2164,7 @@ router.post("/candidate/statusUpdate", [isCompany, authenti], async (req, res) =
       .status(400)
       .send({ status: false, msg: "Status has to be selected !" });
   }
-  const company = await Company.findOne({ _concernPerson: user, status: true, isDeleted: false });
+  const company = await Company.findOne({ ...companyUserMatch(user), status: true, isDeleted: false });
   if (!company) {
     return res.status(400).send({ status: false, msg: "No such Company Found!" })
   }
@@ -2422,7 +2419,7 @@ router.route("/changeStatus").patch(isCompany, async (req, res) => {
 
 router.get('/getCreditCount', [isCompany, authenti], async (req, res) => {
   let user = req.companyUser
-  let company = await Company.findOne({ _concernPerson: user, status: true, isDeleted: false })
+  let company = await Company.findOne({ ...companyUserMatch(user), status: true, isDeleted: false })
   if (!company) {
     return res.status(400).send({ status: false, msg: "Company not found!" })
   }
@@ -2442,7 +2439,7 @@ router.get('/onGoingHiring', [isCompany], async (req, res) => {
         filter['isDeleted'] = false
     }
     let user = req.companyUser
-    let company = await Company.findOne({ _concernPerson: user, status: true, isDeleted: false })
+    let company = await Company.findOne({ ...companyUserMatch(user), status: true, isDeleted: false })
     if (!company) {
       throw req.ykError("Company is disabled!");
     }
@@ -2557,7 +2554,7 @@ router.post('/payment', [isCompany, authenti], async (req, res) => {
   let { offerId, amount } = req.body
   console.log(offerId, "company's offerId for the coins")
 
-  let company = await Company.findOne({ _concernPerson: req.companyUser, status: true, isDeleted: false }).populate({ path: '_concernPerson', select: 'mobile' }).select('name _concernPerson email')
+  let company = await Company.findOne({ ...companyUserMatch(req.companyUser), status: true, isDeleted: false }).populate({ path: '_concernPerson', select: 'mobile' }).select('name _concernPerson email')
   let instance = new Razorpay({
     key_id: apiKey,
     key_secret: razorSecretKey
@@ -2627,7 +2624,7 @@ router.post('/paymentStatus', [isCompany, authenti], async (req, res) => {
 })
 
 router.get('/Coins', [isCompany], async (req, res) => {
-  let company = await Company.findOne({ _concernPerson: req.companyUser, status: true, isDeleted: false }).select('_id')
+  let company = await Company.findOne({ ...companyUserMatch(req.companyUser), status: true, isDeleted: false }).select('_id')
   let populate = {
     path: '_offer',
     select: 'displayOffer'
@@ -2650,7 +2647,7 @@ router.post("/candidate/bulkStatusUpdate", [isCompany, authenti], async (req, re
   if (!status) {
     return res.status(400).send({ status: false, message: "Status has to be selected" });
   }
-  const company = await Company.findOne({ _concernPerson: user, status: true, isDeleted: false });
+  const company = await Company.findOne({ ...companyUserMatch(user), status: true, isDeleted: false });
   if (!company) {
     return res.status(400).send({ status: false, message: "No such Company Found!" })
   }
@@ -2737,7 +2734,7 @@ router.put("/checkvoucher", [isCompany, authenti], async (req, res) => {
     const voucher = await Vouchers.findOne({ code, status: true, isDeleted: false, forCandidates: false, activeTill: { $gte: moment().utcOffset('+05:30') }, activationDate: { $lte: moment().utcOffset('+05:30') } });
     if (voucher) {
       const type = voucher.voucherType;
-      const company = await Company.findOne({ _concernPerson: req.session.user._id, status: true, isDeleted: false })
+      const company = await Company.findOne({ ...companyUserMatch(req.session.user._id), status: true, isDeleted: false })
       const voucherUse = await VoucherUses.findOne({ _voucher: voucher._id, _company: company._id, status: true, isDeleted: false })
       if (voucherUse || !company) {
         return res.send({ status: false, message: `Voucher does not exist!` })
@@ -2801,7 +2798,7 @@ router.get('/nearbyCandidates', [isCompany], async (req, res) => {
     let subQualification = await SubQualification.find({ status: true })
     let skills = await Skill.find({ status: true })
     let state = await State.find({ countryId: "101", status: { $ne: false } });
-    let company = await Company.findOne({ _concernPerson: req.companyUser }).select('_id')
+    let company = await Company.findOne({ ...companyUserMatch(req.companyUser) }).select('_id')
     let today = moment().startOf('day').toDate()
     let vacancies = await Vacancy.find({ _company: company._id, location: { $exists: true }, status: true, validity: { $gte: today } }).select('location title')
     res.render(`${req.vPath}/app/corporate/nearbyCandidates`, {
@@ -2820,7 +2817,7 @@ router.get(
   async (req, res) => {
     try {
       const user = req.companyUser;
-      const company = await Company.findOne({ _concernPerson: user });
+      const company = await Company.findOne({ ...companyUserMatch(user) });
       if (!company.latitude || !company.longitude) {
         req.flash("error", "Add Your Current Location!");
         return res.send({ candidates: [], nearest: {}, status: false })
@@ -2918,8 +2915,7 @@ router.get(
 router.route('/notifications').get([isCompany], async (req, res) => {
   try {
     const menu = 'Notifications'
-    const company = await Company.findOne({
-      _concernPerson: req.session.user._id,
+    const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
     })
     if (!company) {
       req.flash("error", "Company doesn't exists!");
@@ -2937,8 +2933,7 @@ router.route('/notifications').get([isCompany], async (req, res) => {
 
 router.get('/notificationCount', [isCompany, authenti], async (req, res) => {
   try {
-    const company = await Company.findOne({
-      _concernPerson: req.session.user._id,
+    const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
     })
     if (!company) {
       return res.status(404).send({ status: false, message: "Company doesn't exists!" })
@@ -2955,8 +2950,7 @@ router.get('/notificationCount', [isCompany, authenti], async (req, res) => {
 
 router.get('/interested-candidates', isCompany, async (req, res) => {
   try {
-    const company = await Company.findOne({
-      _concernPerson: req.session.user._id,
+    const company = await Company.findOne({ ...companyUserMatch(req.session.user._id),
     }).select("_id name companyExecutives")
 
     let menu = 'interested-candidates'
@@ -3090,7 +3084,7 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
 //       .status(400)
 //       .send({ status: false, msg: "Status has to be selected !" });
 //   }
-//   const company = await Company.findOne({ _concernPerson: user, status: true, isDeleted: false });
+//   const company = await Company.findOne({ ...companyUserMatch(user), status: true, isDeleted: false });
 //   if (!company) {
 //     return res.status(400).send({ status: false, msg: "No such Company Found!" })
 //   }
@@ -3151,5 +3145,7 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
 
 
 router.use(require('./companyCatalog'));
+router.use('/users', require('./companyUsers'));
+router.use(require('./companyAccessManagementPages'));
 
 module.exports = router;
