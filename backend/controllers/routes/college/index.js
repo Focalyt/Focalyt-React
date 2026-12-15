@@ -37,6 +37,7 @@ const whatsappRoutes = require("./whatsapp");
 
 const batchRoutes = require("./batches");
 const batchMonitoringRoutes = require('./batchMonitoring');
+const attendanceConfigurationRoutes = require('./attendanceConfiguration');
 const statusRoutes = require("./status");
 const milestoneRoutes = require("./milestone");
 const skillTestRoutes = require("./skillTest");
@@ -583,6 +584,7 @@ router.use("/job", jobRoutes);
 router.use("/users", userRoutes);
 router.use("/batches", isCollege, batchRoutes);
 router.use('/batch-monitoring', isCollege, batchMonitoringRoutes);
+router.use('/attendance-configurations', isCollege, attendanceConfigurationRoutes);
 router.use("/sms", isCollege, smsRoutes);
 router.use("/roles", isCollege, roleManagementRoutes);
 router.use("/candidate", isCollege, candidateRoutes);

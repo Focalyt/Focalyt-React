@@ -1,8 +1,12 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
+import {
+  deleteAttendanceConfigItem,
+  getCachedAttendanceConfigItems,
+  loadAttendanceConfigs,
+  saveAttendanceConfigItem,
+} from './attendanceConfigStore';
 import './AttendanceConfiguration.css';
-
-const STORAGE_KEY = 'focalyt_attendance_config_ui_v1';
 const MAX_SESSIONS = 24 * 60 - 1;
 const WEEK_DAYS = [
   ['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'],
@@ -137,41 +141,16 @@ const configIdFor = (config) => (
   [...(config?.batchIds || [])].map(String).filter(Boolean).sort().join(',') || 'unscoped'
 );
 
-const readSavedItems = () => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (!saved) return [];
-    if (Array.isArray(saved.items)) {
-      return saved.items.map((item) => {
-        const config = normalizeConfig(item.config || item);
-        return {
-          id: String(item.id || configIdFor(config)),
-          name: item.name || 'Saved configuration',
-          scope: item.scope || '',
-          savedAt: item.savedAt || 0,
-          config,
-        };
-      });
-    }
-    if (saved.projectIds || saved.batchIds || saved.attendanceMode) {
-      const config = normalizeConfig(saved);
-      return [{
-        id: configIdFor(config),
-        name: 'Saved configuration',
-        scope: '',
-        savedAt: 0,
-        config,
-      }];
-    }
-    return [];
-  } catch {
-    return [];
-  }
-};
-
-const writeSavedItems = (items) => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ items }));
-};
+const mapSavedItems = (rows) => (Array.isArray(rows) ? rows : []).map((item) => {
+  const config = normalizeConfig(item.config || item);
+  return {
+    id: String(item.id || configIdFor(config)),
+    name: item.name || 'Saved configuration',
+    scope: item.scope || '',
+    savedAt: item.savedAt || 0,
+    config,
+  };
+});
 
 const timeToMinutes = (value) => {
   if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
@@ -467,12 +446,41 @@ const SessionFields = ({ session, fixed, onChange }) => (
 const AttendanceConfiguration = () => {
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
   const [token] = useState(tokenFromSession);
-  const [savedItems, setSavedItems] = useState(readSavedItems);
+  const [savedItems, setSavedItems] = useState(() => mapSavedItems(getCachedAttendanceConfigItems()));
+  const [listLoading, setListLoading] = useState(Boolean(backendUrl && token));
+  const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState('');
   const [config, setConfig] = useState(defaultConfig);
   const [savedConfig, setSavedConfig] = useState(defaultConfig);
   const [feedback, setFeedback] = useState(null);
   const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    if (!backendUrl || !token) {
+      setSavedItems(mapSavedItems(getCachedAttendanceConfigItems()));
+      setListLoading(false);
+      return undefined;
+    }
+    let active = true;
+    setListLoading(true);
+    loadAttendanceConfigs(backendUrl, token)
+      .then((items) => {
+        if (!active) return;
+        setSavedItems(mapSavedItems(items));
+      })
+      .catch((error) => {
+        if (!active) return;
+        setFeedback({
+          message: error?.response?.data?.message || error?.message || 'Could not load saved configurations from the server.',
+          error: true,
+        });
+        setSavedItems(mapSavedItems(getCachedAttendanceConfigItems()));
+      })
+      .finally(() => {
+        if (active) setListLoading(false);
+      });
+    return () => { active = false; };
+  }, [backendUrl, token]);
 
   const projects = useEntityLookup('list_all_projects', PROJECT_REQUEST, backendUrl, token);
   const projectRequests = projects.options
@@ -668,7 +676,7 @@ const AttendanceConfiguration = () => {
     return '';
   };
 
-  const handleSave = (event) => {
+  const handleSave = async (event) => {
     event.preventDefault();
     setSubmitted(true);
     const error = validate();
@@ -676,6 +684,11 @@ const AttendanceConfiguration = () => {
       setFeedback({ message: error, error: true });
       return;
     }
+    if (!backendUrl || !token) {
+      setFeedback({ message: 'Sign in to save attendance configuration to the database.', error: true });
+      return;
+    }
+    setSaving(true);
     try {
       const periodsByBatch = Object.fromEntries(
         periodGroups.map((group) => [group.batchId, { ...group, periods: periodsWithAttendance(group) }])
@@ -695,30 +708,47 @@ const AttendanceConfiguration = () => {
         .map(({ name }) => name)
         .filter(Boolean);
       const batchNames = namesFor(3, 'batchIds');
-      const item = {
-        id: configIdFor(configToSave),
+      const payload = {
+        id: editingId || undefined,
         name: batchNames.join(', ') || 'Batch',
         scope: [namesFor(0, 'projectIds'), namesFor(1, 'centreIds'), namesFor(2, 'courseIds')]
           .map((names) => names.join(', '))
           .filter(Boolean)
           .join(' · '),
-        savedAt: Date.now(),
         config: normalizeConfig(JSON.parse(JSON.stringify(configToSave))),
       };
-      const nextItems = [
-        item,
-        ...savedItems.filter((existing) => existing.id !== item.id && existing.id !== editingId),
-      ];
-      writeSavedItems(nextItems);
+      await saveAttendanceConfigItem(backendUrl, token, payload);
+      const items = mapSavedItems(await loadAttendanceConfigs(backendUrl, token));
       const fresh = defaultConfig();
-      setSavedItems(nextItems);
+      setSavedItems(items);
       setConfig(fresh);
       setSavedConfig(fresh);
       setEditingId('');
       setSubmitted(false);
-      setFeedback({ message: item.name + ' configuration saved. The form is clear for the next batch.' });
-    } catch {
-      setFeedback({ message: 'Could not save the configuration on this device.', error: true });
+      setFeedback({ message: payload.name + ' configuration saved to the database. The form is clear for the next batch.' });
+    } catch (saveError) {
+      setFeedback({
+        message: saveError?.response?.data?.message || saveError?.message || 'Could not save the configuration.',
+        error: true,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (item) => {
+    if (!item?.id || !backendUrl || !token) return;
+    if (!window.confirm(`Delete configuration for ${item.name}?`)) return;
+    try {
+      await deleteAttendanceConfigItem(backendUrl, token, item.id);
+      setSavedItems(mapSavedItems(getCachedAttendanceConfigItems()));
+      if (editingId === item.id) startNew();
+      setFeedback({ message: `${item.name} configuration deleted.` });
+    } catch (deleteError) {
+      setFeedback({
+        message: deleteError?.response?.data?.message || deleteError?.message || 'Could not delete the configuration.',
+        error: true,
+      });
     }
   };
 
@@ -761,18 +791,28 @@ const AttendanceConfiguration = () => {
         <p className="ac-hint">One entry per batch.</p>
         <button type="button" className="btn ac-btn-primary ac-saved__new" onClick={startNew}>New configuration</button>
         <div className="ac-saved__list">
-          {savedItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={'ac-saved__item' + (item.id === editingId ? ' is-active' : '')}
-              onClick={() => openSaved(item)}
-            >
-              <strong>{item.name}</strong>
-              {item.scope ? <small>{item.scope}</small> : null}
-            </button>
+          {listLoading && <p className="ac-hint ac-saved__empty">Loading saved configurations…</p>}
+          {!listLoading && savedItems.map((item) => (
+            <div key={item.id} className={'ac-saved__row' + (item.id === editingId ? ' is-active' : '')}>
+              <button
+                type="button"
+                className={'ac-saved__item' + (item.id === editingId ? ' is-active' : '')}
+                onClick={() => openSaved(item)}
+              >
+                <strong>{item.name}</strong>
+                {item.scope ? <small>{item.scope}</small> : null}
+              </button>
+              <button
+                type="button"
+                className="ac-saved__delete"
+                aria-label={`Delete ${item.name}`}
+                onClick={() => handleDelete(item)}
+              >
+                Delete
+              </button>
+            </div>
           ))}
-          {!savedItems.length && <p className="ac-hint ac-saved__empty">No configuration yet.</p>}
+          {!listLoading && !savedItems.length && <p className="ac-hint ac-saved__empty">No configuration yet.</p>}
         </div>
       </aside>
       <form className="ac-shell" onSubmit={handleSave} noValidate>
@@ -1008,7 +1048,9 @@ const AttendanceConfiguration = () => {
           <button type="button" className="btn btn-light border" onClick={handleCancel}>Cancel</button>
           <div className="ac-footer__right">
             <button type="button" className="btn ac-btn-outline" onClick={handleReset}>Reset to Defaults</button>
-            <button type="submit" className="btn ac-btn-primary">Save Configuration</button>
+            <button type="submit" className="btn ac-btn-primary" disabled={saving || listLoading}>
+              {saving ? 'Saving…' : 'Save Configuration'}
+            </button>
           </div>
         </div>
       </form>

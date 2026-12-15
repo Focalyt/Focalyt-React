@@ -129,6 +129,7 @@ module.exports.TrainingSession = require("./trainingSession");
 module.exports.SessionAttendance = require("./sessionAttendance");
 module.exports.DailyTrainerReport = require("./dailyTrainerReport");
 module.exports.DailyReportSetting = require("./dailyReportSetting");
+module.exports.AttendanceConfiguration = require('./attendanceConfiguration');
 module.exports.SessionFeedback = require("./sessionFeedback");
 module.exports.AssignmentQuestions = require("./questionBank");
 module.exports.AssignmentSubmission = require("./assignmentSubmission");

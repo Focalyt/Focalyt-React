@@ -6,9 +6,11 @@ import {
   applyBatchConfigToRows,
   configWorkingDayMessage,
   findAttendanceConfigForBatch,
+  loadAttendanceConfigs,
   rollupPeriodStatus,
 } from '../ProjectMangement/attendanceConfigStore';
 import TrainerTimetable from './TrainerTimetable';
+import DailyTrainerReport from './DailyTrainerReport';
 import DatePicker from 'react-date-picker';
 import 'react-date-picker/dist/DatePicker.css';
 import 'react-calendar/dist/Calendar.css';
@@ -165,6 +167,7 @@ const FILTER_OPTIONS = {
 const MAIN_TABS = [
   { id: 'session', label: 'Sessions', icon: 'fa-chalkboard-teacher' },
   { id: 'student', label: 'Students', icon: 'fa-user-graduate' },
+  { id: 'report', label: 'Daily Report', icon: 'fa-file-alt' },
 ];
 
 
@@ -3443,7 +3446,6 @@ const SessionCard = ({
   onEditSession,
   onOpenAttendance,
   onAssignmentSubmitted,
-  onMarkSessionDone,
   onSessionDateChange,
   isCoordinatorPlan = false,
 }) => {
@@ -3455,9 +3457,6 @@ const SessionCard = ({
   const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
   const moreBtnRef = useRef(null);
   const menuRef = useRef(null);
-  const [doneModalOpen, setDoneModalOpen] = useState(false);
-  const [doneRemark, setDoneRemark] = useState('');
-  const [doneSubmitting, setDoneSubmitting] = useState(false);
   const [selectedStudyDoc, setSelectedStudyDoc] = useState(null);
   const [sessionDateInput, setSessionDateInput] = useState('');
   const [sessionDateSaving, setSessionDateSaving] = useState(false);
@@ -3585,44 +3584,8 @@ const SessionCard = ({
     };
   }, [actionsMenuOpen]);
 
-  const attendanceDone = isSessionAttendanceDoneForDay(
-    activeSession,
-    batchAttendanceConfig,
-    allSessions,
-    attendanceRecordsBySession
-  );
-  // Attendance is marked/viewed from the buttons above the session list, not from each card.
-  const canMarkSessionDone = attendanceDone || activeSession.status === 'Completed' || activeSession.workflowStatus === 'Completed';
+  // Mark Session Done lives in the date action bar (with Mark Attendance), not on each card.
   const displayStatItems = statItems;
-
-  const closeDoneModal = () => {
-    setDoneModalOpen(false);
-    setDoneSubmitting(false);
-  };
-
-  const submitSessionDone = async () => {
-    const remark = doneRemark.trim();
-    if (!remark) {
-      notify('Please enter a remark before submitting.');
-      return;
-    }
-    if (!canMarkSessionDone) {
-      notify('Save attendance before marking this session done.');
-      return;
-    }
-    if (typeof onMarkSessionDone !== 'function') {
-      notify('Unable to mark session done.');
-      return;
-    }
-    try {
-      setDoneSubmitting(true);
-      await onMarkSessionDone(activeSession, remark);
-      closeDoneModal();
-    } catch (error) {
-      notify(error?.response?.data?.message || error?.message || 'Failed to mark session done');
-      setDoneSubmitting(false);
-    }
-  };
 
   const renderSessionActionsDropdown = () => {
     if (!actionsMenuOpen) return null;
@@ -3654,25 +3617,6 @@ const SessionCard = ({
           >
             <i className="fas fa-clipboard-list" aria-hidden="true" />
             ToT
-          </button>
-          <button
-            type="button"
-            className="sc-actions-item"
-            role="menuitem"
-            disabled={!canMarkSessionDone}
-            title={canMarkSessionDone ? 'Mark this session done' : 'Save attendance before marking this session done'}
-            onClick={() => {
-              if (!canMarkSessionDone) {
-                notify('Save attendance before marking this session done.');
-                return;
-              }
-              closeActionsMenu();
-              setDoneRemark(activeSession.completionRemark || activeSession.doneRemark || '');
-              setDoneModalOpen(true);
-            }}
-          >
-            <i className="fas fa-check-circle" aria-hidden="true" />
-            Mark Session Done
           </button>
         </div>
     );
@@ -3845,17 +3789,6 @@ const SessionCard = ({
         />
       )}
 
-      {doneModalOpen && (
-        <MarkSessionDoneModal
-          session={activeSession}
-          remark={doneRemark}
-          submitting={doneSubmitting}
-          onRemarkChange={setDoneRemark}
-          onClose={closeDoneModal}
-          onSubmit={submitSessionDone}
-        />
-      )}
-
       {!collapsed && (
         <>
           <nav className="sc-tabs" aria-label="Session sections">
@@ -4018,6 +3951,14 @@ const TrainerModule = () => {
   useEffect(() => {
     if (selectedBooking) classDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [selectedBooking?._id]);
+  useEffect(() => {
+    if (!backendUrl || !token) return undefined;
+    let active = true;
+    loadAttendanceConfigs(backendUrl, token).catch(() => {
+      if (!active) return;
+    });
+    return () => { active = false; };
+  }, [backendUrl, token]);
   const [filters, setFilters] = useState({
     department: '',
     project: '',
@@ -4845,10 +4786,13 @@ const TrainerModule = () => {
     [filteredSessions, selectedSessionId]
   );
 
-  // Attendance buttons above the list act on the selected date.
-  //  - Full Day: the day's single attendance record.
+  // Attendance + Mark Session Done live in the date action bar above the list.
+  //  - Full Day: the day's single attendance / done action.
   //  - Fixed Sessions: the period chosen in the period dropdown.
   const [attendancePeriodId, setAttendancePeriodId] = useState('');
+  const [dayDoneModalOpen, setDayDoneModalOpen] = useState(false);
+  const [dayDoneRemark, setDayDoneRemark] = useState('');
+  const [dayDoneSubmitting, setDayDoneSubmitting] = useState(false);
   const attendanceDateSessions = useMemo(() => {
     if (!selectedDate) return [];
     const onDate = displaySessions.filter((item) => getSessionAttendanceMeta(item).dateKey === selectedDate);
@@ -4869,6 +4813,30 @@ const TrainerModule = () => {
     }
     return attendanceDateSessions[0];
   }, [attendanceDateSessions, isDateFixedMode, dateAttendanceConfig, attendancePeriodId, displaySessions, attendanceRecordsBySession]);
+  const dayAttendanceDone = useMemo(() => {
+    if (!attendanceTargetSession) return false;
+    return isSessionAttendanceDoneForDay(
+      attendanceTargetSession,
+      dateAttendanceConfig,
+      displaySessions,
+      attendanceRecordsBySession
+    );
+  }, [attendanceTargetSession, dateAttendanceConfig, displaySessions, attendanceRecordsBySession]);
+  const daySessionsAlreadyDone = useMemo(() => {
+    if (!attendanceDateSessions.length) return false;
+    if (dateAttendanceConfig?.mode === 'fullDay') {
+      return attendanceDateSessions.every((item) => (
+        item.status === 'Completed' || item.workflowStatus === 'Completed'
+      ));
+    }
+    return attendanceTargetSession?.status === 'Completed'
+      || attendanceTargetSession?.workflowStatus === 'Completed';
+  }, [attendanceDateSessions, dateAttendanceConfig, attendanceTargetSession]);
+  const canMarkDaySessionDone = Boolean(
+    attendanceTargetSession
+    && dateAttendanceConfig
+    && (dayAttendanceDone || daySessionsAlreadyDone)
+  );
   const displayStudents = useMemo(
     () => enrichStudentsWithEnrollmentMeta(students).map((student) => ({
       ...student,
@@ -5110,10 +5078,13 @@ const TrainerModule = () => {
       notify('Please sign in to mark session done');
       return;
     }
+    const batchConfig = findAttendanceConfigForBatch(
+      targetSession.batch || targetSession.batchId || filters.batch
+    );
     if (
       !isSessionAttendanceDoneForDay(
         targetSession,
-        findAttendanceConfigForBatch(targetSession.batch || targetSession.batchId || filters.batch),
+        batchConfig,
         displaySessions,
         attendanceRecordsBySession
       )
@@ -5124,13 +5095,21 @@ const TrainerModule = () => {
       return;
     }
 
-    const applyLocal = (extra = {}) => {
+    // Full Day: one "done" for the day closes every session card of that date.
+    const targets = batchConfig?.mode === 'fullDay'
+      ? getBatchDaySessions(displaySessions, targetSession)
+      : [targetSession];
+
+    const applyLocal = (sessionList, extra = {}) => {
       const completedAt = extra.completedAt || new Date().toISOString();
       const completedByName = extra.completedByName || trainerProfile.name || '';
-      persistTrainerSessionDone(targetSession, trimmed, { completedAt, completedByName });
+      const idSet = new Set(sessionList.map((item) => String(item.id)));
+      sessionList.forEach((item) => {
+        persistTrainerSessionDone(item, trimmed, { completedAt, completedByName });
+      });
       setSessions((prev) => {
         const next = prev.map((item) => (
-          String(item.id) === String(targetSession.id)
+          idSet.has(String(item.id))
             ? {
               ...item,
               status: 'Completed',
@@ -5141,33 +5120,38 @@ const TrainerModule = () => {
             }
             : item
         ));
-        if (!isCoordinatorPlanSession(targetSession)) {
+        const first = sessionList[0];
+        if (first && !isCoordinatorPlanSession(first)) {
           persistSessions(
             next,
-            resolveSessionBatchId(next.find((item) => String(item.id) === String(targetSession.id)), filters.batch)
+            resolveSessionBatchId(next.find((item) => String(item.id) === String(first.id)), filters.batch)
           );
         }
         return next;
       });
     };
 
-    const isDbSession = /^[a-f\d]{24}$/i.test(String(targetSession.id));
-    if (!isDbSession) {
-      applyLocal();
-      notify('Session marked done');
+    const dbTargets = targets.filter((item) => /^[a-f\d]{24}$/i.test(String(item.id)));
+    if (!dbTargets.length) {
+      applyLocal(targets);
+      notify(batchConfig?.mode === 'fullDay' ? 'Day sessions marked done' : 'Session marked done');
       return;
     }
 
-    const response = await axios.post(
-      `${backendUrl}/college/trainer/session-done`,
-      { sessionId: targetSession.id, remark: trimmed },
-      { headers: { 'x-auth': token } }
-    );
-    if (!response.data?.status) {
-      throw new Error(response.data?.message || 'Failed to mark session done');
+    let lastPayload = {};
+    for (const item of dbTargets) {
+      const response = await axios.post(
+        `${backendUrl}/college/trainer/session-done`,
+        { sessionId: item.id, remark: trimmed },
+        { headers: { 'x-auth': token } }
+      );
+      if (!response.data?.status) {
+        throw new Error(response.data?.message || 'Failed to mark session done');
+      }
+      lastPayload = response.data.data || {};
     }
-    applyLocal(response.data.data || {});
-    notify('Session marked done');
+    applyLocal(targets, lastPayload);
+    notify(batchConfig?.mode === 'fullDay' ? 'Day sessions marked done' : 'Session marked done');
   };
   const uploadEvidenceFile = async (sessionId, docId, file) => {
     if (!file) return;
@@ -5531,75 +5515,77 @@ const TrainerModule = () => {
               </button>
             ))}
         </div>
-        <div className="dbr-more" ref={moreMenuRef}>
-          <button
-            type="button"
-            className={`dbr-more-btn${moreOpen ? ' dbr-more-btn--open' : ''}`}
-            onClick={() => setMoreOpen((open) => !open)}
-            aria-expanded={moreOpen}
-            aria-haspopup="true"
-          >
-            <i className="fas fa-filter" />
-            More
-            {activeMoreFilters > 0 && <span className="dbr-more-btn__count">{activeMoreFilters}</span>}
-            <i className={`fas fa-chevron-${moreOpen ? 'up' : 'down'}`} />
-          </button>
-          {moreOpen && (
-            <div className="dbr-more-panel">
-              <div className="dbr-more-panel__head">
-                <strong>Filters</strong>
-                <button type="button" onClick={handleSessionPathReset}>Clear</button>
+        {mainTab !== 'report' && (
+          <div className="dbr-more" ref={moreMenuRef}>
+            <button
+              type="button"
+              className={`dbr-more-btn${moreOpen ? ' dbr-more-btn--open' : ''}`}
+              onClick={() => setMoreOpen((open) => !open)}
+              aria-expanded={moreOpen}
+              aria-haspopup="true"
+            >
+              <i className="fas fa-filter" />
+              More
+              {activeMoreFilters > 0 && <span className="dbr-more-btn__count">{activeMoreFilters}</span>}
+              <i className={`fas fa-chevron-${moreOpen ? 'up' : 'down'}`} />
+            </button>
+            {moreOpen && (
+              <div className="dbr-more-panel">
+                <div className="dbr-more-panel__head">
+                  <strong>Filters</strong>
+                  <button type="button" onClick={handleSessionPathReset}>Clear</button>
+                </div>
+                <div className="dbr-more-panel__grid">
+                  <label>
+                    <span>Department</span>
+                    <select value={filters.department} onChange={(e) => handleFilterChange('department', e.target.value)}>
+                      <option value="">All</option>
+                      {verticalOptions.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Project</span>
+                    <select value={filters.project} onChange={(e) => handleFilterChange('project', e.target.value)}>
+                      <option value="">All</option>
+                      {(filters.department ? filterProjectOptions : projectOptions).map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Center</span>
+                    <select value={filters.center} onChange={(e) => handleFilterChange('center', e.target.value)}>
+                      <option value="">All</option>
+                      {(filters.project ? filterCenterOptions : centerOptions).map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Course</span>
+                    <select value={filters.course} onChange={(e) => handleFilterChange('course', e.target.value)}>
+                      <option value="">All</option>
+                      {(filters.center && filters.project ? filterCourseOptions : courseOptions).map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Batch</span>
+                    <select value={filters.batch} onChange={(e) => handleFilterChange('batch', e.target.value)}>
+                      <option value="">All</option>
+                      {moreBatchOptions.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
-              <div className="dbr-more-panel__grid">
-                <label>
-                  <span>Department</span>
-                  <select value={filters.department} onChange={(e) => handleFilterChange('department', e.target.value)}>
-                    <option value="">All</option>
-                    {verticalOptions.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Project</span>
-                  <select value={filters.project} onChange={(e) => handleFilterChange('project', e.target.value)}>
-                    <option value="">All</option>
-                    {(filters.department ? filterProjectOptions : projectOptions).map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Center</span>
-                  <select value={filters.center} onChange={(e) => handleFilterChange('center', e.target.value)}>
-                    <option value="">All</option>
-                    {(filters.project ? filterCenterOptions : centerOptions).map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Course</span>
-                  <select value={filters.course} onChange={(e) => handleFilterChange('course', e.target.value)}>
-                    <option value="">All</option>
-                    {(filters.center && filters.project ? filterCourseOptions : courseOptions).map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Batch</span>
-                  <select value={filters.batch} onChange={(e) => handleFilterChange('batch', e.target.value)}>
-                    <option value="">All</option>
-                    {moreBatchOptions.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
           {mainTab === 'session' && (
@@ -5677,6 +5663,35 @@ const TrainerModule = () => {
                   >
                     <i className="fas fa-chart-bar" /> View Attendance
                   </button>
+                  <button
+                    type="button"
+                    className="dbr-btn dbr-btn--green"
+                    disabled={!canMarkDaySessionDone || dayDoneSubmitting}
+                    title={!attendanceTargetSession
+                      ? 'Select a date that has sessions'
+                      : !dateAttendanceConfig
+                        ? 'Save an attendance configuration for this batch first.'
+                        : !dayAttendanceDone && !daySessionsAlreadyDone
+                          ? 'Save attendance before marking session done'
+                          : dateAttendanceConfig?.mode === 'fullDay'
+                            ? 'Mark all sessions of this date done'
+                            : 'Mark this session done'}
+                    onClick={() => {
+                      if (!canMarkDaySessionDone) {
+                        notify('Save attendance before marking this session done.');
+                        return;
+                      }
+                      setDayDoneRemark(
+                        attendanceTargetSession?.completionRemark
+                        || attendanceTargetSession?.doneRemark
+                        || ''
+                      );
+                      setDayDoneModalOpen(true);
+                    }}
+                  >
+                    <i className="fas fa-check-circle" />
+                    {daySessionsAlreadyDone ? 'Session Done' : 'Mark Session Done'}
+                  </button>
                   <button type="button" className="dbr-btn dbr-btn--session-action dbr-btn--session-action--outline" onClick={openReferSessionModal}>
                     <i className="fas fa-share-alt" /> Refer Session
                   </button>
@@ -5730,7 +5745,6 @@ const TrainerModule = () => {
                           onEvidenceUpload={uploadEvidenceFile}
                           onEditSession={openEditSessionModal}
                           onOpenAttendance={openAttendanceModal}
-                          onMarkSessionDone={markSessionDone}
                           onAssignmentSubmitted={(savedSession) => {
                             if (!savedSession?.id && !savedSession?._id) return;
                             const sessionId = String(savedSession.id || savedSession._id);
@@ -5792,7 +5806,7 @@ const TrainerModule = () => {
                 <p>Track attendance for enrolled candidates</p>
               </div>
             </div>
-            
+
           </div>
 
           {displayStudents.length === 0 ? (
@@ -5813,6 +5827,19 @@ const TrainerModule = () => {
         </div>
           )}
 
+          {mainTab === 'report' && (
+            <div className="dbr-report-view">
+              <DailyTrainerReport
+                backendUrl={backendUrl}
+                token={token}
+                trainerName={trainerProfile.name || ''}
+                userId={userData._id || userData.id}
+                sessions={displaySessions}
+                notify={notify}
+              />
+            </div>
+          )}
+
       {isSessionModalOpen && session && (
         <AddSessionModal
           draft={session}
@@ -5830,6 +5857,44 @@ const TrainerModule = () => {
           onEvidenceChange={updateDraftEvidence}
           onAddEvidence={addDraftEvidence}
           onRemoveEvidence={removeDraftEvidence}
+        />
+      )}
+
+      {dayDoneModalOpen && attendanceTargetSession && (
+        <MarkSessionDoneModal
+          session={{
+            ...attendanceTargetSession,
+            title: dateAttendanceConfig?.mode === 'fullDay'
+              ? `All ${attendanceDateSessions.length} sessions · ${selectedDate || attendanceTargetSession.date || ''}`
+              : attendanceTargetSession.title,
+          }}
+          remark={dayDoneRemark}
+          submitting={dayDoneSubmitting}
+          onRemarkChange={setDayDoneRemark}
+          onClose={() => {
+            setDayDoneModalOpen(false);
+            setDayDoneSubmitting(false);
+          }}
+          onSubmit={async () => {
+            const remark = dayDoneRemark.trim();
+            if (!remark) {
+              notify('Please enter a remark before submitting.');
+              return;
+            }
+            if (!canMarkDaySessionDone) {
+              notify('Save attendance before marking this session done.');
+              return;
+            }
+            try {
+              setDayDoneSubmitting(true);
+              await markSessionDone(attendanceTargetSession, remark);
+              setDayDoneModalOpen(false);
+            } catch (error) {
+              notify(error?.response?.data?.message || error?.message || 'Failed to mark session done');
+            } finally {
+              setDayDoneSubmitting(false);
+            }
+          }}
         />
       )}
 
@@ -6082,6 +6147,8 @@ const PORTAL_CSS = `
   .dbr-btn--outline:hover { background: #eff6ff; }
   .dbr-btn--pink { background: ${PINK}; color: #fff; border-color: ${PINK}; box-shadow: 0 10px 28px rgba(250,85,121,0.18); }
   .dbr-btn--pink:hover { filter: brightness(0.96); }
+  .dbr-btn--green { background: #059669; color: #fff; border-color: #059669; box-shadow: 0 10px 28px rgba(5,150,105,0.18); }
+  .dbr-btn--green:hover { filter: brightness(0.96); }
   .dbr-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; filter: grayscale(0.2); }
   .dbr-btn:disabled:hover { transform: none; filter: grayscale(0.2); }
   .dbr-btn--block { width: 100%; justify-content: center; }

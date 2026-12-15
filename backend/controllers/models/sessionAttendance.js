@@ -36,15 +36,7 @@ const sessionAttendanceSchema = new Schema(
       default: undefined,
     },
 
-    markedBy: { type: ObjectId, refPath: 'markedByModel' },
-    markedByModel: {
-      type: String,
-      enum: ['User', 'CandidateProfile'],
-    },
-    markedByRole: {
-      type: String,
-      enum: ['trainer', 'student'],
-    },
+    markedBy: { type: ObjectId, ref: 'User' },
     markedAt: { type: Date },
 
     // Date-only field for same-day uniqueness (time stripped)

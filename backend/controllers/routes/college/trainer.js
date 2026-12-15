@@ -1495,9 +1495,11 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 							remarks: (row.remarks || '').trim(),
 							attendanceDate,
 							markedBy: user._id,
-							markedByModel: 'User',
-							markedByRole: 'trainer',
 							markedAt: new Date(),
+						},
+						$unset: {
+							markedByModel: 1,
+							markedByRole: 1,
 						},
 					},
 					{ upsert: true, new: true, runValidators: true }
