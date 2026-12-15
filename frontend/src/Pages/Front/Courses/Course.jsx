@@ -721,7 +721,7 @@ function Course() {
   border-radius: var(--r); overflow: hidden; position: relative;
   --cr-accent: var(--cyan);
   box-shadow: 0 10px 28px color-mix(in srgb, var(--cr-accent) 12%, rgba(0,0,0,.06));
-  display: flex; flex-direction: column; min-height: 100%;
+  display: flex; flex-direction: column; row-gap: 0px; min-height: 100%;
   transition: .25s var(--ease);
   padding: 0;
 }

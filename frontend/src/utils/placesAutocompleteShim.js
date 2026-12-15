@@ -73,7 +73,8 @@ function createDropdown() {
 }
 
 function positionDropdown(list, input) {
-  const rect = input.getBoundingClientRect();
+  const anchor = input.closest(".pam-field") || input;
+  const rect = anchor.getBoundingClientRect();
   const top = rect.bottom + window.scrollY + 4;
   const left = rect.left + window.scrollX;
   const width = Math.max(rect.width, 220);
@@ -131,6 +132,8 @@ function createCompat() {
     let debounceTimer = 0;
     let sessionToken = null;
     let destroyed = false;
+    let suppressInput = false;
+    let selectedValue = null;
 
     input.classList.add("focalyt-places-input");
     input.setAttribute("autocomplete", "off");
@@ -159,6 +162,8 @@ function createCompat() {
     };
 
     const hideList = () => {
+      window.clearTimeout(debounceTimer);
+      requestId += 1;
       list.hidden = true;
       list.innerHTML = "";
       suggestions = [];
@@ -189,11 +194,18 @@ function createCompat() {
 
         this.place = toLegacyPlace(place);
         const formatted = this.place.formatted_address || this.place.name || predictionLabel(prediction).full;
-        setNativeValue(input, formatted);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        input.dispatchEvent(new Event("change", { bubbles: true }));
+        suppressInput = true;
+        try {
+          setNativeValue(input, formatted);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        } finally {
+          suppressInput = false;
+        }
+        hideList();
         sessionToken = null;
         emit();
+        selectedValue = input.value;
       } catch (error) {
         console.error("Places lookup failed", error);
       }
@@ -277,11 +289,14 @@ function createCompat() {
     };
 
     const onInput = () => {
+      if (suppressInput) return;
+      selectedValue = null;
       window.clearTimeout(debounceTimer);
       debounceTimer = window.setTimeout(() => fetchSuggestions(input.value), 180);
     };
 
     const onFocus = () => {
+      if (selectedValue !== null && input.value === selectedValue) return;
       if (String(input.value || "").trim()) fetchSuggestions(input.value);
     };
 

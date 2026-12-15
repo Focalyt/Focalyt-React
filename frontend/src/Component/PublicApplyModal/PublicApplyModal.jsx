@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { createPortal } from "react-dom";
 import axios from "axios";
 import {
-  Calendar,
   Check,
   Clock,
   Lock,
@@ -21,6 +20,30 @@ const THUMB_FALLBACK = "/Assets/public_assets/images/newjoblisting/course_img.sv
 
 // OTP is paused on the public Apply Now form. Set this to true to live Send OTP, Verify, and Resend again.
 const OTP_ENABLED = false;
+
+const DOB_MONTHS = [
+  { value: "01", label: "Jan" },
+  { value: "02", label: "Feb" },
+  { value: "03", label: "Mar" },
+  { value: "04", label: "Apr" },
+  { value: "05", label: "May" },
+  { value: "06", label: "Jun" },
+  { value: "07", label: "Jul" },
+  { value: "08", label: "Aug" },
+  { value: "09", label: "Sep" },
+  { value: "10", label: "Oct" },
+  { value: "11", label: "Nov" },
+  { value: "12", label: "Dec" },
+];
+
+const DOB_YEARS = Array.from({ length: 81 }, (_, idx) => String(new Date().getFullYear() - idx));
+
+function getDaysInDobMonth(month, year) {
+  if (!month) return 31;
+  const m = Number(month);
+  const y = year ? Number(year) : 2000;
+  return new Date(y, m, 0).getDate();
+}
 
 function PerkMark({ type }) {
   if (type === "gift") return <Check size={14} strokeWidth={2.6} />;
@@ -184,6 +207,9 @@ function PublicApplyModal() {
   const [mobile, setMobile] = useState("");
   const [otp, setOtp] = useState("");
   const [dob, setDob] = useState("");
+  const [dobDay, setDobDay] = useState("");
+  const [dobMonth, setDobMonth] = useState("");
+  const [dobYear, setDobYear] = useState("");
   const [gender, setGender] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
@@ -220,6 +246,9 @@ function PublicApplyModal() {
     setMobile("");
     setOtp("");
     setDob("");
+    setDobDay("");
+    setDobMonth("");
+    setDobYear("");
     setGender("");
     setAddress("");
     setCity("");
@@ -383,7 +412,7 @@ function PublicApplyModal() {
 
   const isCourse = target.kind !== "job";
   const details = target.details;
-  const split = Boolean(details);
+  const split = Boolean(details) && !applied;
   const validateMobile = () => /^[6-9]\d{9}$/.test(mobile);
   const validateEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
 
@@ -524,6 +553,29 @@ function PublicApplyModal() {
     }
   };
 
+  const handleDobPartChange = (part, rawValue) => {
+    let nextDay = part === "day" ? rawValue : dobDay;
+    const nextMonth = part === "month" ? rawValue : dobMonth;
+    const nextYear = part === "year" ? rawValue : dobYear;
+
+    const maxDays = getDaysInDobMonth(nextMonth, nextYear);
+    if (nextDay && Number(nextDay) > maxDays) {
+      nextDay = "";
+    }
+
+    setDobDay(nextDay);
+    setDobMonth(nextMonth);
+    setDobYear(nextYear);
+
+    if (nextDay && nextMonth && nextYear) {
+      handleDobChange(`${nextYear}-${nextMonth}-${nextDay}`);
+    } else {
+      fieldCheckRef.current.dob += 1;
+      setDob("");
+      setDobError("");
+    }
+  };
+
   const handleQualificationChange = async (value) => {
     setQualification(value);
     setQualificationError("");
@@ -590,10 +642,10 @@ function PublicApplyModal() {
       trackPixelEvent("SubmitApplication");
     }
 
-    setSuccess(applyRes.data.message || "Application submitted successfully.");
+    const successMessage = applyRes.data.message || "Application submitted successfully.";
+    resetForm();
+    setSuccess(successMessage);
     setApplied(true);
-    submittingRef.current = false;
-    setSubmitting(false);
   };
 
   const submitExistingApplication = async () => {
@@ -652,7 +704,11 @@ function PublicApplyModal() {
       if (isNewUser) {
         let nextDobError = "";
         let nextQualificationError = "";
-        if (!dob) nextDobError = "Please select your date of birth.";
+        if (!dob) {
+          nextDobError = (dobDay || dobMonth || dobYear)
+            ? "Please select day, month, and year for your date of birth."
+            : "Please select your date of birth.";
+        }
         if (!qualification) nextQualificationError = "Please select your qualification.";
         try {
           if (dob) nextDobError = await checkJobField("dob", dob);
@@ -700,7 +756,12 @@ function PublicApplyModal() {
         return;
       }
       if (!dob) {
-        setDobError("Please select your date of birth.");
+        setDobError(
+          (dobDay || dobMonth || dobYear)
+            ? "Please select day, month, and year for your date of birth."
+            : "Please select your date of birth."
+        );
+        document.getElementById("pam-dob-field")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
         return;
       }
       if (!gender) {
@@ -787,17 +848,26 @@ function PublicApplyModal() {
   return createPortal(
     <div className="pam-overlay" onClick={closeApply} role="presentation">
       <div
-        className={`pam-card${split ? " is-split" : ""}`}
+        className={`pam-card${split ? " is-split" : ""}${applied ? " is-applied" : ""}`}
         data-tab={split ? mobileTab : undefined}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="pam-title"
+        aria-labelledby={applied ? undefined : "pam-title"}
+        aria-label={applied ? "Application status" : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         <button type="button" className="pam-close" onClick={closeApply} aria-label="Close">
           <X size={18} />
         </button>
 
+        {applied ? (
+          <div className="pam-applied-only" role="status">
+            <div className="pam-alert pam-alert--ok">
+              {success || "Application submitted successfully."}
+            </div>
+          </div>
+        ) : (
+        <>
         {split ? (
           <div className="pam-tabs" role="tablist">
             <button
@@ -1001,15 +1071,59 @@ function PublicApplyModal() {
             </Field>
           </label>
 
-          <label className="pam-line" id="pam-dob-field">
-            <span>Date of Birth <i>*</i></span>
+          <div className="pam-line" id="pam-dob-field" role="group" aria-labelledby="pam-dob-label">
+            <span id="pam-dob-label">Date of Birth <i>*</i></span>
             <div className="pam-control">
-              <Field icon={Calendar} invalid={Boolean(dobError)}>
-                <input type="date" value={dob} onChange={(e) => handleDobChange(e.target.value)} />
-              </Field>
+              <div className="pam-dob-grid">
+                <div className={`pam-select-wrap${dobError ? " is-invalid" : ""}`}>
+                  <select
+                    aria-label="Birth day"
+                    value={dobDay}
+                    onChange={(e) => handleDobPartChange("day", e.target.value)}
+                  >
+                    <option value="">Day</option>
+                    {Array.from({ length: getDaysInDobMonth(dobMonth, dobYear) }, (_, idx) => {
+                      const val = String(idx + 1).padStart(2, "0");
+                      return (
+                        <option key={val} value={val}>
+                          {val}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+                <div className={`pam-select-wrap${dobError ? " is-invalid" : ""}`}>
+                  <select
+                    aria-label="Birth month"
+                    value={dobMonth}
+                    onChange={(e) => handleDobPartChange("month", e.target.value)}
+                  >
+                    <option value="">Month</option>
+                    {DOB_MONTHS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className={`pam-select-wrap${dobError ? " is-invalid" : ""}`}>
+                  <select
+                    aria-label="Birth year"
+                    value={dobYear}
+                    onChange={(e) => handleDobPartChange("year", e.target.value)}
+                  >
+                    <option value="">Year</option>
+                    {DOB_YEARS.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               {dobError ? <p className="pam-field-error" role="alert">{dobError}</p> : null}
             </div>
-          </label>
+          </div>
 
           <label className="pam-line">
             <span>Gender <i>*</i></span>
@@ -1109,6 +1223,8 @@ function PublicApplyModal() {
           <Lock size={13} /> Your data is safe with us
         </p>
         </div>
+        </>
+        )}
       </div>
 
       <style>{`
@@ -1419,7 +1535,8 @@ function PublicApplyModal() {
   display: grid;
   gap: 12px;
 }
-.pam-form label {
+.pam-form label,
+.pam-form .pam-line {
   display: grid;
   gap: 6px;
   font-family: var(--foc-font-sans), Inter, system-ui, sans-serif;
@@ -1431,9 +1548,19 @@ function PublicApplyModal() {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.pam-form label i {
+.pam-form label i,
+.pam-form .pam-line i {
   color: #ef4444;
   font-style: normal;
+}
+.pam-dob-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
+  gap: 8px;
+}
+.pam-dob-grid .pam-select-wrap {
+  padding: 0 10px;
+  min-width: 0;
 }
 .pam-field, .pam-select-wrap {
   display: flex;
@@ -1621,9 +1748,26 @@ function PublicApplyModal() {
   justify-content: center;
   gap: 6px;
 }
-.pam-alert { margin: 0; font-size: 13px; border-radius: 10px; padding: 8px 10px; }
+.pam-alert { margin: 0 !important; font-size: 13px; border-radius: 10px; padding: 8px 12px !important; }
 .pam-alert--error { background: #fef2f2; color: #b91c1c; }
 .pam-alert--ok { background: #ecfdf5; color: #047857; }
+.pam-overlay:has(.pam-card.is-applied) {
+  align-items: center;
+}
+.pam-card.is-applied {
+  padding: 20px 50px 20px 20px;
+  margin: 0 auto;
+}
+.pam-card.is-applied .pam-close {
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+}
+.pam-applied-only .pam-alert--ok {
+  font-size: 14px;
+  font-weight: 500;
+  padding: 10px 14px !important;
+}
 .pam-tabs { display: none; }
 @media (max-width: 820px) {
   .pam-tabs {

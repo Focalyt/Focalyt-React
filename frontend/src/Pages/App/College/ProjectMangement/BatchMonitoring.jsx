@@ -1,2268 +1,873 @@
-import React, {
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
-
-import { useNavigate } from 'react-router-dom';
-
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
-
+import {
+  AlertCircle, AlertTriangle, ArrowUpRight, BarChart3, CalendarCheck2, CalendarDays,
+  CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Download, Layers, Monitor, RefreshCw, Search, Users, UsersRound, XCircle,
+} from 'lucide-react';
 import './batchMonitoring.css';
 
-const BatchMonitoring = () => {
-  const navigate = useNavigate();
-  const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
+const api = `${process.env.REACT_APP_MIPIE_BACKEND_URL}/college/batch-monitoring`;
+const emptyFilters = {
+  department: '', project: '', center: '', course: '', batch: '', seniorTrainer: '', trainer: '',
+};
+const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+const formatDate = (value) => (value ? dateFormat.format(new Date(value)) : '—');
+const formatPercent = (value) => (value == null || Number.isNaN(value) ? '—' : `${Math.round(value)}%`);
+const pageSize = 5;
+const viewTabs = [
+  { id: 'overview', label: 'Overview', icon: Monitor },
+  { id: 'sessions', label: 'Sessions', icon: CalendarDays },
+  { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
+  { id: 'students', label: 'Students', icon: Users },
+];
+const viewToDetailTab = {
+  overview: 'Overview',
+  sessions: 'Sessions',
+  attendance: 'Attendance',
+  students: 'Students',
+};
+const detailTabToView = {
+  Overview: 'overview',
+  Sessions: 'sessions',
+  Attendance: 'attendance',
+  Students: 'students',
+};
+const listFilters = [
+  { id: 'all', label: 'All Batches' },
+  { id: 'attention', label: 'Needs Attention' },
+  { id: 'active', label: 'Active' },
+  { id: 'inactive', label: 'Inactive' },
+  { id: 'completed', label: 'Completed' },
+];
 
-  const userData =
-    JSON.parse(
-      sessionStorage.getItem('user') || '{}'
+const needsAttention = ({ delivery, attendance }) => Boolean(delivery.overdue || delivery.unscheduled || attendance.unmarked);
+const progressRate = (batch) => (batch.delivery.assigned
+  ? (100 * batch.delivery.completed) / batch.delivery.assigned
+  : null);
+const csvCell = (value) => {
+  const cell = String(value);
+  const safe = typeof value === 'string' && /^\s*[=+@-]/.test(cell) ? `'${cell}` : cell;
+  return `"${safe.replace(/"/g, '""')}"`;
+};
+const statusTone = (status) => {
+  const value = String(status || '').toLowerCase();
+  if (['completed', 'present'].includes(value)) return 'green';
+  if (['active', 'enrolled'].includes(value)) return 'green';
+  if (['planned', 'scheduled'].includes(value)) return 'blue';
+  if (['overdue', 'absent', 'dropped out'].includes(value)) return 'rose';
+  if (['unmarked', 'unscheduled', 'due today'].includes(value)) return 'amber';
+  return 'neutral';
+};
+
+function makePeriod(days) {
+  const to = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const from = new Date(to);
+  from.setUTCDate(from.getUTCDate() - days + 1);
+  return { from: from.toISOString().slice(0, 10), to };
+}
+
+function useMonitoringData(path, from, to, token, refresh) {
+  const [result, setResult] = useState(null);
+  const key = JSON.stringify([path, from, to, token, refresh]);
+  useEffect(() => {
+    if (!path || !token || !from || !to || from > to) return undefined;
+    const controller = new AbortController();
+    axios.get(`${api}/${path}`, {
+      headers: { 'x-auth': token },
+      params: { from, to },
+      signal: controller.signal,
+    }).then(({ data }) => {
+      if (!controller.signal.aborted) setResult({ key, data: data.data, canManageBatches: data.canManageBatches });
+    }).catch((error) => {
+      if (!controller.signal.aborted) {
+        setResult({ key, error: error.response?.data?.message || 'Unable to load batch monitoring. Try refreshing.' });
+      }
+    });
+    return () => controller.abort();
+  }, [path, from, to, token, key]);
+
+  if (!token) return { error: 'Sign in to view batch monitoring.' };
+  if (!from || !to || from > to) return { error: 'Select a valid reporting period.' };
+  return result?.key === key ? result : { loading: Boolean(path) };
+}
+
+function FilterSelect({ label, value, items, onChange }) {
+  const options = [...new Map(items.filter((item) => item?.name).map(({ _id, id, name }) => [_id || id, name])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]));
+  return (
+    <label className="bm-filter-field">
+      <span>{label}</span>
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">All</option>
+        {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function StatusBadge({ status }) {
+  if (!status) return '—';
+  return <span className={`bm-badge tone-${statusTone(status)}`}>{status}</span>;
+}
+
+function RecordTable({ columns, rows, empty, label }) {
+  if (!rows.length) {
+    return (
+      <div className="bm-empty-block">
+        <ClipboardList aria-hidden="true" size={22} />
+        <p>{empty}</p>
+      </div>
     );
+  }
+  return (
+    <div className="bm-table-scroll" role="region" aria-label={label || 'Record table'} tabIndex={0}>
+      <table>
+        <thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+        <tbody>{rows}</tbody>
+      </table>
+    </div>
+  );
+}
 
-  const token = userData.token;
+function BatchOverview({ detail }) {
+  const progress = progressRate(detail);
+  const onSchedule = detail.delivery.overdue === 0 && detail.delivery.unscheduled === 0;
+  const health = [
+    {
+      icon: onSchedule ? CheckCircle2 : XCircle,
+      tone: onSchedule ? 'good' : 'bad',
+      label: 'Training on schedule',
+      value: onSchedule ? 'Yes' : 'No',
+    },
+    {
+      icon: detail.delivery.overdue ? AlertTriangle : CheckCircle2,
+      tone: detail.delivery.overdue ? 'bad' : 'good',
+      label: 'Overdue sessions',
+      value: detail.delivery.overdue,
+    },
+    {
+      icon: detail.delivery.unscheduled ? AlertCircle : CheckCircle2,
+      tone: detail.delivery.unscheduled ? 'warn' : 'good',
+      label: 'Unscheduled sessions',
+      value: detail.delivery.unscheduled,
+    },
+    {
+      icon: detail.attendance.unmarked ? AlertCircle : CheckCircle2,
+      tone: detail.attendance.unmarked ? 'warn' : 'good',
+      label: 'Unmarked student-days',
+      value: detail.attendance.unmarked,
+    },
+  ];
 
-  const headers = {
-    'x-auth': token,
-  };
+  return (
+    <div className="bm-overview">
+      <section className="bm-overview-card">
+        <h3>Batch Information</h3>
+        <dl>
+          <div><dt>Enrolled Students</dt><dd>{detail.enrolled}</dd></div>
+          <div><dt>Assigned Sessions</dt><dd>{detail.delivery.assigned}</dd></div>
+          <div><dt>Completed Sessions</dt><dd>{detail.delivery.completed}</dd></div>
+          <div><dt>Pending Sessions</dt><dd>{Math.max(0, detail.delivery.assigned - detail.delivery.completed)}</dd></div>
+          <div><dt>Attendance Rate</dt><dd>{formatPercent(detail.attendance.rate)}</dd></div>
+          <div><dt>Marking Coverage</dt><dd>{formatPercent(detail.attendance.coverage)}</dd></div>
+          <div><dt>Dropouts</dt><dd>{detail.dropouts}</dd></div>
+          <div><dt>Start Date</dt><dd>{formatDate(detail.startDate)}</dd></div>
+          <div><dt>End Date</dt><dd>{formatDate(detail.endDate)}</dd></div>
+        </dl>
+      </section>
 
-  // =========================================================
-  // MAIN DATA
-  // =========================================================
+      <section className="bm-overview-card bm-overview-progress">
+        <div className="bm-progress-head">
+          <h3>Training Progress</h3>
+          <strong>{formatPercent(progress)}</strong>
+        </div>
+        <div className="bm-progress-track" aria-hidden="true">
+          <span style={{ width: `${Math.min(100, Math.max(0, progress || 0))}%` }} />
+        </div>
+        <p>{detail.delivery.completed} of {detail.delivery.assigned} sessions completed</p>
+      </section>
 
-  const [
-    loadingSessions,
-    setLoadingSessions,
-  ] = useState(true);
+      <section className="bm-overview-card bm-overview-health">
+        <h3>Batch Health</h3>
+        <ul className="bm-health-list">
+          {health.map(({ icon: Icon, tone, label, value }) => (
+            <li key={label} className={`tone-${tone}`}>
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
+              <strong>{value}</strong>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
 
-  const [
-    loadingBatches,
-    setLoadingBatches,
-  ] = useState(true);
+function monthKey(date) {
+  return date ? String(date).slice(0, 7) : '';
+}
 
-  const [
-    loadingStudents,
-    setLoadingStudents,
-  ] = useState(true);
+function monthLabel(key) {
+  if (!key) return '—';
+  const [year, month] = key.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(year, month - 1, 1)));
+}
 
-  const [
-    sessions,
-    setSessions,
-  ] = useState([]);
+function AttendanceMark({ status }) {
+  const value = String(status || '').toLowerCase();
+  const short = value === 'present' ? 'P' : value === 'absent' ? 'A' : value === 'unmarked' ? 'U' : '—';
+  return (
+    <span className={`bm-att-mark tone-${statusTone(status)}`} title={status || 'No record'}>
+      {short}
+    </span>
+  );
+}
 
-  const [
-    allBatches,
-    setAllBatches,
-  ] = useState([]);
+function StudentAttendancePanel({ detail, unmarkedFirst }) {
+  const months = useMemo(() => {
+    const keys = [...new Set(detail.attendanceDays.map((day) => monthKey(day.date)).filter(Boolean))];
+    return keys.sort((a, b) => b.localeCompare(a));
+  }, [detail.attendanceDays]);
 
-  const [
-    students,
-    setStudents,
-  ] = useState([]);
-
-  // =========================================================
-  // UI / VIEW
-  // =========================================================
-
-  const [
-    activeView,
-    setActiveView,
-  ] = useState('batch');
-
-  // batch | session | student
-
-  const [
-    quickSearch,
-    setQuickSearch,
-  ] = useState('');
-
-  const [
-    datePreset,
-    setDatePreset,
-  ] = useState('today');
-
-  const [
-    aiPerformanceFilter,
-    setAiPerformanceFilter,
-  ] = useState('all');
-
-  const [
-    performanceFilter,
-    setPerformanceFilter,
-  ] = useState('all');
-
-  const [
-    followupCallFilter,
-    setFollowupCallFilter,
-  ] = useState('');
-
-  const [
-    followupVisitFilter,
-    setFollowupVisitFilter,
-  ] = useState('');
-
-  const [
-    milestoneFilter,
-    setMilestoneFilter,
-  ] = useState('');
-
-  const [
-    openCardMenu,
-    setOpenCardMenu,
-  ] = useState(null);
-
-  const [
-    openCardId,
-    setOpenCardId,
-  ] = useState(null);
-
-  const [
-    cardEdits,
-    setCardEdits,
-  ] = useState({});
-
-  const [
-    actionPanel,
-    setActionPanel,
-  ] = useState(null);
-
-  const [
-    panelForm,
-    setPanelForm,
-  ] = useState({
-    status: '',
-    subStatus: '',
-    date: '',
-    time: '',
-    remarks: '',
-  });
-
-  // =========================================================
-  // FILTERS
-  // =========================================================
-
-  const [
-    filters,
-    setFilters,
-  ] = useState({
-    department: '',
-    project: '',
-    center: '',
-    course: '',
-    batch: '',
-    trainer: '',
-  });
-
-
-  // =========================================================
-  // LOAD SESSIONS
-  // =========================================================
-
-  const loadSessions = async () => {
-    setLoadingSessions(true);
-
-    try {
-      const response =
-        await axios.get(
-          `${backendUrl}/college/session-plans`,
-          {
-            headers,
-          }
-        );
-
-      setSessions(
-        response.data?.data || []
-      );
-    } catch (error) {
-      console.error(
-        'Error fetching sessions:',
-        error
-      );
-
-      setSessions([]);
-    } finally {
-      setLoadingSessions(false);
-    }
-  };
-
-  // =========================================================
-  // LOAD BATCHES
-  // =========================================================
-
-  const loadAllBatches = async () => {
-    setLoadingBatches(true);
-
-    try {
-      const response =
-        await axios.get(
-          `${backendUrl}/college/get_batches`,
-          {
-            headers,
-          }
-        );
-
-      setAllBatches(
-        response.data?.data || []
-      );
-    } catch (error) {
-      console.error(
-        'Error fetching batches:',
-        error
-      );
-
-      setAllBatches([]);
-    } finally {
-      setLoadingBatches(false);
-    }
-  };
-
-  // =========================================================
-  // LOAD STUDENTS
-  // =========================================================
-
-  const loadStudents = async () => {
-    setLoadingStudents(true);
-
-    try {
-      /*
-       * IMPORTANT:
-       * If your actual student API endpoint is different,
-       * change only this endpoint.
-       */
-
-      const response =
-        await axios.get(
-          `${backendUrl}/college/appliedCandidates`,
-          {
-            headers,
-
-            params: {
-              page: 1,
-              limit: 100,
-            },
-          }
-        );
-
-      const result =
-        response.data?.data ||
-        response.data?.profiles ||
-        response.data?.result ||
-        [];
-
-      setStudents(
-        Array.isArray(result)
-          ? result
-          : []
-      );
-    } catch (error) {
-      console.error(
-        'Error fetching students:',
-        error
-      );
-
-      setStudents([]);
-    } finally {
-      setLoadingStudents(false);
-    }
-  };
-
-  // =========================================================
-  // INITIAL LOAD
-  // =========================================================
+  const preferredDay = (unmarkedFirst && detail.attendanceDays.find((day) => day.unmarked))
+    || detail.attendanceDays[0];
+  const [mode, setMode] = useState(unmarkedFirst ? 'date' : 'month');
+  const [month, setMonth] = useState(() => monthKey(preferredDay?.date) || months[0] || '');
+  const [attendanceDay, setAttendanceDay] = useState(preferredDay?.date || '');
 
   useEffect(() => {
-    if (!backendUrl || !token) {
-      return;
-    }
-
-    loadSessions();
-    loadAllBatches();
-    loadStudents();
-  }, [
-    backendUrl,
-    token,
-  ]);
-
-
-  // =========================================================
-  // OPEN SESSION SCREEN
-  // =========================================================
-
-  const resolveId = (value) => {
-    if (!value) return '';
-    if (typeof value === 'object') {
-      return String(value._id || value.id || '');
-    }
-    return String(value);
-  };
-
-  const openBatchRefer = (batch) => {
-    const courseId = resolveId(batch?.courseId || batch?.course);
-    const batchId = resolveId(batch?._id);
-
-    if (courseId) {
-      sessionStorage.setItem('ac.selectedCourseId', courseId);
-    }
-
-    const params = new URLSearchParams();
-    if (courseId) params.set('courseId', courseId);
-    if (batchId) params.set('batchId', batchId);
-
-    navigate(
-      `/institute/academicCoordinator?${params.toString()}`
-    );
-  };
-
-  // =========================================================
-  // HELPERS
-  // =========================================================
-
-  const formatDate =
-    (value) => {
-      if (!value) {
-        return '—';
-      }
-
-      const date =
-        new Date(value);
-
-      if (
-        Number.isNaN(
-          date.getTime()
-        )
-      ) {
-        return String(value);
-      }
-
-      return date.toLocaleDateString(
-        'en-GB',
-        {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-        }
-      );
-    };
-
-  const normalizeStatus =
-    (value) =>
-      String(
-        value || ''
-      )
-        .trim()
-        .toLowerCase();
-
-  // =========================================================
-  // BATCH COUNTS
-  // =========================================================
-
-  const dashboardCounts =
-    useMemo(() => {
-      const activeBatches =
-        allBatches.filter(
-          (batch) => {
-            const status =
-              normalizeStatus(
-                batch.status
-              );
-
-            return [
-              'active',
-              'ongoing',
-              'running',
-            ].includes(status);
-          }
-        ).length;
-
-      const completedBatches =
-        allBatches.filter(
-          (batch) => {
-            const status =
-              normalizeStatus(
-                batch.status
-              );
-
-            return [
-              'completed',
-              'complete',
-              'closed',
-            ].includes(status);
-          }
-        ).length;
-
-      const pendingBatches =
-        Math.max(
-          0,
-
-          allBatches.length -
-            activeBatches -
-            completedBatches
-        );
-
-      const completedSessions =
-        sessions.filter(
-          (session) => {
-            const status =
-              normalizeStatus(
-                session.status ||
-                session.sessionStatus
-              );
-
-            return [
-              'completed',
-              'done',
-            ].includes(status);
-          }
-        ).length;
-
-      const plannedSessions =
-        sessions.filter(
-          (session) => {
-            const status =
-              normalizeStatus(
-                session.status ||
-                session.sessionStatus
-              );
-
-            return [
-              'planned',
-              'pending',
-              'scheduled',
-            ].includes(status);
-          }
-        ).length;
-
-      const missedSessions =
-        sessions.filter(
-          (session) => {
-            const status =
-              normalizeStatus(
-                session.status ||
-                session.sessionStatus
-              );
-
-            return [
-              'missed',
-              'cancelled',
-              'canceled',
-            ].includes(status);
-          }
-        ).length;
-
-      return {
-        totalBatches:
-          allBatches.length,
-
-        activeBatches,
-
-        pendingBatches,
-
-        completedBatches,
-
-        totalSessions:
-          sessions.length,
-
-        completedSessions,
-
-        plannedSessions,
-
-        missedSessions,
-
-        totalStudents:
-          students.length,
-      };
-    }, [
-      allBatches,
-      sessions,
-      students,
-    ]);
-
-  // =========================================================
-  // AI PERFORMANCE COUNTS
-  // =========================================================
-
-  const aiPerformance =
-    useMemo(() => {
-      const all =
-        students.length;
-
-      const attentionNeeded =
-        students.filter(
-          (profile) => {
-            const value =
-              Number(
-                profile
-                  ?.attendancePercentage ??
-                profile
-                  ?.attendance ??
-                0
-              );
-
-            return (
-              value > 0 &&
-              value < 60
-            );
-          }
-        ).length;
-
-      const lowAttendance =
-        students.filter(
-          (profile) => {
-            const value =
-              Number(
-                profile
-                  ?.attendancePercentage ??
-                profile
-                  ?.attendance ??
-                0
-              );
-
-            return (
-              value > 0 &&
-              value < 75
-            );
-          }
-        ).length;
-
-      const excellent =
-        students.filter(
-          (profile) => {
-            const value =
-              Number(
-                profile
-                  ?.attendancePercentage ??
-                profile
-                  ?.attendance ??
-                0
-              );
-
-            return (
-              value >= 90
-            );
-          }
-        ).length;
-
-      const good =
-        students.filter(
-          (profile) => {
-            const value =
-              Number(
-                profile
-                  ?.attendancePercentage ??
-                profile
-                  ?.attendance ??
-                0
-              );
-
-            return (
-              value >= 75 &&
-              value < 90
-            );
-          }
-        ).length;
-
-      const average =
-        students.filter(
-          (profile) => {
-            const value =
-              Number(
-                profile
-                  ?.attendancePercentage ??
-                profile
-                  ?.attendance ??
-                0
-              );
-
-            return (
-              value >= 60 &&
-              value < 75
-            );
-          }
-        ).length;
-
-      const dropoutRisk =
-        students.filter(
-          (profile) => {
-            const status =
-              normalizeStatus(
-                profile
-                  ?.riskStatus ||
-                profile
-                  ?.status
-              );
-
-            return (
-              status.includes(
-                'drop'
-              ) ||
-              status.includes(
-                'risk'
-              )
-            );
-          }
-        ).length;
-
-      return {
-        all,
-        attentionNeeded,
-        excellent,
-        good,
-        average,
-        lowAttendance,
-        dropoutRisk,
-      };
-    }, [
-      students,
-    ]);
-
-  // =========================================================
-  // PERFORMANCE COUNTS
-  // =========================================================
-
-  const performance =
-    useMemo(() => {
-      const all =
-        students.length;
-
-      const completed =
-        students.filter(
-          (profile) =>
-            [
-              'completed',
-              'complete',
-            ].includes(
-              normalizeStatus(
-                profile.status
-              )
-            )
-        ).length;
-
-      const pending =
-        Math.max(
-          0,
-          all - completed
-        );
-
-      const excellent =
-        students.filter(
-          (profile) =>
-            Number(
-              profile.score ||
-              profile
-                .performanceScore ||
-              0
-            ) >= 90
-        ).length;
-
-      const good =
-        students.filter(
-          (profile) => {
-            const score =
-              Number(
-                profile.score ||
-                profile
-                  .performanceScore ||
-                0
-              );
-
-            return (
-              score >= 75 &&
-              score < 90
-            );
-          }
-        ).length;
-
-      const average =
-        students.filter(
-          (profile) => {
-            const score =
-              Number(
-                profile.score ||
-                profile
-                  .performanceScore ||
-                0
-              );
-
-            return (
-              score >= 60 &&
-              score < 75
-            );
-          }
-        ).length;
-
-      const poor =
-        students.filter(
-          (profile) => {
-            const score =
-              Number(
-                profile.score ||
-                profile
-                  .performanceScore ||
-                0
-              );
-
-            return (
-              score > 0 &&
-              score < 60
-            );
-          }
-        ).length;
-
-      return {
-        all,
-        excellent,
-        good,
-        average,
-        poor,
-        completed,
-        pending,
-      };
-    }, [
-      students,
-    ]);
-
-  // =========================================================
-  // FOLLOWUP COUNTS
-  // =========================================================
-
-  const followupCounts =
-    useMemo(() => {
-      const allFollowups =
-        students.flatMap(
-          (profile) =>
-            Array.isArray(
-              profile.followups
-            )
-              ? profile.followups
-              : []
-        );
-
-      const calculate =
-        (type) => {
-          const filtered =
-            allFollowups.filter(
-              (item) =>
-                normalizeStatus(
-                  item.type ||
-                  item.followupType
-                ) ===
-                normalizeStatus(
-                  type
-                )
-            );
-
-          return {
-            done:
-              filtered.filter(
-                (item) =>
-                  [
-                    'done',
-                    'completed',
-                  ].includes(
-                    normalizeStatus(
-                      item.status
-                    )
-                  )
-              ).length,
-
-            planned:
-              filtered.filter(
-                (item) =>
-                  [
-                    'planned',
-                    'scheduled',
-                    'pending',
-                  ].includes(
-                    normalizeStatus(
-                      item.status
-                    )
-                  )
-              ).length,
-
-            missed:
-              filtered.filter(
-                (item) =>
-                  [
-                    'missed',
-                    'overdue',
-                  ].includes(
-                    normalizeStatus(
-                      item.status
-                    )
-                  )
-              ).length,
-          };
-        };
-
-      return {
-        call:
-          calculate('call'),
-
-        visit:
-          calculate('visit'),
-      };
-    }, [
-      students,
-    ]);
-
-  // =========================================================
-  // MILESTONES
-  // =========================================================
-
-  const milestoneCounts =
-    useMemo(() => {
-      const batchStarted =
-        allBatches.filter(
-          (batch) =>
-            [
-              'active',
-              'ongoing',
-              'running',
-              'completed',
-            ].includes(
-              normalizeStatus(
-                batch.status
-              )
-            )
-        ).length;
-
-      const training50 =
-        allBatches.filter(
-          (batch) =>
-            Number(
-              batch.progress ||
-              batch
-                .trainingProgress ||
-              0
-            ) >= 50
-        ).length;
-
-      const assessment =
-        allBatches.filter(
-          (batch) =>
-            Boolean(
-              batch
-                .assessmentCompleted ||
-              batch.assessmentDone
-            )
-        ).length;
-
-      const certified =
-        students.filter(
-          (profile) =>
-            Boolean(
-              profile.certified ||
-              profile.certificateIssued
-            )
-        ).length;
-
-      const completed =
-        dashboardCounts
-          .completedBatches;
-
-      return {
-        batchStarted,
-        training50,
-        assessment,
-        certified,
-        completed,
-      };
-    }, [
-      allBatches,
-      students,
-      dashboardCounts,
-    ]);
-
-  // =========================================================
-  // SEARCH - BATCH
-  // =========================================================
-
-  const filteredBatches =
-    useMemo(() => {
-      const query =
-        quickSearch
-          .trim()
-          .toLowerCase();
-
-      return allBatches.filter(
-        (batch) => {
-          if (!query) {
-            return true;
-          }
-
-          return [
-            batch.name,
-            batch.batchCode,
-            batch.code,
-            batch.courseName,
-            batch.centerName,
-          ]
-            .filter(Boolean)
-            .some(
-              (value) =>
-                String(value)
-                  .toLowerCase()
-                  .includes(
-                    query
-                  )
-            );
-        }
-      );
-    }, [
-      allBatches,
-      quickSearch,
-    ]);
-
-  // =========================================================
-  // SEARCH - SESSION
-  // =========================================================
-
-  const filteredSessions =
-    useMemo(() => {
-      const query =
-        quickSearch
-          .trim()
-          .toLowerCase();
-
-      return sessions.filter(
-        (session) => {
-          if (!query) {
-            return true;
-          }
-
-          return [
-            session.title,
-            session.courseName,
-            session.batchCode,
-            session.unitName,
-            session.chapterName,
-            session.seniorTrainerName,
-            session.fieldTrainerName,
-          ]
-            .filter(Boolean)
-            .some(
-              (value) =>
-                String(value)
-                  .toLowerCase()
-                  .includes(
-                    query
-                  )
-            );
-        }
-      );
-    }, [
-      sessions,
-      quickSearch,
-    ]);
-
-  // =========================================================
-  // SEARCH - STUDENT
-  // =========================================================
-
-  const filteredStudents =
-    useMemo(() => {
-      const query =
-        quickSearch
-          .trim()
-          .toLowerCase();
-
-      return students.filter(
-        (profile) => {
-          if (!query) {
-            return true;
-          }
-
-          const candidate =
-            profile._candidate ||
-            profile;
-
-          return [
-            candidate.name,
-            candidate.mobile,
-            candidate.email,
-            profile.batchName,
-            profile.courseName,
-            profile._course
-              ?.name,
-            profile._center
-              ?.name,
-          ]
-            .filter(Boolean)
-            .some(
-              (value) =>
-                String(value)
-                  .toLowerCase()
-                  .includes(
-                    query
-                  )
-            );
-        }
-      );
-    }, [
-      students,
-      quickSearch,
-    ]);
-
-  // =========================================================
-  // RENDER CARDS (same strip as registrations)
-  // =========================================================
-
-  const pad2 = (value) => String(value ?? 0).padStart(2, '0');
-
-  const approvalTone = (status) => {
-    const normalized = normalizeStatus(status);
-    if (['active', 'approved', 'completed', 'done', 'certified', 'ongoing', 'running'].includes(normalized)) {
-      return 'approved';
-    }
-    if (['rejected', 'cancelled', 'canceled', 'dropout', 'missed'].includes(normalized)) {
-      return 'rejected';
-    }
-    return 'pending';
-  };
-
-  const countTypedFollowups = (profiles, type) => {
-    const items = profiles.flatMap((profile) => (
-      Array.isArray(profile?.followups) ? profile.followups : []
-    )).filter((item) => normalizeStatus(item.type || item.followupType) === normalizeStatus(type));
-
-    const bucket = (names) => items.filter((item) => names.includes(normalizeStatus(item.status))).length;
-
-    const dated = items
-      .map((item) => item.followupDate || item.nextDate || item.date)
-      .filter(Boolean);
-
-    return {
-      done: bucket(['done', 'completed']),
-      planned: bucket(['planned', 'scheduled', 'pending']),
-      missed: bucket(['missed', 'overdue']),
-      nextDate: dated[0] ? formatDate(dated[0]) : '—',
-    };
-  };
-
-  const renderProgressRing = (percent) => {
-    const safe = Math.max(0, Math.min(100, Number(percent) || 0));
-    const radius = 11;
-    const circumference = 2 * Math.PI * radius;
-    const dash = (safe / 100) * circumference;
-
-    return (
-      <div className="lead-strip-v3__doc" title={`${safe}%`}>
-        <div className="circular-progress-container">
-          <svg width="28" height="28" viewBox="0 0 28 28">
-            <circle className="circle-bg" cx="14" cy="14" r={radius} />
-            <circle
-              className="circle-progress"
-              cx="14"
-              cy="14"
-              r={radius}
-              style={{
-                strokeDasharray: `${dash} ${circumference - dash}`,
-                transform: 'rotate(-90deg)',
-                transformOrigin: '14px 14px',
-              }}
-            />
-          </svg>
-        </div>
-      </div>
-    );
-  };
-
-  const renderStatRow = (rows) => (
-    <div className="lead-strip-v3__stat-grid">
-      <div className="lead-strip-v3__stat-row">
-        {rows.map((row) => (
-          <div
-            key={row.key}
-            className="lead-strip-v3__stat"
-            style={{ background: row.bg, color: '#fff' }}
-          >
-            <span className="lead-strip-v3__stat-label">{row.label}</span>
-            <span className="lead-strip-v3__stat-val">{pad2(row.value)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
+    if (!months.length) return;
+    if (!months.includes(month)) setMonth(months[0]);
+  }, [months, month]);
+
+  const selectedDay = detail.attendanceDays.find((day) => day.date === attendanceDay)
+    || (unmarkedFirst && detail.attendanceDays.find((day) => day.unmarked))
+    || detail.attendanceDays.find((day) => monthKey(day.date) === month)
+    || detail.attendanceDays[0];
+
+  const monthDays = useMemo(
+    () => detail.attendanceDays
+      .filter((day) => monthKey(day.date) === month)
+      .sort((a, b) => a.date.localeCompare(b.date)),
+    [detail.attendanceDays, month],
   );
 
-  const openActionPanel = (card, mode, followupType = 'Call') => {
-    const edit = cardEdits[card.id] || {};
-    setActionPanel({
-      id: card.id,
-      name: card.name,
-      mode,
-      followupType,
-    });
-    setPanelForm({
-      status: edit.status || card.approval || '',
-      subStatus: edit.subStatus || '',
-      date: '',
-      time: '',
-      remarks: edit.remarks || '',
-    });
-  };
+  const markByStudentDay = useMemo(() => {
+    const map = new Map();
+    for (const row of detail.attendanceRows) {
+      map.set(`${row.enrollmentId}/${row.date}`, row.status);
+    }
+    return map;
+  }, [detail.attendanceRows]);
 
-  const closeActionPanel = () => {
-    setActionPanel(null);
-  };
+  const monthRows = useMemo(
+    () => detail.attendanceRows.filter((row) => monthKey(row.date) === month),
+    [detail.attendanceRows, month],
+  );
+  const monthSummary = monthRows.reduce((total, row) => {
+    const key = String(row.status || '').toLowerCase();
+    if (key === 'present') total.present += 1;
+    else if (key === 'absent') total.absent += 1;
+    else total.unmarked += 1;
+    return total;
+  }, { present: 0, absent: 0, unmarked: 0 });
 
-  const saveActionPanel = () => {
-    if (!actionPanel) return;
-    setCardEdits((prev) => {
-      const current = prev[actionPanel.id] || {};
-      if (actionPanel.mode === 'followup') {
-        const key = actionPanel.followupType === 'Visit' ? 'visit' : 'call';
-        return {
-          ...prev,
-          [actionPanel.id]: {
-            ...current,
-            remarks: panelForm.remarks,
-            [key]: {
-              ...(current[key] || {}),
-              nextDate: panelForm.date ? formatDate(panelForm.date) : (current[key]?.nextDate || '—'),
-              time: panelForm.time,
-            },
-          },
-        };
-      }
-      return {
-        ...prev,
-        [actionPanel.id]: {
-          ...current,
-          status: panelForm.status,
-          subStatus: panelForm.subStatus,
-          remarks: panelForm.remarks,
-        },
-      };
-    });
-    closeActionPanel();
-  };
+  const dayRows = detail.attendanceRows.filter((record) => record.date === selectedDay?.date);
+  const studentNames = new Map(detail.students.map((student) => [student.id, student.name]));
 
-  const renderMonitoringCard = (card) => {
-    const edit = cardEdits[card.id] || {};
-    const call = { ...card.call, ...(edit.call || {}) };
-    const visit = { ...card.visit, ...(edit.visit || {}) };
-    const approval = edit.status || card.approval;
-    const isOpen = openCardId === card.id;
-    const performanceRows = card.performance.map((row) => (
-      row.label === 'Status' && edit.status
-        ? { ...row, value: edit.status }
-        : row
-    ));
-
+  if (!detail.attendanceDays.length) {
     return (
-    <div className="card-content transition-col" key={card.id}>
-      <div className={`lead-card${isOpen || openCardMenu === card.id ? ' lead-card--open' : ''}`}>
-        {card.tab && (
-          <div className="lead-project-tabs" role="tablist">
-            <button type="button" className="lead-project-tabs__tab lead-project-tabs__tab--active">
-              {card.tab}
+      <div className="bm-empty-block">
+        <CalendarDays aria-hidden="true" size={22} />
+        <p>No student-day records for the selected reporting period. Widen the date range on top and Search again.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bm-attendance-panel">
+      <div className="bm-detail-toolbar bm-attendance-toolbar">
+        <div className="bm-att-modes" role="group" aria-label="Attendance view mode">
+          <button type="button" aria-pressed={mode === 'month'} onClick={() => setMode('month')}>Full month</button>
+          <button type="button" aria-pressed={mode === 'date'} onClick={() => setMode('date')}>Specific date</button>
+        </div>
+        <span>
+          {mode === 'month'
+            ? `${monthSummary.present} present · ${monthSummary.absent} absent · ${monthSummary.unmarked} unmarked`
+            : `${detail.attendance.present} present · ${detail.attendance.absent} absent · ${detail.attendance.unmarked} unmarked (period)`}
+        </span>
+      </div>
+
+      {mode === 'month' ? (
+        <>
+          <div className="bm-detail-toolbar">
+            <label>
+              Month
+              <select
+                aria-label="Attendance month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
+              >
+                {months.map((key) => (
+                  <option key={key} value={key}>{monthLabel(key)}</option>
+                ))}
+              </select>
+            </label>
+            <span>{monthDays.length} training day{monthDays.length === 1 ? '' : 's'} in {monthLabel(month)}</span>
+          </div>
+          {monthDays.length ? (
+            <div className="bm-table-scroll bm-att-grid-wrap" role="region" aria-label="Student attendance month grid" tabIndex={0}>
+              <table className="bm-att-grid">
+                <thead>
+                  <tr>
+                    <th scope="col">Student</th>
+                    {monthDays.map((day) => (
+                      <th key={day.date} scope="col" title={formatDate(day.date)}>
+                        {Number(day.date.slice(-2))}
+                      </th>
+                    ))}
+                    <th scope="col">P</th>
+                    <th scope="col">A</th>
+                    <th scope="col">U</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.students.map((student) => {
+                    const counts = { present: 0, absent: 0, unmarked: 0 };
+                    const cells = monthDays.map((day) => {
+                      const status = markByStudentDay.get(`${student.id}/${day.date}`);
+                      if (status) {
+                        const key = String(status).toLowerCase();
+                        if (key === 'present') counts.present += 1;
+                        else if (key === 'absent') counts.absent += 1;
+                        else counts.unmarked += 1;
+                      }
+                      return (
+                        <td key={`${student.id}/${day.date}`}>
+                          {status ? <AttendanceMark status={status} /> : <span className="bm-att-mark tone-empty">·</span>}
+                        </td>
+                      );
+                    });
+                    return (
+                      <tr key={student.id}>
+                        <th scope="row">{student.name}</th>
+                        {cells}
+                        <td className="is-good">{counts.present || '—'}</td>
+                        <td className="is-bad">{counts.absent || '—'}</td>
+                        <td className="is-mid">{counts.unmarked || '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="bm-empty-block"><p>No training days in this month for the current period.</p></div>
+          )}
+          <p className="bm-att-legend">
+            <AttendanceMark status="Present" /> Present
+            <AttendanceMark status="Absent" /> Absent
+            <AttendanceMark status="Unmarked" /> Unmarked
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="bm-detail-toolbar">
+            <label>
+              Training day
+              <select
+                value={selectedDay?.date || ''}
+                onChange={(event) => {
+                  setAttendanceDay(event.target.value);
+                  setMonth(monthKey(event.target.value));
+                }}
+              >
+                {detail.attendanceDays.map((day) => (
+                  <option key={day.date} value={day.date}>
+                    {formatDate(day.date)} · {day.unmarked} unmarked
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="bm-text-btn"
+              onClick={() => {
+                if (selectedDay?.date) {
+                  setMonth(monthKey(selectedDay.date));
+                  setMode('month');
+                }
+              }}
+            >
+              Show full month
             </button>
           </div>
-        )}
-        <div className={`lead-strip-v3${openCardMenu === card.id ? ' lead-strip-v3--actions-open' : ''}`}>
-          <div className="lead-strip-v3__profile">
-            <div className="lead-strip-v3__profile-top">
-              <div className="lead-strip-v3__profile-head">
-                <label className="lead-strip-v3__check" title="Select">
-                  <input className="form-check-input" type="checkbox" checked={false} onChange={() => {}} />
-                </label>
-                <div className="lead-strip-v3__name text-capitalize" title={card.name}>
-                  {card.name}
-                </div>
-                {renderProgressRing(card.progress)}
-              </div>
-              <div className="lead-strip-v3__profile-body">
-                {card.line1Label ? (
-                  <div className="lead-strip-v3__owner-line lead-strip-v3__owner-line--owner" title={card.line1 || ''}>
-                    <span className="lead-strip-v3__owner-label">{card.line1Label}</span>
-                    <span className="lead-strip-v3__owner-val">{card.line1 || '—'}</span>
-                  </div>
-                ) : card.line1 ? (
-                <div className="lead-strip-v3__phone-line" title={card.line1}>
-                  <i className={card.line1Icon} aria-hidden="true" />
-                  <span>{card.line1}</span>
-                </div>
-                ) : null}
-                {card.line2Label ? null : (
-                <div className="lead-strip-v3__email-line" title={card.line2}>
-                  <i className={card.line2Icon} aria-hidden="true" />
-                  <span>{card.line2 || 'N/A'}</span>
-                </div>
-                )}
-                <div className="lead-strip-v3__owners">
-                  {card.line2Label ? (
-                    <div className="lead-strip-v3__owner-line lead-strip-v3__owner-line--owner" title={card.line2 || ''}>
-                      <span className="lead-strip-v3__owner-label">{card.line2Label}</span>
-                      <span className="lead-strip-v3__owner-val">{card.line2 || '—'}</span>
-                    </div>
-                  ) : null}
-                  <div className="lead-strip-v3__owner-line lead-strip-v3__owner-line--owner">
-                    <span className="lead-strip-v3__owner-label">{card.ownerLabel}</span>
-                    <span className="lead-strip-v3__owner-val">{card.owner || '—'}</span>
-                  </div>
-                  {card.seniorLabel ? (
-                    <div className="lead-strip-v3__owner-line lead-strip-v3__owner-line--owner" title={card.senior || ''}>
-                      <span className="lead-strip-v3__owner-label">{card.seniorLabel}</span>
-                      <span className="lead-strip-v3__owner-val">{card.senior || '—'}</span>
-                    </div>
-                  ) : null}
-                  {(card.co1Label || card.co2Label) && card.stackMeta ? (
-                    <>
-                      <div className="lead-strip-v3__owner-line lead-strip-v3__owner-line--owner" title={card.co1 || ''}>
-                        <span className="lead-strip-v3__owner-label">{card.co1Label}</span>
-                        <span className="lead-strip-v3__owner-val">{card.co1 || '—'}</span>
-                      </div>
-                      <div className="lead-strip-v3__owner-line lead-strip-v3__owner-line--owner" title={card.co2 || ''}>
-                        <span className="lead-strip-v3__owner-label">{card.co2Label}</span>
-                        <span className="lead-strip-v3__owner-val">{card.co2 || '—'}</span>
-                      </div>
-                    </>
-                  ) : (card.co1Label || card.co2Label) ? (
-                  <div className="lead-strip-v3__owners-row">
-                    <div className="lead-strip-v3__owner-line">
-                      <span className="lead-strip-v3__owner-label">{card.co1Label}</span>
-                      <span className="lead-strip-v3__owner-val">{card.co1 || '—'}</span>
-                    </div>
-                    <div className="lead-strip-v3__owner-line">
-                      <span className="lead-strip-v3__owner-label">{card.co2Label}</span>
-                      <span className="lead-strip-v3__owner-val">{card.co2 || '—'}</span>
-                    </div>
-                  </div>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="lead-strip-v3__pair">
-            <div className="lead-strip-v3__panel lead-strip-v3__panel--performance">
-              <div className="lead-strip-v3__perf-block">
-                <div className="lead-strip-v3__panel-head">
-                  <span className="lead-strip-v3__panel-title">
-                    <i className="fas fa-chart-line" aria-hidden="true" /> Performance
-                  </span>
-                </div>
-                {performanceRows.map((row) => (
-                  <div className="lead-strip-v3__kv" key={row.label}>
-                    <span className="lead-strip-v3__kv-label">{row.label}</span>
-                    {row.label === 'Status' ? (
-                      <button
-                        type="button"
-                        className="lead-strip-v3__kv-pill"
-                        onClick={() => openActionPanel(card, 'status')}
-                      >
-                        {row.value}
-                      </button>
-                    ) : (
-                      <span className="lead-strip-v3__kv-pill">{row.value}</span>
-                    )}
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  className="lead-strip-v3__panel-edit"
-                  title="Edit Performance"
-                  aria-label="Edit Performance"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    openActionPanel(card, 'status');
-                  }}
-                >
-                  <i className="fas fa-edit" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-            <div className="lead-strip-v3__panel lead-strip-v3__panel--approval">
-              <div className="lead-strip-v3__approval-block">
-                <div className="lead-strip-v3__panel-head">
-                  <span className="lead-strip-v3__panel-title">
-                    <i className="fas fa-award" aria-hidden="true" /> {card.approvalTitle}
-                  </span>
-                </div>
-                <div className="lead-strip-v3__approval-row">
-                  <button
-                    type="button"
-                    className={`lead-strip-v3__approval-pill lead-strip-v3__approval-pill--${approvalTone(approval)}`}
-                    onClick={() => openActionPanel(card, 'status')}
-                  >
-                    {approval || 'Pending'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className={`lead-strip-v3__panel lead-strip-v3__panel--followup-call${(Number(call.done) || 0) + (Number(call.planned) || 0) + (Number(call.missed) || 0) > 0 ? '' : ' lead-strip-v3__panel--no-followup'}`}>
-            <div className="lead-strip-v3__panel-head">
-              <span className="lead-strip-v3__panel-title">
-                <i className="fas fa-phone-alt" aria-hidden="true" /> Followup Calling
-              </span>
-            </div>
-            {renderStatRow([
-              { key: 'done', label: 'Done', value: call.done, bg: 'rgb(18, 179, 255)' },
-              { key: 'planned', label: 'Planned', value: call.planned, bg: 'rgb(12, 125, 180)' },
-              { key: 'missed', label: 'Missed', value: call.missed, bg: 'rgb(8, 80, 120)' },
-            ])}
-            <div className="lead-strip-v3__footer">
-              <div className="lead-strip-v3__footer-main">
-                <span className="lead-strip-v3__footer-label">Next Follow-up Date:</span>
-                <span className="lead-strip-v3__footer-val">{call.nextDate}</span>
-              </div>
-              <button
-                type="button"
-                className="lead-strip-v3__footer-cal"
-                title="Set Followup"
-                aria-label="Set Followup"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  openActionPanel(card, 'followup', 'Call');
-                }}
-              >
-                <i className="fas fa-edit" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          <div className={`lead-strip-v3__panel lead-strip-v3__panel--followup-visit${(Number(visit.done) || 0) + (Number(visit.planned) || 0) + (Number(visit.missed) || 0) > 0 ? '' : ' lead-strip-v3__panel--no-followup'}`}>
-            <div className="lead-strip-v3__panel-head">
-              <span className="lead-strip-v3__panel-title">
-                <i className="fas fa-user-check" aria-hidden="true" /> Followup Visit
-              </span>
-            </div>
-            {renderStatRow([
-              { key: 'done', label: 'Done', value: visit.done, bg: 'rgb(75, 85, 99)' },
-              { key: 'planned', label: 'Planned', value: visit.planned, bg: 'rgb(55, 65, 81)' },
-              { key: 'missed', label: 'Missed', value: visit.missed, bg: 'rgb(35, 42, 52)' },
-            ])}
-            <div className="lead-strip-v3__footer">
-              <div className="lead-strip-v3__footer-main">
-                <span className="lead-strip-v3__footer-label">Next Follow-up Date:</span>
-                <span className="lead-strip-v3__footer-val">{visit.nextDate}</span>
-              </div>
-              <button
-                type="button"
-                className="lead-strip-v3__footer-cal"
-                title="Set Followup"
-                aria-label="Set Followup"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  openActionPanel(card, 'followup', 'Visit');
-                }}
-              >
-                <i className="fas fa-edit" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          {card.sideTitle && (
-          <div className="lead-strip-v3__panel lead-strip-v3__panel--side p-0">
-            <div className="lead-card-kyc-dash">
-              <div className="lead-strip-v3__panel-head lead-strip-v3__panel-head--actions">
-                <span className="lead-strip-v3__panel-title">
-                  <i className={card.sideIcon} aria-hidden="true" /> {card.sideTitle}
-                </span>
-                <div className="lead-strip-v3__head-actions">
-                  {card.actions.length > 0 && (
-                  <div className="lead-strip-v3__actions-wrap z-index-0">
-                    <button
-                      type="button"
-                      className="lead-strip-v3__icon-btn"
-                      title="More actions"
-                      aria-label="More actions"
-                      onClick={() => setOpenCardMenu(openCardMenu === card.id ? null : card.id)}
-                    >
-                      <i className="fas fa-ellipsis-v" aria-hidden="true" />
-                    </button>
-                    {openCardMenu === card.id && (
-                      <div className="lead-strip-v3__actions-dropdown">
-                        <div className="lead-strip-v3__actions-menu">
-                          {card.actions.map((action) => (
-                            <button
-                              key={action.label}
-                              type="button"
-                              className="lead-strip-v3__actions-item"
-                              onClick={() => {
-                                setOpenCardMenu(null);
-                                action.onClick?.();
-                              }}
-                            >
-                              <i className={action.icon} aria-hidden="true" />
-                              {action.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  )}
-                  <button
-                    type="button"
-                    className="lead-strip-v3__icon-btn lead-strip-v3__icon-btn--collapse"
-                    aria-label={isOpen ? 'Collapse' : 'Expand'}
-                    title={isOpen ? 'Collapse' : 'Expand'}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setOpenCardId(isOpen ? null : card.id);
-                    }}
-                  >
-                    <i className={isOpen ? 'fas fa-chevron-up' : 'fas fa-chevron-down'} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-              <div className="lead-card-kyc-dash__stats">
-                {(card.sideStats || []).map((row) => (
-                  <div
-                    key={row.key}
-                    className="lead-card-kyc-dash__stat text-center text-white"
-                    style={{ background: row.bg }}
-                  >
-                    <div className="lead-card-kyc-dash__stat-label">{row.label}</div>
-                    <div className="lead-card-kyc-dash__stat-divider" aria-hidden="true" />
-                    <div className="lead-card-kyc-dash__stat-value">{pad2(row.value)}</div>
-                  </div>
-                ))}
-              </div>
-              {card.sideButton && (
-                <div className="lead-card-kyc-dash__actions">
-                  <button type="button" className="lead-card-kyc-dash__btn" onClick={card.sideButton.onClick}>
-                    {card.sideButton.label}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-          )}
-        </div>
-        {isOpen && (
-          <div className="bm-card-open">
-            <div className="bm-card-open__tabs">
-              <span className="bm-card-open__tab bm-card-open__tab--active">Details</span>
-            </div>
-            <div className="bm-card-open__grid">
-              {[
-                ['Name', card.name],
-                [card.ownerLabel, card.owner],
-                [card.seniorLabel, card.senior],
-                [card.co1Label, card.co1],
-                [card.co2Label, card.co2],
-                ['Call follow-up', call.nextDate],
-                ['Visit follow-up', visit.nextDate],
-                ['Status', approval || 'Pending'],
-                ['Remarks', edit.remarks || '—'],
-              ].filter(([label]) => label).map(([label, value]) => (
-                <div className="bm-card-open__item" key={label}>
-                  <div className="bm-card-open__label">{label}</div>
-                  <div className="bm-card-open__value">{value || '—'}</div>
-                </div>
-              ))}
-            </div>
-            {/* <div className="bm-card-open__actions">
-              <button type="button" className="bm-card-open__btn" onClick={() => openActionPanel(card, 'status')}>
-                <i className="fas fa-edit" aria-hidden="true" /> Edit Performance
-              </button>
-              <button type="button" className="bm-card-open__btn" onClick={() => openActionPanel(card, 'followup', 'Call')}>
-                <i className="fas fa-phone-alt" aria-hidden="true" /> Set Call Followup
-              </button>
-              <button type="button" className="bm-card-open__btn" onClick={() => openActionPanel(card, 'followup', 'Visit')}>
-                <i className="fas fa-user-check" aria-hidden="true" /> Set Visit Followup
-              </button>
-            </div> */}
-          </div>
-        )}
-      </div>
-    </div>
-    );
-  };
-
-  const renderBatchCard = (batch) => {
-    const batchSessions = sessions.filter((session) => (
-      String(session.batchId || session.batch?._id || session._batch || '') === String(batch._id || '')
-      || String(session.batchCode || '') === String(batch.batchCode || batch.code || '')
-    ));
-    const completed = batchSessions.filter((session) => (
-      ['done', 'completed'].includes(normalizeStatus(session.status || session.sessionStatus))
-    )).length;
-    const progress = batchSessions.length
-      ? Math.round((completed / batchSessions.length) * 100)
-      : Number(batch.progress || 0);
-    const linkedStudents = students.filter((profile) => {
-      const batchId = profile.batchId || profile._batch?._id || profile._batch;
-      const code = profile.batchCode || profile._batch?.batchCode;
-      return String(batchId || '') === String(batch._id || '')
-        || (code && String(code) === String(batch.batchCode || batch.code || ''));
-    });
-    const call = countTypedFollowups(linkedStudents, 'call');
-    const visit = countTypedFollowups(linkedStudents, 'visit');
-    const studentCount = batch.studentCount ?? batch.studentsCount ?? linkedStudents.length;
-
-    return renderMonitoringCard({
-      id: `batch-${batch._id}`,
-      tab: batch.courseName || batch.course?.name || 'Course',
-      name: batch.name || batch.batchCode || 'Untitled Batch',
-      progress,
-      line1: batch.batchCode || batch.code || '',
-      line1Icon: 'fas fa-hashtag',
-      line2Label: 'Course',
-      line2: batch.courseName || batch.course?.name || '—',
-      line2Icon: 'fas fa-graduation-cap',
-      ownerLabel: 'Center',
-      owner: batch.centerName || batch.center?.name || '—',
-      seniorLabel: 'Senior',
-      senior: batch.seniorTrainerName || batch.seniorTrainer?.name || '—',
-      co1Label: 'Start Date',
-      co1: formatDate(batch.startDate),
-      co2Label: 'End Date',
-      co2: formatDate(batch.endDate),
-      stackMeta: true,
-      performance: [
-        { label: 'Status', value: batch.status || 'Active' },
-        { label: 'Students', value: String(studentCount) },
-        { label: 'Sessions', value: `${completed}/${batchSessions.length}` },
-      ],
-      approvalTitle: 'Batch Status',
-      approval: batch.status || 'Active',
-      call,
-      visit,
-      sideTitle: 'Batch',
-      sideIcon: 'fas fa-id-card',
-      sideStats: [
-        { key: 'students', label: 'Students', value: studentCount, bg: '#10b981' },
-        { key: 'done', label: 'Done', value: completed, bg: '#3b82f6' },
-        { key: 'left', label: 'Left', value: Math.max(batchSessions.length - completed, 0), bg: '#f59e0b' },
-      ],
-      sideButton: {
-        label: 'Refer Session',
-        onClick: () => openBatchRefer(batch),
-      },
-      actions: [
-        { label: 'Refer', icon: 'fas fa-share-alt', onClick: () => openBatchRefer(batch) },
-      ],
-    });
-  };
-
-  const renderSessionCard = (session) => {
-    const status = session.status || session.sessionStatus || 'Planned';
-    const normalized = normalizeStatus(status);
-    const call = {
-      done: ['done', 'completed'].includes(normalized) ? 1 : 0,
-      planned: ['planned', 'pending', 'scheduled'].includes(normalized) ? 1 : 0,
-      missed: ['missed', 'overdue'].includes(normalized) ? 1 : 0,
-      nextDate: formatDate(session.sessionDate || session.date),
-    };
-
-    return renderMonitoringCard({
-      id: `session-${session.id || session._id}`,
-      tab: session.courseName || 'Course',
-      name: session.title || 'Untitled Session',
-      progress: call.done ? 100 : 0,
-      line2Label: 'Course',
-      line2: session.courseName || '—',
-      line2Icon: 'fas fa-graduation-cap',
-      ownerLabel: 'Batch',
-      owner: session.batchCode || '—',
-      performance: [
-        { label: 'Status', value: status },
-        { label: 'Trainer', value: session.fieldTrainerName || '—' },
-        { label: 'Senior', value: session.seniorTrainerName || '—' },
-      ],
-      approvalTitle: 'Session Status',
-      approval: status,
-      call,
-      visit: { done: 0, planned: 0, missed: 0, nextDate: '—' },
-      sideTitle: 'Session',
-      sideIcon: 'fas fa-chalkboard-teacher',
-      sideStats: [
-        { key: 'students', label: 'Students', value: session.studentCount || 0, bg: '#6366f1' },
-        { key: 'present', label: 'Present', value: session.presentCandidates || 0, bg: '#0ea5e9' },
-        { key: 'done', label: 'Done', value: call.done, bg: '#10b981' },
-      ],
-      actions: [],
-    });
-  };
-
-  const renderStudentCard = (profile) => {
-    const candidate = profile._candidate || profile;
-    const attendance = Number(profile.attendancePercentage ?? profile.attendance ?? 0);
-    const call = countTypedFollowups([profile], 'call');
-    const visit = countTypedFollowups([profile], 'visit');
-
-    return renderMonitoringCard({
-      id: `student-${profile._id || candidate._id}`,
-      tab: profile._course?.name || profile.courseName || 'Course',
-      name: candidate.name || 'Student',
-      progress: attendance,
-      line1: candidate.mobile || 'N/A',
-      line1Icon: 'fas fa-phone',
-      line2: candidate.email || 'N/A',
-      line2Icon: 'fas fa-envelope',
-      ownerLabel: 'Course',
-      owner: profile._course?.name || profile.courseName || '—',
-      co1Label: 'Batch',
-      co1: profile.batchName || profile._batch?.name || '—',
-      co2Label: 'Center',
-      co2: profile._center?.name || profile.centerName || '—',
-      performance: [
-        { label: 'Status', value: profile.status || 'Active' },
-        { label: 'Attend', value: `${attendance}%` },
-        { label: 'Score', value: String(profile.performanceScore ?? profile.score ?? '—') },
-      ],
-      approvalTitle: 'Student Status',
-      approval: profile.status || 'Active',
-      call,
-      visit,
-      sideTitle: 'Progress',
-      sideIcon: 'fas fa-id-card',
-      sideStats: [
-        { key: 'attend', label: 'Attend', value: attendance, bg: '#10b981' },
-        { key: 'done', label: 'Done', value: profile.completedSessions ?? 0, bg: '#3b82f6' },
-        { key: 'score', label: 'Score', value: profile.performanceScore ?? profile.score ?? 0, bg: '#f59e0b' },
-      ],
-      actions: [],
-    });
-  };
-
-
-
-  // =========================================================
-  // CURRENT DATA
-  // =========================================================
-
-  const currentRecords =
-    activeView === 'batch'
-      ? filteredBatches
-      : activeView ===
-          'session'
-      ? filteredSessions
-      : filteredStudents;
-
-  // =========================================================
-  // =========================================================
-  // JSX
-  // =========================================================
-
-  const chipStyle = (active) => ({
-    padding: '6px 14px',
-    fontSize: '12px',
-    fontWeight: 600,
-    borderRadius: '999px',
-    cursor: 'pointer',
-    color: active ? '#fff' : 'rgb(250, 85, 121)',
-    backgroundColor: active ? 'rgb(250, 85, 121)' : '#fff',
-    border: active ? 'none' : '1.5px solid rgb(250, 85, 121)',
-  });
-
-  const padCount = (value) => String(value ?? 0).padStart(2, '0');
-
-  const outlineBtnStyle = {
-    padding: '6px 12px',
-    fontSize: '11px',
-    fontWeight: '600',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '4px',
-  };
-
-  const datePresets = [
-    ['today', 'Today'],
-    ['yesterday', 'Yesterday'],
-    ['3days', 'Previous 3 days'],
-    ['month', 'This Month'],
-  ];
-
-  const filterFields = [
-    { key: 'department', label: 'Department', icon: 'fas fa-sitemap' },
-    { key: 'project', label: 'Project', icon: 'fas fa-project-diagram' },
-    { key: 'center', label: 'Center', icon: 'fas fa-building' },
-    { key: 'course', label: 'Course', icon: 'fas fa-graduation-cap' },
-    { key: 'batch', label: 'Batch', icon: 'fas fa-users' },
-    { key: 'trainer', label: 'Trainer', icon: 'fas fa-user-tie' },
-  ];
-
-  const renderDatePills = (compact = false) => (
-    <div className={`adm-header-date-range${compact ? ' adm-header-date-range--compact' : ''}`}>
-      <div className="adm-header-date-range__pills">
-        {datePresets.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            className={`adm-header-date-range__pill${datePreset === value ? ' adm-header-date-range__pill--active' : ''}`}
-            onClick={() => setDatePreset(value)}
-          >
-            {compact && value === '3days' ? '3 Days' : label}
-          </button>
-        ))}
-        <button type="button" className="adm-header-date-range__pill">
-          <i className="fas fa-calendar-alt me-1" aria-hidden="true" />
-          Date Range
-          <i className="fas fa-chevron-down ms-1" style={{ fontSize: '9px' }} aria-hidden="true" />
-        </button>
-      </div>
-    </div>
-  );
-
-  const renderCycleFilters = (mobile = false) => (
-    <div className={`b2b-cycle-filters${mobile ? ' b2b-cycle-filters--mobile' : ''}`}>
-      {filterFields.map((field) => (
-        <div className="b2b-cycle-filters__item" key={field.key}>
-          <label className="b2b-cycle-filters__label" htmlFor={`bm-filter-${field.key}${mobile ? '-m' : ''}`}>
-            <i className={field.icon} aria-hidden="true" /> {field.label}
-          </label>
-          <select
-            id={`bm-filter-${field.key}${mobile ? '-m' : ''}`}
-            className="b2b-cycle-filters__select"
-            value={filters[field.key] || ''}
-            onChange={(e) => setFilters({ ...filters, [field.key]: e.target.value })}
-          >
-            <option value="">All</option>
-            {field.key === 'batch' && allBatches.map((batch) => (
-              <option value={batch._id} key={batch._id}>
-                {batch.name || batch.batchCode}
-              </option>
+          <RecordTable
+            columns={['Student', 'Daily attendance']}
+            empty="No student-day records for the selected date."
+            label="Student attendance for selected date"
+            rows={dayRows.map((record) => (
+              <tr key={record.enrollmentId}>
+                <th scope="row">{studentNames.get(record.enrollmentId)}</th>
+                <td><StatusBadge status={record.status} /></td>
+              </tr>
             ))}
-          </select>
-        </div>
-      ))}
+          />
+        </>
+      )}
     </div>
   );
+}
 
-  const isLoadingList = activeView === 'batch'
-    ? loadingBatches
-    : activeView === 'session'
-      ? loadingSessions
-      : loadingStudents;
+function BatchInlineView({ detail, selection, onSelect, period }) {
+  const { tab, onlyOverdue } = selection;
+  const findSession = (session) => !onlyOverdue || (
+    session.status === 'Overdue' && session.scheduled >= period.from && session.scheduled <= period.to
+  );
+  const rememberCourse = () => {
+    if (detail.course?._id) sessionStorage.setItem('ac.selectedCourseId', detail.course._id);
+  };
+  const referParams = new URLSearchParams({ batchId: detail.id });
+  if (detail.course?._id) referParams.set('courseId', detail.course._id);
+  const meta = [detail.course?.project?.name, detail.center?.name, detail.course?.name].filter(Boolean).join(' | ');
 
-  const hasDashFilter = aiPerformanceFilter !== 'all'
-    || performanceFilter !== 'all'
-    || followupCallFilter
-    || followupVisitFilter
-    || milestoneFilter;
-
-  const renderActionSidePanel = () => {
-    if (!actionPanel) return null;
-    const isFollowup = actionPanel.mode === 'followup';
-    return (
-      <div className="col-11 transition-col" id="editFollowupPanel">
-        <div className="card border-0 shadow-sm">
-          <div className="card-header bg-white d-flex justify-content-between align-items-center py-3 border-bottom">
-            <div className="d-flex align-items-center">
-              <div className="me-2">
-                <i className="fas fa-user-edit text-secondary" />
-              </div>
-              <h6 className="mb-0 followUp fw-medium">
-                {isFollowup
-                  ? `Set ${actionPanel.followupType === 'Visit' ? 'Visit' : 'Call'} Followup for ${actionPanel.name}`
-                  : `Edit Status for ${actionPanel.name}`}
-              </h6>
-            </div>
-            <button className="btn-close" type="button" aria-label="Close" onClick={closeActionPanel} />
+  return (
+    <div className="bm-inline-detail" role="region" aria-label="Selected batch">
+      <header className="bm-inline-head">
+        <div>
+          <div className="bm-detail-title-row">
+            <h3>{detail.name}</h3>
+            <StatusBadge status={detail.status} />
           </div>
-          <div className="card-body">
-            <form onSubmit={(e) => e.preventDefault()}>
-              {!isFollowup && (
-                <>
-                  <div className="mb-1">
-                    <label className="form-label small fw-medium text-dark" htmlFor="bm-panel-status">
-                      Status<span className="text-danger">*</span>
-                    </label>
-                    <select
-                      id="bm-panel-status"
-                      className="form-select border-0 bgcolor"
-                      value={panelForm.status}
-                      style={{ height: '42px', paddingTop: '8px', paddingInline: '10px', width: '100%', backgroundColor: '#f1f2f6' }}
-                      onChange={(e) => setPanelForm({ ...panelForm, status: e.target.value })}
-                    >
-                      <option value="">Select Status</option>
-                      {['Active', 'Planned', 'Pending', 'Completed', 'Missed'].map((status) => (
-                        <option key={status} value={status}>{status}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="mb-1">
-                    <label className="form-label small fw-medium text-dark" htmlFor="bm-panel-substatus">
-                      Sub-Status<span className="text-danger">*</span>
-                    </label>
-                    <select
-                      id="bm-panel-substatus"
-                      className="form-select border-0 bgcolor"
-                      value={panelForm.subStatus}
-                      style={{ height: '42px', paddingTop: '8px', paddingInline: '10px', width: '100%', backgroundColor: '#f1f2f6' }}
-                      onChange={(e) => setPanelForm({ ...panelForm, subStatus: e.target.value })}
-                    >
-                      <option value="">Select Sub-Status</option>
-                      {['Excellent', 'Good', 'Average', 'Poor', 'Attention Needed'].map((status) => (
-                        <option key={status} value={status}>{status}</option>
-                      ))}
-                    </select>
-                  </div>
-                </>
-              )}
-              <div className="row mb-1">
-                <div className="col-6">
-                  <label className="form-label small fw-medium text-dark" htmlFor="bm-panel-date">
-                    Next Action Date<span className="text-danger">*</span>
-                  </label>
-                  <input
-                    id="bm-panel-date"
-                    type="date"
-                    className="form-control border-0 bgcolor"
-                    value={panelForm.date}
-                    style={{ backgroundColor: '#f1f2f6', height: '42px', paddingInline: '10px' }}
-                    onChange={(e) => setPanelForm({ ...panelForm, date: e.target.value })}
-                  />
-                </div>
-                <div className="col-6">
-                  <label className="form-label small fw-medium text-dark" htmlFor="bm-panel-time">
-                    Time<span className="text-danger">*</span>
-                  </label>
-                  <input
-                    id="bm-panel-time"
-                    type="time"
-                    className="form-control border-0 bgcolor"
-                    value={panelForm.time}
-                    style={{ backgroundColor: '#f1f2f6', height: '42px', paddingInline: '10px' }}
-                    onChange={(e) => setPanelForm({ ...panelForm, time: e.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="mb-1">
-                <label className="form-label small fw-medium text-dark" htmlFor="bm-panel-comment">
-                  Comment<span className="text-danger">*</span>
-                </label>
-                <textarea
-                  id="bm-panel-comment"
-                  className="form-control border-0 bgcolor"
-                  rows="4"
-                  value={panelForm.remarks}
-                  placeholder={isFollowup ? 'Remarks are mandatory' : 'Add remarks (optional)'}
-                  style={{ resize: 'none', backgroundColor: '#f1f2f6' }}
-                  onChange={(e) => setPanelForm({ ...panelForm, remarks: e.target.value })}
-                />
-              </div>
-              <div className="d-flex justify-content-end gap-2 mt-4">
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ border: '1px solid #ddd', padding: '8px 24px', fontSize: '14px' }}
-                  onClick={closeActionPanel}
-                >
-                  CLOSE
-                </button>
-                <button
-                  type="button"
-                  className="btn text-white"
-                  style={{ backgroundColor: '#fd7e14', border: 'none', padding: '8px 24px', fontSize: '14px' }}
-                  onClick={saveActionPanel}
-                >
-                  {isFollowup ? 'SET FOLLOWUP' : 'UPDATE STATUS'}
-                </button>
-              </div>
-            </form>
-          </div>
+          <p>{meta || '—'}</p>
         </div>
+        <Link className="bm-ghost-btn" to={`/institute/academicCoordinator?${referParams}`} onClick={rememberCourse}>
+          Refer sessions <ArrowUpRight size={14} aria-hidden="true" />
+        </Link>
+      </header>
+
+      <div className="bm-detail-body">
+        {tab === 'Overview' && <BatchOverview detail={detail} />}
+
+        {tab === 'Sessions' && (
+          <>
+            <div className="bm-detail-toolbar">
+              <span>{detail.delivery.due} due · {detail.delivery.dueToday} due today · {detail.delivery.completedInPeriod} completed in period</span>
+              <button type="button" className="bm-text-btn" onClick={() => onSelect({ ...selection, onlyOverdue: !onlyOverdue })}>
+                {onlyOverdue ? 'Show all sessions' : 'Show overdue in period'}
+              </button>
+            </div>
+            <RecordTable
+              columns={['Session', 'Scheduled', 'Completed', 'Status']}
+              empty="No sessions match this view."
+              rows={detail.sessions.filter(findSession).map((session) => (
+                <tr key={session.id}>
+                  <th scope="row">{session.title}</th>
+                  <td>{formatDate(session.scheduled)}</td>
+                  <td>{formatDate(session.completedDate)}</td>
+                  <td><StatusBadge status={session.status} /></td>
+                </tr>
+              ))}
+            />
+          </>
+        )}
+
+        {tab === 'Students' && (
+          <>
+            <p className="bm-detail-toolbar">{detail.enrolled} enrolled · {detail.dropouts} confirmed dropouts</p>
+            <RecordTable
+              columns={['Student', 'Assigned on', 'Status']}
+              empty="No students are enrolled in this batch."
+              rows={detail.students.map((student) => (
+                <tr key={student.id}>
+                  <th scope="row">{student.name}</th>
+                  <td>{formatDate(student.joined)}</td>
+                  <td>
+                    <StatusBadge status={student.dropout ? 'Dropped out' : 'Enrolled'} />
+                    {student.dropoutDate && <small>{formatDate(student.dropoutDate)}</small>}
+                  </td>
+                </tr>
+              ))}
+            />
+          </>
+        )}
+
+        {tab === 'Attendance' && (
+          <StudentAttendancePanel
+            key={`${detail.id}/${selection.request || 0}/${selection.unmarkedFirst ? 'u' : 'n'}`}
+            detail={detail}
+            unmarkedFirst={Boolean(selection.unmarkedFirst)}
+          />
+        )}
       </div>
-    );
+    </div>
+  );
+}
+
+export default function BatchMonitoring() {
+  const token = JSON.parse(sessionStorage.getItem('user') || '{}')?.token;
+  const [period, setPeriod] = useState(() => makePeriod(30));
+  const [draftPeriod, setDraftPeriod] = useState(period);
+  const [draftFilters, setDraftFilters] = useState(emptyFilters);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [activeView, setActiveView] = useState('batches');
+  const [listFilter, setListFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [selection, setSelection] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+  const worklistTarget = useRef(null);
+
+  const overview = useMonitoringData('overview', period.from, period.to, token, refresh);
+  const batches = overview.data;
+
+  const scopedBatches = useMemo(() => (batches || []).filter((batch) => {
+    const { department, project, center, course, batch: batchId, seniorTrainer, trainer } = filters;
+    const team = [...(batch.trainers || []), batch.seniorTrainer].filter(Boolean);
+    return (!center || batch.center?._id === center)
+      && (!department || batch.course?.vertical?._id === department)
+      && (!project || batch.course?.project?._id === project)
+      && (!course || batch.course?._id === course)
+      && (!batchId || batch.id === batchId)
+      && (!seniorTrainer || batch.seniorTrainer?._id === seniorTrainer)
+      && (!trainer || team.some((member) => member._id === trainer));
+  }), [batches, filters]);
+
+  const visibleBatches = useMemo(() => scopedBatches.filter((batch) => {
+    if (listFilter === 'attention') return needsAttention(batch);
+    if (listFilter === 'all') return true;
+    return String(batch.status || '').toLowerCase() === listFilter;
+  }), [scopedBatches, listFilter]);
+
+  const pageCount = Math.max(1, Math.ceil(visibleBatches.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = visibleBatches.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const firstBatchId = visibleBatches[0]?.id;
+  const activeSelection = useMemo(() => {
+    if (!selection?.id) return null;
+    if (!visibleBatches.some((batch) => batch.id === selection.id)) return null;
+    return selection;
+  }, [visibleBatches, selection]);
+  const showBatchRecords = activeView !== 'batches' && Boolean(activeSelection);
+  const detail = useMonitoringData(showBatchRecords ? `batches/${activeSelection.id}` : '', period.from, period.to, token, refresh);
+
+  useEffect(() => { setPage(1); }, [filters, listFilter, period.from, period.to]);
+  useEffect(() => {
+    if (showBatchRecords && detail.data) {
+      worklistTarget.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [detail.data, showBatchRecords, activeSelection?.tab]);
+
+  const totals = scopedBatches.reduce((total, batch) => ({
+    enrolled: total.enrolled + batch.enrolled,
+    completed: total.completed + batch.delivery.completed,
+    assigned: total.assigned + batch.delivery.assigned,
+    overdue: total.overdue + batch.delivery.overdue,
+    present: total.present + batch.attendance.present,
+    absent: total.absent + batch.attendance.absent,
+    unmarked: total.unmarked + batch.attendance.unmarked,
+  }), {
+    enrolled: 0, completed: 0, assigned: 0, overdue: 0, present: 0, absent: 0, unmarked: 0,
+  });
+  const marked = totals.present + totals.absent;
+  const expected = marked + totals.unmarked;
+  const summary = [
+    { label: 'Batches', value: scopedBatches.length, icon: Layers, tone: 'pink' },
+    { label: 'Enrolled Students', value: totals.enrolled, icon: Users, tone: 'blue' },
+    { label: 'Training Progress', value: formatPercent(totals.assigned ? (100 * totals.completed) / totals.assigned : null), icon: BarChart3, tone: 'violet' },
+    { label: 'Attendance Rate', value: formatPercent(marked ? (100 * totals.present) / marked : null), icon: UsersRound, tone: 'green' },
+    { label: 'Marking Coverage', value: formatPercent(expected ? (100 * marked) / expected : null), icon: CalendarCheck2, tone: 'teal' },
+    { label: 'Overdue Sessions', value: totals.overdue, icon: AlertTriangle, tone: 'amber', alert: totals.overdue > 0 },
+    { label: 'Unmarked Student-Days', value: totals.unmarked, icon: AlertCircle, tone: 'rose', alert: totals.unmarked > 0 },
+  ];
+
+  const updateDraft = (key) => (value) => setDraftFilters((current) => ({ ...current, [key]: value }));
+  const applyFilters = (event) => {
+    event.preventDefault();
+    setFilters(draftFilters);
+    setPeriod(draftPeriod);
+  };
+  const resetFilters = () => {
+    const defaultPeriod = makePeriod(30);
+    setDraftFilters(emptyFilters);
+    setFilters(emptyFilters);
+    setDraftPeriod(defaultPeriod);
+    setPeriod(defaultPeriod);
+    setListFilter('all');
+    setActiveView('batches');
+    setSelection(null);
+  };
+  const showBatch = (id, tab = 'Overview', onlyOverdue = false, unmarkedFirst = false) => {
+    setActiveView(detailTabToView[tab] || 'overview');
+    setSelection((current) => ({ id, tab, onlyOverdue, unmarkedFirst, request: (current?.request || 0) + 1 }));
+  };
+  const handleDetailSelect = (next) => {
+    setSelection(next);
+    if (next?.tab) setActiveView(detailTabToView[next.tab] || 'overview');
+  };
+  const openMonitoringView = (viewId) => {
+    const batchId = activeSelection?.id || firstBatchId;
+    if (!batchId) return;
+    showBatch(batchId, viewToDetailTab[viewId] || 'Overview');
+  };
+  const selectBatchFromDropdown = (batchId) => {
+    if (!batchId) {
+      setSelection(null);
+      setActiveView('batches');
+      return;
+    }
+    const tab = activeView === 'batches' ? 'Overview' : (viewToDetailTab[activeView] || 'Overview');
+    showBatch(batchId, tab, false, false);
+  };
+  const exportCsv = () => {
+    const header = ['Batch', 'Centre', 'Course', 'Students', 'Completed', 'Assigned', 'Attendance', 'Coverage', 'Overdue', 'Status'];
+    const lines = visibleBatches.map((batch) => [
+      batch.name,
+      batch.center?.name || '',
+      batch.course?.name || '',
+      batch.enrolled,
+      batch.delivery.completed,
+      batch.delivery.assigned,
+      formatPercent(batch.attendance.rate),
+      formatPercent(batch.attendance.coverage),
+      batch.delivery.overdue,
+      batch.status || '',
+    ].map(csvCell).join(','));
+    const blob = new Blob([[header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'batch-worklist.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
   return (
-    <div className="bm-page">
-      <div className="row">
-        <div className={`col-12 transition-col${actionPanel ? ' bm-main--open' : ''}`}>
-      <nav className="bm-header-nav">
-        <div className="container-fluid">
-          <div className="row align-items-center gy-2">
-            <div className="col-md-4 col-xl-4 d-none d-md-block">
-              <h5 className="fw-bold text-dark mb-1" style={{ fontSize: '1.1rem' }}>
-                Batch Monitoring
-              </h5>
-              {renderDatePills(false)}
-            </div>
-
-            <div className="col-12 d-md-none mb-1">
-              <h5 className="fw-bold text-dark mb-1" style={{ fontSize: '1.1rem' }}>
-                Batch Monitoring
-              </h5>
-              {renderDatePills(true)}
-            </div>
-
-            <div className="col-md-8 col-xl-8 d-none d-md-flex justify-content-end align-items-center">
-              {renderCycleFilters(false)}
-            </div>
-
-            {/* <div className="col-12 d-md-none">
-              {renderCycleFilters(true)}
-            </div> */}
-
-            <div className="col-12 mt-1 pt-1 border-top adm-cycle-toolbar" style={{ borderColor: '#eee' }}>
-              <div className="adm-cycle-toolbar__outer d-flex gap-2 align-items-center justify-content-end">
-              {/*   <div className="adm-cycle-toolbar__actions d-flex flex-nowrap gap-2 align-items-center">
-                  <button type="button" className="btn btn-sm btn-outline-primary" style={outlineBtnStyle}>
-                    <i className="fas fa-download" style={{ fontSize: '10px' }} />
-                    Download Report
-                  </button>
-                  <button type="button" className="btn btn-sm btn-outline-primary" style={outlineBtnStyle}>
-                    <i className="fas fa-plus" style={{ fontSize: '10px' }} />
-                    Add Batch
-                  </button>
-                  <button type="button" className="btn btn-sm btn-outline-primary" style={outlineBtnStyle}>
-                    <i className="fas fa-plus" style={{ fontSize: '10px' }} />
-                    Add Session
-                  </button>
-                  <button type="button" className="btn btn-sm btn-outline-secondary" style={outlineBtnStyle}>
-                    <i className="fas fa-tasks" style={{ fontSize: '10px' }} />
-                    Bulk Action
-                  </button>
-                </div> */}
-
-                <div className="adm-cycle-toolbar__inner d-flex align-items-center gap-2">
-                  <div className="position-relative adm-cycle-search">
-                    <input
-                      type="text"
-                      className="form-control form-control-sm"
-                      placeholder="Quick search..."
-                      value={quickSearch}
-                      onChange={(e) => setQuickSearch(e.target.value)}
-                      style={{
-                        width: '200px',
-                        minWidth: '140px',
-                        paddingRight: '30px',
-                        paddingLeft: '12px',
-                        paddingTop: '8px',
-                        paddingBottom: '8px',
-                        backgroundColor: '#ffffff',
-                        border: '1.5px solid #ced4da',
-                        fontSize: '13px',
-                        borderRadius: '6px',
-                        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)',
-                      }}
-                    />
-                    {quickSearch && (
-                      <button
-                        type="button"
-                        className="btn btn-sm position-absolute"
-                        onClick={() => setQuickSearch('')}
-                        style={{
-                          right: '2px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          padding: '2px 6px',
-                          backgroundColor: '#dc3545',
-                          border: 'none',
-                          color: 'white',
-                          borderRadius: '50%',
-                          width: '20px',
-                          height: '20px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <i className="fas fa-times" style={{ fontSize: '8px' }} />
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary adm-cycle-action-btn"
-                    style={{
-                      background: 'linear-gradient(135deg, #fc567b 13%, #fc567b 50%)',
-                      borderColor: 'rgb(250, 85, 121)',
-                      color: 'white',
-                      fontWeight: '500',
-                      padding: '8px 16px',
-                      borderRadius: '6px',
-                      fontSize: '13px',
-                    }}
-                  >
-                    <i className="fas fa-search me-1" />
-                    Search
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm adm-cycle-action-btn"
-                    style={{
-                      background: '#ffffff',
-                      color: 'rgb(250, 85, 121)',
-                      fontWeight: '500',
-                      padding: '8px 16px',
-                      borderRadius: '6px',
-                      fontSize: '13px',
-                      borderWidth: '1.5px',
-                      borderColor: 'rgb(250, 85, 121)',
-                    }}
-                  >
-                    <i className="fas fa-filter me-1" />
-                    More
-                  </button>
-                </div>
-              </div>
-            </div>
+    <main className="bm-shell">
+      <header className="bm-page-head">
+        <div className="bm-page-title">
+          <span className="bm-page-title-icon"><Monitor size={27} aria-hidden="true" /></span>
+          <div>
+            <h1>Batch Monitoring</h1>
+            <p>Track session delivery, attendance, and batch health across centres.</p>
           </div>
         </div>
-      </nav>
+        <div className="bm-detail-actions">
+          <button type="button" className="bm-icon-btn" aria-label="Refresh monitoring" title="Refresh monitoring" onClick={() => setRefresh((value) => value + 1)}><RefreshCw size={16} aria-hidden="true" /></button>
+          {overview.canManageBatches && <Link className="bm-secondary-btn" to="/institute/new-training/batches">Training Batches <ArrowUpRight size={15} aria-hidden="true" /></Link>}
+        </div>
+      </header>
 
-      <div className="bm-body">
-        <div className="col-12 b2b-crm-dashboard px-0">
-          <div className="b2b-dash-section mt-2">
-            <span className="b2b-dash-section__label">Monitoring View</span>
-            <div className="b2b-mobile-hscroll d-flex gap-2 align-items-center pt-1">
-              {[
-                ['batch', 'Batches', dashboardCounts.totalBatches],
-                ['session', 'Sessions', dashboardCounts.totalSessions],
-                ['student', 'Students', dashboardCounts.totalStudents],
-              ].map(([value, label, count]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="b2b-perf-chip"
-                  style={chipStyle(activeView === value)}
-                  onClick={() => setActiveView(value)}
-                >
-                  {label} ({count})
-                </button>
-              ))}
+      <form className="bm-filters" aria-label="Monitoring filters" onSubmit={applyFilters}>
+        <div className="bm-filter-grid">
+          <FilterSelect label="Department" value={draftFilters.department} items={(batches || []).map((batch) => batch.course?.vertical)} onChange={updateDraft('department')} />
+          <FilterSelect label="Project" value={draftFilters.project} items={(batches || []).map((batch) => batch.course?.project)} onChange={updateDraft('project')} />
+          <FilterSelect label="Centre" value={draftFilters.center} items={(batches || []).map((batch) => batch.center)} onChange={updateDraft('center')} />
+          <FilterSelect label="Course" value={draftFilters.course} items={(batches || []).map((batch) => batch.course)} onChange={updateDraft('course')} />
+          <FilterSelect label="Batch" value={draftFilters.batch} items={batches || []} onChange={updateDraft('batch')} />
+          <FilterSelect label="Sr. Trainer" value={draftFilters.seniorTrainer} items={(batches || []).map((batch) => batch.seniorTrainer)} onChange={updateDraft('seniorTrainer')} />
+          <FilterSelect label="Trainer" value={draftFilters.trainer} items={(batches || []).flatMap((batch) => batch.trainers || [])} onChange={updateDraft('trainer')} />
+          <div className="bm-filter-field bm-date-field" role="group" aria-label="Date range">
+            <span>Date Range</span>
+            <div className="bm-date-inputs">
+              <input type="date" value={draftPeriod.from} aria-label="From" required onChange={(event) => setDraftPeriod({ ...draftPeriod, from: event.target.value })} />
+              <input type="date" value={draftPeriod.to} aria-label="To" required onChange={(event) => setDraftPeriod({ ...draftPeriod, to: event.target.value })} />
             </div>
           </div>
-
-          <div className="b2b-dash-section mt-3">
-            <span className="b2b-dash-section__label">Ai Performance</span>
-            <div className="b2b-mobile-hscroll b2b-mobile-hscroll--chips d-flex gap-2 align-items-center pt-1">
-              {[
-                ['all', 'All', aiPerformance.all],
-                ['attention', 'Attention Needed', aiPerformance.attentionNeeded],
-                ['excellent', 'Excellent', aiPerformance.excellent],
-                ['good', 'Good', aiPerformance.good],
-                ['average', 'Average', aiPerformance.average],
-                ['lowAttendance', 'Low Attendance', aiPerformance.lowAttendance],
-                ['dropout', 'Dropout Risk', aiPerformance.dropoutRisk],
-              ].map(([value, label, count]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="b2b-perf-chip"
-                  style={chipStyle(aiPerformanceFilter === value)}
-                  onClick={() => setAiPerformanceFilter(value)}
-                >
-                  {String(label).toUpperCase()} ({count})
-                </button>
-              ))}
-            </div>
+          <div className="bm-filter-actions">
+            <button type="submit" className="bm-primary-btn"><Search size={15} aria-hidden="true" /> Search</button>
+            <button type="button" className="bm-secondary-btn" onClick={resetFilters}><RefreshCw size={15} aria-hidden="true" /> Reset</button>
           </div>
+        </div>
+      </form>
 
-          <div className="b2b-dash-section mt-3">
-            <span className="b2b-dash-section__label">Performance</span>
-            <div className="b2b-mobile-hscroll b2b-mobile-hscroll--chips d-flex gap-2 align-items-center pt-1">
-              {[
-                ['all', 'All', performance.all],
-                ['excellent', 'Excellent', performance.excellent],
-                ['good', 'Good', performance.good],
-                ['average', 'Average', performance.average],
-                ['poor', 'Poor', performance.poor],
-                ['completed', 'Completed', performance.completed],
-                ['pending', 'Pending', performance.pending],
-              ].map(([value, label, count]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="b2b-perf-chip"
-                  style={chipStyle(performanceFilter === value)}
-                  onClick={() => setPerformanceFilter(value)}
-                >
-                  {String(label).toUpperCase()} ({count})
-                </button>
+      <section className="bm-view-bar" aria-label="Monitoring view">
+        <div className="bm-view-tabs">
+          <span className="bm-view-label">Monitoring view</span>
+          <label className={`bm-batch-select${activeSelection ? ' is-active' : ''}`}>
+            
+            <select
+              aria-label="Select batch"
+              value={activeSelection?.id || ''}
+              onChange={(event) => selectBatchFromDropdown(event.target.value)}
+            >
+              <option value="">Select batch</option>
+              {visibleBatches.map((batch) => (
+                <option key={batch.id} value={batch.id}>
+                  {batch.name}{batch.center?.name ? ` · ${batch.center.name}` : ''}
+                </option>
               ))}
-            </div>
-          </div>
+            </select>
+          </label>
+          {viewTabs.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={activeView === id}
+              disabled={!activeSelection && !firstBatchId}
+              onClick={() => openMonitoringView(id)}
+            >
+              <Icon size={16} aria-hidden="true" />{label}
+            </button>
+          ))}
+        </div>
+       
+      </section>
 
-          {hasDashFilter && (
-            <div className="d-flex flex-wrap align-items-center gap-2 mt-2 mb-1">
-              {aiPerformanceFilter !== 'all' && (
-                <span className="badge rounded-pill text-bg-light border" style={{ fontSize: '12px', fontWeight: 600 }}>
-                  <i className="fas fa-filter me-1 text-danger" aria-hidden="true" />
-                  AI: {aiPerformanceFilter}
-                </span>
-              )}
-              {performanceFilter !== 'all' && (
-                <span className="badge rounded-pill text-bg-light border" style={{ fontSize: '12px', fontWeight: 600 }}>
-                  <i className="fas fa-filter me-1 text-danger" aria-hidden="true" />
-                  Performance: {performanceFilter}
-                </span>
-              )}
-              {followupCallFilter && (
-                <span className="badge rounded-pill text-bg-light border" style={{ fontSize: '12px', fontWeight: 600 }}>
-                  <i className="fas fa-filter me-1 text-danger" aria-hidden="true" />
-                  Call: {followupCallFilter}
-                </span>
-              )}
-              {followupVisitFilter && (
-                <span className="badge rounded-pill text-bg-light border" style={{ fontSize: '12px', fontWeight: 600 }}>
-                  <i className="fas fa-filter me-1 text-danger" aria-hidden="true" />
-                  Visit: {followupVisitFilter}
-                </span>
-              )}
-              {milestoneFilter && (
-                <span className="badge rounded-pill text-bg-light border" style={{ fontSize: '12px', fontWeight: 600 }}>
-                  <i className="fas fa-filter me-1 text-danger" aria-hidden="true" />
-                  Milestone: {milestoneFilter}
-                </span>
-              )}
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-danger"
-                style={{ fontSize: '12px', fontWeight: 600, borderRadius: '999px' }}
-                onClick={() => {
-                  setAiPerformanceFilter('all');
-                  setPerformanceFilter('all');
-                  setFollowupCallFilter('');
-                  setFollowupVisitFilter('');
-                  setMilestoneFilter('');
-                }}
-              >
-                <i className="fas fa-list me-1" aria-hidden="true" />
-                Show all
+      {overview.loading && <p className="bm-message" role="status">Loading batches…</p>}
+      {overview.error && <p className="bm-message is-error" role="alert">{overview.error}</p>}
+
+      {batches && (
+        <>
+          <dl className="bm-kpi-row" aria-label="Performance summary">
+            {summary.map(({ label, value, icon: Icon, tone, alert }) => (
+              <div key={label} className={`bm-kpi tone-${tone}${alert ? ' is-alert' : ''}`}>
+                <dt>
+                  <span>{label}</span>
+                  <span className="bm-kpi-icon"><Icon size={16} aria-hidden="true" /></span>
+                </dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <section className="bm-worklist" aria-label="Batch worklist" ref={worklistTarget}>
+            <div className="bm-worklist-head">
+              <h2>Batch Worklist ({visibleBatches.length})</h2>
+              <button type="button" className="bm-secondary-btn" onClick={exportCsv} disabled={!visibleBatches.length}>
+                <Download size={15} aria-hidden="true" />Export
               </button>
             </div>
-          )}
 
-          <div className="d-flex flex-column align-items-start gap-3 mt-3 mb-2">
-            <div className="d-flex flex-wrap align-items-start gap-3">
-            <div className="b2b-dash-section">
-              <span className="b2b-dash-section__label">Followup Calling</span>
-              <div className="d-flex flex-wrap gap-2 pt-1">
-                {[
-                  { key: 'done', label: 'Done', value: followupCounts.call.done, bg: '#e0f2fe', color: '#0369a1' },
-                  { key: 'planned', label: 'Planned', value: followupCounts.call.planned, bg: '#fef3c7', color: '#b45309' },
-                  { key: 'missed', label: 'Missed', value: followupCounts.call.missed, bg: '#fde8dc', color: '#9a3412' },
-                ].map((row) => (
-                  <button
-                    key={row.key}
-                    type="button"
-                    className={`b2b-dash-stat-card text-center${followupCallFilter === row.key ? ' b2b-dash-stat-card--active' : ''}`}
-                    style={{ background: row.bg, color: row.color, border: `1px solid ${row.color}40`, width: 108, flex: '0 0 108px' }}
-                    onClick={() => setFollowupCallFilter(followupCallFilter === row.key ? '' : row.key)}
-                  >
-                    <div className="b2b-dash-stat-card__label">{row.label}</div>
-                    <div className="b2b-dash-stat-card__divider" aria-hidden="true" />
-                    <div className="b2b-dash-stat-card__value">{padCount(row.value)}</div>
-                  </button>
-                ))}
+            {activeView === 'batches' && (
+              <>
+                <div className="bm-table-scroll" role="region" aria-label="Batch performance" tabIndex={0}>
+                  <table className="bm-worklist-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Batch / Centre</th>
+                        <th scope="col">Course</th>
+                        <th scope="col">Students</th>
+                        <th scope="col">Sessions<small>Done / Assigned</small></th>
+                        <th scope="col">Attendance</th>
+                        <th scope="col">Coverage</th>
+                        <th scope="col">Overdue</th>
+                        <th scope="col">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageRows.length ? pageRows.map((batch) => {
+                        const progress = progressRate(batch);
+                        const selected = batch.id === activeSelection?.id;
+                        return (
+                          <tr key={batch.id} className={selected ? 'is-selected' : ''}>
+                            <th scope="row">
+                              <button type="button" className="bm-batch-link" onClick={() => showBatch(batch.id, 'Overview')}>
+                                {batch.name}
+                              </button>
+                              <small>{batch.center?.name || '—'}</small>
+                            </th>
+                            <td>{batch.course?.name || '—'}</td>
+                            <td>
+                              <button type="button" className="bm-cell-btn" onClick={() => showBatch(batch.id, 'Students')}>
+                                {batch.enrolled}
+                              </button>
+                            </td>
+                            <td>
+                              <button type="button" className="bm-cell-btn" onClick={() => showBatch(batch.id, 'Sessions')}>
+                                {batch.delivery.completed} / {batch.delivery.assigned}
+                              </button>
+                              <div className="bm-mini-progress" aria-label={`${batch.name} delivery progress`}>
+                                <span style={{ width: `${Math.min(100, Math.max(0, progress || 0))}%` }} />
+                              </div>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="bm-cell-btn"
+                                onClick={() => showBatch(batch.id, 'Attendance')}
+                              >
+                                {formatPercent(batch.attendance.rate)}
+                              </button>
+                            </td>
+                            <td>
+                              <button type="button" className="bm-cell-btn" onClick={() => showBatch(batch.id, 'Attendance')}>
+                                {formatPercent(batch.attendance.coverage)}
+                              </button>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className={`bm-overdue-count ${batch.delivery.overdue ? 'has-overdue' : ''}`}
+                                aria-label={`${batch.delivery.overdue} overdue in ${batch.name}`}
+                                onClick={() => showBatch(batch.id, 'Sessions', true)}
+                              >
+                                {batch.delivery.overdue}
+                              </button>
+                            </td>
+                            <td><StatusBadge status={batch.status} /></td>
+                          </tr>
+                        );
+                      }) : (
+                        <tr>
+                          <td colSpan={8}>
+                            <div className="bm-empty-block">
+                              <ClipboardList aria-hidden="true" size={22} />
+                              <p>No batches match these filters.</p>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {visibleBatches.length > 0 && (
+                  <footer className="bm-pagination">
+                    <span>
+                      Showing {(currentPage - 1) * pageSize + 1} – {Math.min(currentPage * pageSize, visibleBatches.length)} of {visibleBatches.length} batches
+                    </span>
+                    <div>
+                      <button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={16} aria-hidden="true" /></button>
+                      {Array.from({ length: pageCount }, (_, index) => index + 1).filter((number) => Math.abs(currentPage - number) < 3).map((number) => (
+                        <button
+                          key={number}
+                          type="button"
+                          aria-current={number === currentPage ? 'page' : undefined}
+                          onClick={() => setPage(number)}
+                        >
+                          {number}
+                        </button>
+                      ))}
+                      <button type="button" aria-label="Next page" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRight size={16} aria-hidden="true" /></button>
+                    </div>
+                  </footer>
+                )}
+              </>
+            )}
+
+            {activeView !== 'batches' && !activeSelection && (
+              <div className="bm-empty-block">
+                <ClipboardList aria-hidden="true" size={22} />
+                <p>Select a batch from the dropdown to view {activeView}.</p>
               </div>
-            </div>
+            )}
 
-            <div className="b2b-dash-section">
-              <span className="b2b-dash-section__label">Followup Visit</span>
-              <div className="d-flex flex-wrap gap-2 pt-1">
-                {[
-                  { key: 'done', label: 'Done', value: followupCounts.visit.done, bg: '#ffffff', color: '#374151' },
-                  { key: 'planned', label: 'Planned', value: followupCounts.visit.planned, bg: '#ffffff', color: '#374151' },
-                  { key: 'missed', label: 'Missed', value: followupCounts.visit.missed, bg: '#fde8dc', color: '#9a3412' },
-                ].map((row) => (
-                  <button
-                    key={row.key}
-                    type="button"
-                    className={`b2b-dash-stat-card text-center${followupVisitFilter === row.key ? ' b2b-dash-stat-card--active' : ''}`}
-                    style={{ background: row.bg, color: row.color, border: `1px solid ${row.color}40`, width: 108, flex: '0 0 108px' }}
-                    onClick={() => setFollowupVisitFilter(followupVisitFilter === row.key ? '' : row.key)}
-                  >
-                    <div className="b2b-dash-stat-card__label">{row.label}</div>
-                    <div className="b2b-dash-stat-card__divider" aria-hidden="true" />
-                    <div className="b2b-dash-stat-card__value">{padCount(row.value)}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-            </div>
-
-            <div className="b2b-dash-section">
-              <span className="b2b-dash-section__label">Milestone</span>
-              <div className="d-flex flex-wrap gap-2 pt-1">
-              {[
-                { key: 'started', label: 'Batch Started', value: milestoneCounts.batchStarted, bg: '#d1fae5', color: '#047857' },
-                { key: 'half', label: '50% Training', value: milestoneCounts.training50, bg: '#e0f2fe', color: '#0369a1' },
-                { key: 'assessment', label: 'Assessment', value: milestoneCounts.assessment, bg: '#e0e7ff', color: '#4338ca' },
-                { key: 'certified', label: 'Certified', value: milestoneCounts.certified, bg: '#ccfbf1', color: '#0f766e' },
-                { key: 'completed', label: 'Completed', value: milestoneCounts.completed, bg: '#ede9fe', color: '#5b21b6' },
-              ].map((row) => (
-                <button
-                  key={row.key}
-                  type="button"
-                  className={`b2b-dash-stat-card text-center${milestoneFilter === row.key ? ' b2b-dash-stat-card--active' : ''}`}
-                  style={{ background: row.bg, color: row.color, border: `1px solid ${row.color}40`, width: 108, flex: '0 0 108px' }}
-                  onClick={() => setMilestoneFilter(milestoneFilter === row.key ? '' : row.key)}
-                >
-                  <div className="b2b-dash-stat-card__label">{row.label}</div>
-                  <div className="b2b-dash-stat-card__divider" aria-hidden="true" />
-                  <div className="b2b-dash-stat-card__value">{padCount(row.value)}</div>
-                </button>
-              ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="crm-leads-scrolls mt-2">
-          {isLoadingList ? (
-            <div className="text-center py-5">
-              <div className="spinner-border text-primary mb-3" role="status" style={{ width: '3rem', height: '3rem' }}>
-                <span className="visually-hidden">Loading...</span>
-              </div>
-              <h5 className="text-muted">Loading records...</h5>
-              <p className="text-muted small mb-0">Please wait while we fetch the latest data</p>
-            </div>
-          ) : currentRecords.length === 0 ? (
-            <div className="bm-empty">
-              <i className="fas fa-inbox" />
-              <h5>No records found</h5>
-              <p>Try changing your search or filters.</p>
-            </div>
-          ) : (
-            <div className="bm-card-grid-list">
-              {activeView === 'batch' && filteredBatches.map(renderBatchCard)}
-              {activeView === 'session' && filteredSessions.map(renderSessionCard)}
-              {activeView === 'student' && filteredStudents.map(renderStudentCard)}
-            </div>
-          )}
-        </div>
-      </div>
-        </div>
-
-        <div className="col-4 d-none d-lg-block">
-          <div
-            className="row"
-            style={{
-              transition: 'all 0.3s ease-in-out',
-              position: 'fixed',
-              width: '-webkit-fill-available',
-              maxWidth: '400px',
-              zIndex: 10,
-            }}
-          >
-            {renderActionSidePanel()}
-          </div>
-        </div>
-      </div>
-
-      {actionPanel && (
-        <div
-          className="modal show d-block d-lg-none"
-          style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeActionPanel();
-          }}
-        >
-          <div className="modal-dialog modal-dialog-centered modal-lg">
-            <div className="modal-content">
-              {renderActionSidePanel()}
-            </div>
-          </div>
-        </div>
+            {showBatchRecords && detail.loading && <p className="bm-message" role="status">Loading batch records…</p>}
+            {showBatchRecords && detail.error && <p className="bm-message is-error" role="alert">{detail.error}</p>}
+            {showBatchRecords && detail.data && (
+              <BatchInlineView
+                key={`${detail.data.id}/${activeSelection.request}`}
+                detail={detail.data}
+                selection={activeSelection}
+                onSelect={handleDetailSelect}
+                period={period}
+              />
+            )}
+          </section>
+        </>
       )}
-
-
-    </div>
+    </main>
   );
-};
-
-export default BatchMonitoring;
+}
