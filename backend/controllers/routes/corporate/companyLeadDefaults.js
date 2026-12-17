@@ -7,7 +7,11 @@ async function getDefaultCompanyLeadStatus(companyId) {
   const marked = await CompanyStatus.findOne({
     company: companyId,
     'substatuses.isDefault': true,
-  }).select('_id substatuses').lean();
+  }).select('_id substatuses').lean()
+    || await CompanyStatus.findOne({
+      companies: companyId,
+      'substatuses.isDefault': true,
+    }).select('_id substatuses').lean();
 
   if (marked) {
     const sub = (marked.substatuses || []).find((item) => item.isDefault);
@@ -19,7 +23,7 @@ async function getDefaultCompanyLeadStatus(companyId) {
     }
   }
 
-  const first = await CompanyStatus.findOne({ company: companyId })
+  const first = await CompanyStatus.findOne(CompanyStatus.visibleToCompany(companyId))
     .sort({ index: 1, createdAt: 1 })
     .select('_id substatuses')
     .lean();

@@ -114,7 +114,7 @@ router.get('/status', isCompany, async (req, res) => {
     const company = await loadCompany(req);
     if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
     const [statuses, milestones] = await Promise.all([
-      CompanyStatus.find({ company: company._id }).populate('milestone', 'title').sort({ index: 1, createdAt: 1 }).lean(),
+      CompanyStatus.find(CompanyStatus.visibleToCompany(company._id)).populate('milestone', 'title').sort({ index: 1, createdAt: 1 }).lean(),
       CompanyMilestone.find({ company: company._id }).sort({ index: 1, title: 1 }).select('title').lean(),
     ]);
     return res.render(`${req.vPath}/app/corporate/status`, {
@@ -132,34 +132,7 @@ router.get('/status', isCompany, async (req, res) => {
 });
 
 router.post('/status', isCompany, async (req, res) => {
-  try {
-    const company = await loadCompany(req);
-    if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
-    const title = cleanText(req.body.title, 80);
-    const description = cleanText(req.body.description, 300);
-    const milestoneId = mongoose.Types.ObjectId.isValid(req.body.milestone) ? req.body.milestone : null;
-    if (!title) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Status name is required`);
-    const duplicate = await CompanyStatus.findOne({
-      company: company._id,
-      title: new RegExp(`^${escapeRegex(title)}$`, 'i'),
-    }).select('_id');
-    if (duplicate) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=A status with this name already exists`);
-    if (milestoneId) {
-      const milestone = await CompanyMilestone.findOne({ _id: milestoneId, company: company._id }).select('_id');
-      if (!milestone) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Choose a milestone from your list`);
-    }
-    await CompanyStatus.create({
-      title,
-      description,
-      milestone: milestoneId,
-      index: await nextIndex(CompanyStatus, company._id),
-      company: company._id,
-    });
-    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?notice=Status created`);
-  } catch (error) {
-    console.error(error);
-    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Unable to create status`);
-  }
+  return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Statuses are assigned by admin`);
 });
 
 router.post('/status/default-entry', isCompany, async (req, res) => {
@@ -323,7 +296,7 @@ router.get('/lead-statuses', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
     if (!company) return res.status(401).json({ message: 'Please sign in again.' });
-    const rows = await CompanyStatus.find({ company: company._id }).sort({ index: 1, createdAt: 1 }).select('title substatuses').lean();
+    const rows = await CompanyStatus.find(CompanyStatus.visibleToCompany(company._id)).sort({ index: 1, createdAt: 1 }).select('title substatuses').lean();
     return res.json({
       statuses: rows.map((status) => ({
         _id: String(status._id),
@@ -351,7 +324,7 @@ router.post('/application/:id/lead-status', isCompany, async (req, res) => {
     const statusId = String(req.body.statusId || '');
     const subStatusId = String(req.body.subStatusId || '');
     if (!mongoose.Types.ObjectId.isValid(statusId)) return res.status(400).json({ message: 'Please select a status.' });
-    const status = await CompanyStatus.findOne({ _id: statusId, company: company._id });
+    const status = await CompanyStatus.findOne({ _id: statusId, ...CompanyStatus.visibleToCompany(company._id) });
     if (!status) return res.status(404).json({ message: 'Selected status no longer exists.' });
     const substatus = subStatusId ? status.substatuses.id(subStatusId) : null;
     if (subStatusId && !substatus) return res.status(400).json({ message: 'Selected sub-status does not belong to this status.' });

@@ -24,9 +24,6 @@
             <button type="button" class="lead-flow__entry" id="openEntryModal" <%= statuses.length ? '' : 'disabled' %>>
               Set  Status
             </button>
-            <button type="button" class="lead-flow__add" id="openStatusModal">
-              <span>+</span> Add New Status
-            </button>
           </div>
         </div>
         <div class="lead-flow__board">
@@ -93,7 +90,7 @@
               <% }); %>
             </div>
           <% } else { %>
-            <div class="lead-flow__empty">No statuses yet. Add the first one.</div>
+            <div class="lead-flow__empty">No statuses assigned yet.</div>
           <% } %>
         </div>
       </main>
@@ -102,7 +99,7 @@
 
   <div class="lead-flow__modal" id="statusModal" hidden>
     <form class="lead-flow__dialog" id="statusForm" method="POST" action="<%= process.env.MIPIE_BACKEND_URL %>/company/status">
-      <h3 id="statusModalTitle">Add New Status</h3>
+      <h3 id="statusModalTitle">Edit Status</h3>
       <div class="lead-flow__field" id="statusMilestoneField">
         <label for="statusMilestone">Milestone</label>
         <select id="statusMilestone" name="milestone">
@@ -250,18 +247,13 @@
         var sub = mode === 'sub';
         document.getElementById('statusModalTitle').textContent = sub
           ? (mode === 'sub-edit' ? 'Edit Substatus' : 'Add New Substatus')
-          : (mode === 'edit' ? 'Edit Status' : 'Add New Status');
+          : 'Edit Status';
         document.getElementById('statusNameLabel').textContent = sub ? 'Substatus Name' : 'Status Name';
         document.getElementById('statusDescriptionLabel').textContent = sub ? 'Substatus Description' : 'Status Description';
         document.getElementById('statusMilestoneField').hidden = sub;
         document.getElementById('statusOptions').hidden = !sub;
         modal.hidden = false;
       }
-      document.getElementById('openStatusModal').addEventListener('click', function () {
-        openModal('create');
-        form.action = base;
-        document.getElementById('statusModalTitle').textContent = 'Add New Status';
-      });
       document.getElementById('closeStatusModal').addEventListener('click', function () { modal.hidden = true; });
       modal.addEventListener('click', function (event) { if (event.target === modal) modal.hidden = true; });
 

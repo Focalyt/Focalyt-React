@@ -15,9 +15,18 @@ const CompanyStatusSchema = new mongoose.Schema({
   index: { type: Number, default: 0 },
   milestone: { type: mongoose.Schema.Types.ObjectId, ref: 'CompanyMilestone', default: null },
   substatuses: { type: [CompanySubstatusSchema], default: [] },
-  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true, index: true },
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null, index: true },
+  companies: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Company' }], default: [] },
 }, { timestamps: true });
 
 CompanyStatusSchema.index({ company: 1, title: 1 });
+CompanyStatusSchema.index({ companies: 1 });
 
-module.exports = mongoose.model('CompanyStatus', CompanyStatusSchema);
+function visibleToCompany(companyId) {
+  return { $or: [{ company: companyId }, { companies: companyId }] };
+}
+
+const CompanyStatus = mongoose.model('CompanyStatus', CompanyStatusSchema);
+CompanyStatus.visibleToCompany = visibleToCompany;
+
+module.exports = CompanyStatus;
