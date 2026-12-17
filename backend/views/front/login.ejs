@@ -33,7 +33,7 @@
                                                 <!-- <p class="px-2">Welcome back, please login to your account.</p> -->
                                                 <div class="card-content">
                                                     <div class="card-body pt-1">
-                                                        <form method="POST">
+                                                        <form method="POST" action="<%= process.env.MIPIE_BACKEND_URL %>/admin/login">
                                                             <fieldset
                                                                 class="form-label-group form-group position-relative has-icon-left">
                                                                 <input class="custom-placeholder mb-1" type="email"

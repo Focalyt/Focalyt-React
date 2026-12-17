@@ -736,7 +736,7 @@ module.exports.loginAs = async (req, res) => {
     const token = await user.generateAuthToken();
     if (user.role === 1) {
       userData = {
-        _id: user._id, name: user.name, role: 1, email: user.email, mobile: user.mobile
+        _id: user._id, name: user.name, role: 1, email: user.email, mobile: user.mobile, token
       };
     } else if (user.role === 2) {
       const college = await College.findOne({ _concernPerson: user._id }, "name")
