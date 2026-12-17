@@ -416,7 +416,14 @@ body:has(.foc-public-detail) .header {
   gap: 6px;
   text-align: left;
 }
-.similar-live .job-detail-icon { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
+.similar-live .job-detail-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: brightness(0) saturate(100%);
+  opacity: 0.72;
+}
 .similar-live .job-detail-cell span,
 .similar-live .course-meta .m span {
   display: block;

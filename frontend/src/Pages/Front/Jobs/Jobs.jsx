@@ -45,7 +45,6 @@ export function JobCard({ job, thumbUrl, bucketUrl, onPlayVideo, onShare, onLear
   const lastDate = job?.validity
     ? moment(job.validity).utcOffset("+05:30").format("DD MMM YYYY")
     : "NA";
-  const badgeLabel = job.courseType === "coursejob" ? "Course + Jobs" : "Jobs";
   const videoUrl = resolveJobVideoUrl(bucketUrl, job);
   const expLabel = formatJobExperience(job);
 
@@ -73,7 +72,6 @@ export function JobCard({ job, thumbUrl, bucketUrl, onPlayVideo, onShare, onLear
           <span className="wave-ring wave-3" />
           <img src="/Assets/public_assets/images/verified.png" alt="" className="verified-badge" />
         </div>
-        <div className="course-badge">{badgeLabel}</div>
       </div>
 
       <div className="job-card-body">
@@ -2092,6 +2090,8 @@ Provide analysis in clear format.`;
   height: 18px;
   object-fit: contain;
   flex-shrink: 0;
+  filter: brightness(0) saturate(100%);
+  opacity: 0.72;
 }
 .foc-jobs-page .job-detail-cell span {
   font-size: 11px;

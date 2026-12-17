@@ -2497,6 +2497,8 @@ const STYLES = `
   height: 18px;
   object-fit: contain;
   flex-shrink: 0;
+  filter: brightness(0) saturate(100%);
+  opacity: 0.72;
 }
 #future-jobs .job-detail-cell span {
   font-size: 11px;

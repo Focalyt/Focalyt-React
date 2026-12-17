@@ -21,7 +21,6 @@ export function CourseCard({ course, bucketUrl, onPlayVideo, onShare, onRequestC
   const lastDate = course?.lastDateForApply
     ? moment(course.lastDateForApply).utcOffset("+05:30").format("MMM DD, YYYY")
     : "NA";
-  const badgeLabel = course?.courseType === "coursejob" ? "Course + Jobs" : "Course";
   const sectorLabel = Array.isArray(course?.sectorNames)
     ? course.sectorNames.join(", ")
     : "";
@@ -48,7 +47,6 @@ export function CourseCard({ course, bucketUrl, onPlayVideo, onShare, onRequestC
         ) : (
           <img src={thumb} alt={course?.name ?? "Course"} />
         )}
-        <div className="course-badge">{badgeLabel}</div>
         {course?.courseFeeType ? (
           <div className={`course-fee course-fee--${course.courseFeeType.toLowerCase()}`}>
             {course.courseFeeType}
