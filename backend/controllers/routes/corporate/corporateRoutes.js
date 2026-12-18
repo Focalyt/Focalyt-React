@@ -284,7 +284,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       applicationQuery._candidate = { $in: matchingCandidates.map((candidate) => candidate._id) };
     }
 
-    const performanceStatuses = await CompanyStatus.find({ company: company._id })
+    const performanceStatuses = await CompanyStatus.find(CompanyStatus.visibleToCompany(company._id))
       .sort({ index: 1, createdAt: 1 })
       .select('title')
       .lean();
