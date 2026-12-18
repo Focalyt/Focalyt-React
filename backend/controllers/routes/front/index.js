@@ -1668,9 +1668,9 @@ router
 			rePath = res.render(`${req.vPath}/front/login`);
 		} else {
 			if (req.session.user && req.session.user.role === 0) {
-				rePath = res.redirect("/admin");
+				rePath = res.redirect(`${process.env.MIPIE_BACKEND_URL}/admin`);
 			} else if (req.session.user && req.session.user.role === 1) {
-				rePath = res.redirect("/company/dashboard");
+				rePath = res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/dashboard`);
 			} else if (req.session.user && req.session.user.role === 3) {
 				rePath = res.redirect("/candidate/dashboard");
 			} else if (req.session.user && req.session.user.role === 2) {
@@ -1704,7 +1704,7 @@ router
 				if (user.role === 10 || user.role === 0) {
 					let userData = { role: user.role, name: user.name, _id: user._id, email: user.email }
 					req.session.user = userData;
-					return res.redirect("/admin");
+					return res.redirect(`${process.env.MIPIE_BACKEND_URL}/admin`);
 				}
 			}
 		} catch (err) {
@@ -1716,7 +1716,7 @@ router
 router.get("/admin/logout", async (req, res) => {
 	try {
 		req.session.user = null;
-		return res.redirect("/admin/login");
+		return res.redirect(`${process.env.MIPIE_BACKEND_URL}/admin/login`);
 	} catch (err) {
 		req.flash("error", err.message || "Something went wrong!");
 		return res.redirect("back");

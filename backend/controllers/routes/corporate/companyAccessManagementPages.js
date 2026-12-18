@@ -129,7 +129,7 @@ router.get('/accessManagement', isCompany, async (req, res) => {
   try {
     if (!hasCompanyPermission(req.user, 'can_view_users')) {
       req.flash('error', 'Insufficient permissions');
-      return res.redirect(`/company/dashboard`);
+      return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/dashboard`);
     }
 
     let company = req.company || (await findCompanyByUserId(req.user._id));
@@ -157,7 +157,7 @@ router.get('/accessManagement', isCompany, async (req, res) => {
   } catch (error) {
     console.error('Access Management page error:', error);
     req.flash('error', 'Unable to load Access Management');
-    return res.redirect(`/company/dashboard`);
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/dashboard`);
   }
 });
 
