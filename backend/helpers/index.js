@@ -304,7 +304,7 @@ module.exports.isCompany = async (req, res, next) => {
       return res.status(401).json({ status: false, message: err.message || 'You are not authorized' });
     }
     req.flash("error", err.message);
-    return res.redirect("/company/login");
+    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
   }
 };
 
