@@ -10,6 +10,9 @@ const { User, Company } = require('../../models');
 
 const router = express.Router();
 
+const accessManagementPath = (suffix = '') =>
+  `${process.env.MIPIE_BACKEND_URL || ''}/company/accessManagement${suffix}`;
+
 const COMPANY_CUSTOM_KEYS = [
   'can_view_jobs', 'can_add_jobs', 'can_edit_jobs', 'can_delete_jobs',
   'can_view_candidates', 'can_search_candidates', 'can_view_interested_candidates',
@@ -166,7 +169,7 @@ router.get('/accessManagement/edit/:userId', isCompany, async (req, res) => {
   try {
     if (!hasCompanyPermission(req.user, 'can_edit_users')) {
       req.flash('error', 'Insufficient permissions');
-      return res.redirect(`/company/accessManagement`);
+      return res.redirect(accessManagementPath(``));
     }
 
     let company = req.company || (await findCompanyByUserId(req.user._id));
@@ -175,7 +178,7 @@ router.get('/accessManagement/edit/:userId', isCompany, async (req, res) => {
     const editUser = users.find((u) => String(u._id) === String(req.params.userId));
     if (!editUser) {
       req.flash('error', 'User not found');
-      return res.redirect(`/company/accessManagement`);
+      return res.redirect(accessManagementPath(``));
     }
 
     return res.render(`${req.vPath}/app/corporate/accessManagementEdit`, {
@@ -190,7 +193,7 @@ router.get('/accessManagement/edit/:userId', isCompany, async (req, res) => {
   } catch (error) {
     console.error('Access Management edit page error:', error);
     req.flash('error', 'Unable to load user');
-    return res.redirect(`/company/accessManagement`);
+    return res.redirect(accessManagementPath(``));
   }
 });
 
@@ -199,7 +202,7 @@ router.post('/accessManagement/add', isCompany, async (req, res) => {
   try {
     if (!hasCompanyPermission(req.user, 'can_add_users')) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('Insufficient permissions')}`
+        accessManagementPath(`?error=${encodeURIComponent('Insufficient permissions')}`)
       );
     }
 
@@ -217,14 +220,14 @@ router.post('/accessManagement/add', isCompany, async (req, res) => {
 
     if (!name || !email || !mobile || !role_designation || !access_level) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('Please fill all required fields')}`
+        accessManagementPath(`?error=${encodeURIComponent('Please fill all required fields')}`)
       );
     }
 
     const mapped = mapAccessLevel(access_level, parsePermissionsFromBody(req.body));
     if (!mapped) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('Invalid access level')}`
+        accessManagementPath(`?error=${encodeURIComponent('Invalid access level')}`)
       );
     }
 
@@ -238,7 +241,7 @@ router.post('/accessManagement/add', isCompany, async (req, res) => {
     });
     if (existingEmail) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('Email already exists')}`
+        accessManagementPath(`?error=${encodeURIComponent('Email already exists')}`)
       );
     }
     const existingMobile = await User.findOne({
@@ -248,7 +251,7 @@ router.post('/accessManagement/add', isCompany, async (req, res) => {
     });
     if (existingMobile) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('Mobile already exists')}`
+        accessManagementPath(`?error=${encodeURIComponent('Mobile already exists')}`)
       );
     }
 
@@ -292,12 +295,12 @@ router.post('/accessManagement/add', isCompany, async (req, res) => {
     });
 
     return res.redirect(
-      `/company/accessManagement?notice=${encodeURIComponent('User added successfully')}&temporaryPassword=${encodeURIComponent(temporaryPassword)}`
+      accessManagementPath(`?notice=${encodeURIComponent('User added successfully')}&temporaryPassword=${encodeURIComponent(temporaryPassword)}`)
     );
   } catch (error) {
     console.error('Access Management add error:', error);
     return res.redirect(
-      `/company/accessManagement?error=${encodeURIComponent('Failed to add user')}`
+      accessManagementPath(`?error=${encodeURIComponent('Failed to add user')}`)
     );
   }
 });
@@ -307,7 +310,7 @@ router.post('/accessManagement/update/:userId', isCompany, async (req, res) => {
   try {
     if (!hasCompanyPermission(req.user, 'can_edit_users')) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('Insufficient permissions')}`
+        accessManagementPath(`?error=${encodeURIComponent('Insufficient permissions')}`)
       );
     }
 
@@ -316,7 +319,7 @@ router.post('/accessManagement/update/:userId', isCompany, async (req, res) => {
     const memberIds = companyMemberIds(company);
     if (!memberIds.includes(String(req.params.userId))) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('User not found')}`
+        accessManagementPath(`?error=${encodeURIComponent('User not found')}`)
       );
     }
 
@@ -327,7 +330,7 @@ router.post('/accessManagement/update/:userId', isCompany, async (req, res) => {
     });
     if (!editUser) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('User not found')}`
+        accessManagementPath(`?error=${encodeURIComponent('User not found')}`)
       );
     }
 
@@ -356,7 +359,7 @@ router.post('/accessManagement/update/:userId', isCompany, async (req, res) => {
       });
       if (emailTaken) {
         return res.redirect(
-          `/company/accessManagement/edit/${editUser._id}?error=${encodeURIComponent('Email already in use')}`
+          accessManagementPath(`/edit/${editUser._id}?error=${encodeURIComponent('Email already in use')}`)
         );
       }
       editUser.email = email.toLowerCase().trim();
@@ -371,7 +374,7 @@ router.post('/accessManagement/update/:userId', isCompany, async (req, res) => {
       });
       if (mobileTaken) {
         return res.redirect(
-          `/company/accessManagement/edit/${editUser._id}?error=${encodeURIComponent('Mobile already in use')}`
+          accessManagementPath(`/edit/${editUser._id}?error=${encodeURIComponent('Mobile already in use')}`)
         );
       }
       editUser.mobile = parseInt(mobile, 10);
@@ -381,7 +384,7 @@ router.post('/accessManagement/update/:userId', isCompany, async (req, res) => {
       const mapped = mapAccessLevel(access_level, parsePermissionsFromBody(req.body));
       if (!mapped) {
         return res.redirect(
-          `/company/accessManagement/edit/${editUser._id}?error=${encodeURIComponent('Invalid access level')}`
+          accessManagementPath(`/edit/${editUser._id}?error=${encodeURIComponent('Invalid access level')}`)
         );
       }
       if (
@@ -390,7 +393,7 @@ router.post('/accessManagement/update/:userId', isCompany, async (req, res) => {
         !isDefaultAdmin(company, req.user._id)
       ) {
         return res.redirect(
-          `/company/accessManagement/edit/${editUser._id}?error=${encodeURIComponent('Cannot demote default admin')}`
+          accessManagementPath(`/edit/${editUser._id}?error=${encodeURIComponent('Cannot demote default admin')}`)
         );
       }
       const previousCustom = editUser.permissions?.custom_permissions || {};
@@ -432,12 +435,12 @@ router.post('/accessManagement/update/:userId', isCompany, async (req, res) => {
     syncSessionPermissions(req, editUser);
 
     return res.redirect(
-      `/company/accessManagement?notice=${encodeURIComponent('User updated successfully')}`
+      accessManagementPath(`?notice=${encodeURIComponent('User updated successfully')}`)
     );
   } catch (error) {
     console.error('Access Management update error:', error);
     return res.redirect(
-      `/company/accessManagement?error=${encodeURIComponent('Failed to update user')}`
+      accessManagementPath(`?error=${encodeURIComponent('Failed to update user')}`)
     );
   }
 });
@@ -447,21 +450,21 @@ router.post('/accessManagement/delete/:userId', isCompany, async (req, res) => {
   try {
     if (!hasCompanyPermission(req.user, 'can_delete_users')) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('Insufficient permissions')}`
+        accessManagementPath(`?error=${encodeURIComponent('Insufficient permissions')}`)
       );
     }
 
     let company = req.company || (await findCompanyByUserId(req.user._id));
     if (isDefaultAdmin(company, req.params.userId)) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('Cannot delete default admin')}`
+        accessManagementPath(`?error=${encodeURIComponent('Cannot delete default admin')}`)
       );
     }
 
     const memberIds = companyMemberIds(company);
     if (!memberIds.includes(String(req.params.userId))) {
       return res.redirect(
-        `/company/accessManagement?error=${encodeURIComponent('User not found')}`
+        accessManagementPath(`?error=${encodeURIComponent('User not found')}`)
       );
     }
 
@@ -475,12 +478,12 @@ router.post('/accessManagement/delete/:userId', isCompany, async (req, res) => {
     });
 
     return res.redirect(
-      `/company/accessManagement?notice=${encodeURIComponent('User deleted successfully')}`
+      accessManagementPath(`?notice=${encodeURIComponent('User deleted successfully')}`)
     );
   } catch (error) {
     console.error('Access Management delete error:', error);
     return res.redirect(
-      `/company/accessManagement?error=${encodeURIComponent('Failed to delete user')}`
+      accessManagementPath(`?error=${encodeURIComponent('Failed to delete user')}`)
     );
   }
 });
