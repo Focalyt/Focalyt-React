@@ -58,6 +58,7 @@ const trainerRoutes = require('./trainer');
 const sessionPlanRoutes = require('./sessionPlan');
 const timetableRoutes = require('./timetable');
 const courseActivityRoutes = require('./courseActivity');
+const courseTotRoutes = require('./courseTot');
 const b2cCatalogRoutes = require('./b2cCatalog');
 
 //b2b routes
@@ -603,6 +604,7 @@ router.use("/trainer", trainerRoutes)
 router.use("/session-plans", isCollege, sessionPlanRoutes)
 router.use("/timetable", isCollege, timetableRoutes)
 router.use("/course-activities", isCollege, courseActivityRoutes)
+router.use("/course-tots", isCollege, courseTotRoutes)
 router.use("/b2c", b2cCatalogRoutes)
 const readXlsxFile = require("read-excel-file/node");
 const appliedCourses = require("../../models/appliedCourses");

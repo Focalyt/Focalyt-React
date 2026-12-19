@@ -189,6 +189,48 @@ const deleteSessionApi = async (token, sessionId) => {
   if (!res.data?.status) throw new Error(res.data?.message || "Failed to delete session");
 };
 
+const fetchCourseTotsApi = async (token, courseId) => {
+  if (!courseId) return [];
+  const res = await axios.get(`${BACKEND_URL}/college/course-tots`, {
+    headers: authHeaders(token),
+    params: { courseId },
+  });
+  return Array.isArray(res.data?.data) ? res.data.data : [];
+};
+
+const saveCourseTotApi = async (token, courseId, tot) => {
+  const payload = {
+    courseId,
+    name: tot.name,
+    totTrainingMethod: tot.totTrainingMethod || "",
+    totPassPercentage: tot.totPassPercentage,
+    totQuestionBank: tot.totQuestionBank || [],
+  };
+  const res = tot?.id
+    ? await axios.put(`${BACKEND_URL}/college/course-tots/${tot.id}`, payload, { headers: authHeaders(token) })
+    : await axios.post(`${BACKEND_URL}/college/course-tots`, payload, { headers: authHeaders(token) });
+  if (!res.data?.status) throw new Error(res.data?.message || "Failed to save TOT");
+  return res.data;
+};
+
+const assignCourseTotApi = async (token, totId, sessionIds, mode) => {
+  const res = await axios.post(
+    `${BACKEND_URL}/college/course-tots/${totId}/assign`,
+    { sessionIds, mode },
+    { headers: authHeaders(token) }
+  );
+  if (!res.data?.status) throw new Error(res.data?.message || "Failed to assign TOT");
+  return res.data;
+};
+
+const deleteCourseTotApi = async (token, totId) => {
+  const res = await axios.delete(`${BACKEND_URL}/college/course-tots/${totId}`, {
+    headers: authHeaders(token),
+  });
+  if (!res.data?.status) throw new Error(res.data?.message || "Failed to delete TOT");
+  return res.data;
+};
+
 const splitList = (value) =>
   String(value || "")
     .split(",")
@@ -261,6 +303,8 @@ const mapApiSessionToUi = (api = {}) => {
     totMethod: api.totTrainingMethod || "",
     totUseSameTopic: api.totUseSameTopics !== false,
     totPassPercentage: toPassPercentage(api.totPassPercentage, TOT_PASS_PERCENT_DEFAULT),
+    sourceTotId: api.sourceTotId ? String(api.sourceTotId) : "",
+    sourceTotName: api.sourceTotName || "",
     totQuestions: Array.isArray(api.totQuestionBank)
       ? api.totQuestionBank.map((q, i) => ({
           id: q.id || q._id || `totq-${i}`,
@@ -638,6 +682,9 @@ const AcademicCoordinatorMockup = () => {
   const [outlineModal, setOutlineModal] = useState(null); // { kind: 'unit' | 'chapter', ... }
   const [preset, setPreset] = useState(null);
   const [savingResources, setSavingResources] = useState(false);
+  const [courseTots, setCourseTots] = useState([]);
+  const [totLibrary, setTotLibrary] = useState(null);
+  const [savingTot, setSavingTot] = useState(false);
 
 
   const updatedPermission = async () => {
@@ -725,14 +772,16 @@ const AcademicCoordinatorMockup = () => {
           setTypesLoading(false);
           return;
         }
-        const [types, sessionRows] = await Promise.all([
+        const [types, sessionRows, totRows] = await Promise.all([
           fetchActivityTypesApi(token, nextCourseId),
           fetchSessionsApi(token, nextCourseId),
+          fetchCourseTotsApi(token, nextCourseId),
         ]);
         if (!cancelled) {
           const mapped = sessionRows.map(mapApiSessionToUi);
           setActivityTypes(types);
           setSessions(mapped);
+          setCourseTots(totRows);
           if (querySessionId && mapped.some((session) => session.id === String(querySessionId))) {
             setSelectedId(String(querySessionId));
           }
@@ -1081,6 +1130,84 @@ const AcademicCoordinatorMockup = () => {
     }
   };
 
+  const mergeSavedSessions = (rows = []) => {
+    const mapped = (Array.isArray(rows) ? rows : []).map(mapApiSessionToUi);
+    if (!mapped.length) return;
+    const byId = new Map(mapped.map((row) => [row.id, row]));
+    setSessions((prev) => prev.map((item) => byId.get(item.id) || item));
+  };
+
+  const upsertCourseTot = (tot) => {
+    if (!tot?.id) return;
+    setCourseTots((prev) => {
+      const exists = prev.some((item) => item.id === tot.id);
+      return exists ? prev.map((item) => (item.id === tot.id ? tot : item)) : [...prev, tot];
+    });
+  };
+
+  const saveSharedTot = async (draft) => {
+    const token = getAuthToken();
+    if (!token) {
+      setToast({ type: "error", message: "Please sign in to save a TOT" });
+      return;
+    }
+    if (!selectedCourseId || savingTot) return;
+    setSavingTot(true);
+    try {
+      const res = await saveCourseTotApi(token, selectedCourseId, draft);
+      upsertCourseTot(res.data);
+      mergeSavedSessions(res.sessions);
+      if (draft?.id) {
+        setTotLibrary({ view: "list" });
+        setToast({ type: "success", message: res.message || "TOT updated" });
+      } else {
+        setTotLibrary({ view: "assign", tot: res.data, sessionIds: totLibrary?.sessionIds || [] });
+        setToast({ type: "success", message: "TOT saved. Choose the sessions that should use it." });
+      }
+    } catch (err) {
+      console.error("Failed to save shared TOT", err);
+      setToast({ type: "error", message: err.response?.data?.message || err.message || "Failed to save TOT" });
+    } finally {
+      setSavingTot(false);
+    }
+  };
+
+  const applySharedTot = async (tot, sessionIds, mode) => {
+    const token = getAuthToken();
+    if (!token || !tot?.id || savingTot) return;
+    setSavingTot(true);
+    try {
+      const res = await assignCourseTotApi(token, tot.id, sessionIds, mode);
+      upsertCourseTot(res.data);
+      mergeSavedSessions(res.sessions);
+      setTotLibrary(null);
+      setToast({ type: "success", message: res.message || "TOT assigned" });
+    } catch (err) {
+      console.error("Failed to assign shared TOT", err);
+      setToast({ type: "error", message: err.response?.data?.message || err.message || "Failed to assign TOT" });
+    } finally {
+      setSavingTot(false);
+    }
+  };
+
+  const deleteSharedTot = async (tot) => {
+    const token = getAuthToken();
+    if (!token || !tot?.id || savingTot) return;
+    if (!window.confirm(`Delete "${tot.name}"? Sessions keep the questions already copied onto them.`)) return;
+    setSavingTot(true);
+    try {
+      const res = await deleteCourseTotApi(token, tot.id);
+      setCourseTots((prev) => prev.filter((item) => item.id !== tot.id));
+      mergeSavedSessions(res.sessions);
+      setToast({ type: "success", message: "TOT deleted" });
+    } catch (err) {
+      console.error("Failed to delete shared TOT", err);
+      setToast({ type: "error", message: err.response?.data?.message || err.message || "Failed to delete TOT" });
+    } finally {
+      setSavingTot(false);
+    }
+  };
+
   /* ---- syllabus outline: units -> chapters -> sessions ---- */
   const fullTree = () => buildSyllabusTree(outline, sessions, false);
 
@@ -1255,6 +1382,9 @@ const AcademicCoordinatorMockup = () => {
           permissions={permissions}
           onSetActivity={() => setModal("sessionActivity")}
           onAddTot={() => setModal("tot")}
+          onOpenTotLibrary={() => setTotLibrary({ view: "list" })}
+          onApplyTotPicked={() => setTotLibrary({ view: "pick", sessionIds: [...pickedIds] })}
+          courseTotCount={courseTots.length}
           onAddTlm={() => setModal("tlm")}
           onManageResources={() => {
             if (!selectedCourseId) {
@@ -1340,6 +1470,21 @@ const AcademicCoordinatorMockup = () => {
         />
       )}
 
+      {totLibrary && (
+        <TotLibraryModal
+          display={display}
+          library={totLibrary}
+          tots={courseTots}
+          sessions={sessions}
+          saving={savingTot}
+          onClose={() => { if (!savingTot) setTotLibrary(null); }}
+          onChangeView={setTotLibrary}
+          onSave={saveSharedTot}
+          onDelete={deleteSharedTot}
+          onApply={applySharedTot}
+        />
+      )}
+
       {referOpen && assignTargets.length > 0 && (
         <ReferSessionModal
           sessions={assignTargets}
@@ -1380,7 +1525,7 @@ const Workspace = (props) => {
     selectedId, setSelectedId, selected, activityTypes, onNewPlan, onEdit,
     onDelete, onRefer, onReferPicked, pickedIds, pickedCount, onTogglePick, onTogglePickedMany,
     canAssignTrainer, permissions, onSetActivity, onAddTot, onAddTlm, onManageActivities,
-    onManageResources, resourceCount,
+    onManageResources, resourceCount, onOpenTotLibrary, onApplyTotPicked, courseTotCount = 0,
   } = props;
 
   return (
@@ -1393,6 +1538,12 @@ const Workspace = (props) => {
             style={{ height: 40, padding: "0 16px", borderRadius: 999, border: `1px solid ${T.line}`, background: "#fff", fontSize: 13, fontWeight: 600, color: T.ink, cursor: "pointer" }}
           >
             Class & lab resources{resourceCount > 0 ? ` (${resourceCount})` : ""}
+          </button>
+          <button
+            onClick={onOpenTotLibrary}
+            style={{ height: 40, padding: "0 16px", borderRadius: 999, border: `1px solid ${T.line}`, background: "#fff", fontSize: 13, fontWeight: 600, color: T.ink, cursor: "pointer" }}
+          >
+            TOT library{courseTotCount > 0 ? ` (${courseTotCount})` : ""}
           </button>
           <button
             onClick={onManageActivities}
@@ -1464,6 +1615,7 @@ const Workspace = (props) => {
           onTogglePick={onTogglePick}
           onToggleMany={onTogglePickedMany}
           onAssignPicked={onReferPicked}
+          onApplyTotPicked={onApplyTotPicked}
           canAssign={canAssignTrainer}
         />
         <DetailPanel
@@ -1610,7 +1762,7 @@ const pickStateFor = (ids, pickedIds) => {
 const TocPanel = ({
   display, tree, courseStructure, searching, selectedId, setSelectedId, onCreateFirst,
   onAddUnit, onAddChapter, onAddSession, onRemoveUnit, onRemoveChapter, activityTypes = [],
-  pickedIds, onTogglePick, onToggleMany, onAssignPicked, canAssign = false,
+  pickedIds, onTogglePick, onToggleMany, onAssignPicked, onApplyTotPicked, canAssign = false,
 }) => {
   const [collapsed, setCollapsed] = useState({});
   const hasUnits = courseStructure?.unit === true;
@@ -1656,6 +1808,15 @@ const TocPanel = ({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
         <div style={{ ...display, fontSize: 15, fontWeight: 700 }}>Syllabus</div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {canAssign && pickedIds?.size > 0 && (
+            <button
+              type="button"
+              onClick={onApplyTotPicked}
+              style={{ height: 30, padding: "0 12px", borderRadius: 999, border: `1px solid ${T.line}`, background: "#fff", color: T.ink, fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+            >
+              Apply TOT {pickedIds.size}
+            </button>
+          )}
           {canAssign && pickedIds?.size > 0 && (
             <button
               type="button"
@@ -2144,6 +2305,9 @@ const DetailPanel = ({ display, session, onEdit, onDelete, onRefer, onReferPicke
                     ? `${session.totQuestions.length} question${session.totQuestions.length === 1 ? "" : "s"} · ${eligibilityTotal} mark${eligibilityTotal === 1 ? "" : "s"} · pass ${eligibilityPass} (${eligibilityPassPercent}%)`
                     : "Added, no MCQ yet"}
               </div>
+              {session.sourceTotName ? (
+                <div style={{ fontSize: 11, fontWeight: 700, color: T.mint, marginTop: 2 }}>Shared · {session.sourceTotName}</div>
+              ) : null}
             </div>
             <button
               type="button"
@@ -2544,6 +2708,7 @@ const TotModal = ({ display, session, onClose, onSave, saving }) => {
             }))
         : [],
       totPassPercentage: includeTot ? toPassPercentage(totPassPercentage, TOT_PASS_PERCENT_DEFAULT) : undefined,
+      detachSourceTot: true,
     });
   };
 
@@ -2562,6 +2727,11 @@ const TotModal = ({ display, session, onClose, onSave, saving }) => {
         <div style={{ fontSize: 12, color: T.mute, marginTop: 4 }}>
           {session?.number ? `Session ${session.number} · ` : ""}{session?.name || "Untitled session"}
         </div>
+        {session?.sourceTotName ? (
+          <div style={{ fontSize: 12, color: "#065f46", marginTop: 6 }}>
+            This session uses the shared TOT "{session.sourceTotName}". Saving here keeps a separate copy on this session only.
+          </div>
+        ) : null}
       </div>
 
       <div style={{ padding: "16px 22px 20px", overflow: "auto", flex: 1 }} className="ac-scroll">
@@ -2815,6 +2985,361 @@ const TotModal = ({ display, session, onClose, onSave, saving }) => {
           {saving ? "Saving..." : "Save TOT"}
         </button>
       </div>
+    </ModalShell>
+  );
+};
+
+const blankTotQuestion = () => ({
+  id: `totq-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  question: "",
+  options: ["", "", "", ""],
+  correctIndex: 0,
+  marks: 1,
+});
+
+const questionsFromTot = (tot) => (
+  Array.isArray(tot?.totQuestionBank) && tot.totQuestionBank.length
+    ? tot.totQuestionBank.map((question, index) => ({
+        id: question._id || question.id || `totq-${index}`,
+        question: question.question || "",
+        options: Array.isArray(question.options) && question.options.length ? question.options : ["", "", "", ""],
+        correctIndex: Number(question.correctIndex) || 0,
+        marks: toPositiveMarks(question.marks, 1),
+      }))
+    : [blankTotQuestion()]
+);
+
+const TotEditorForm = ({ display, tot, saving, onCancel, onSave }) => {
+  const [name, setName] = useState(tot?.name || "");
+  const [method, setMethod] = useState(tot?.totTrainingMethod || "");
+  const [passPercentage, setPassPercentage] = useState(
+    toPassPercentage(tot?.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)
+  );
+  const [questions, setQuestions] = useState(() => questionsFromTot(tot));
+  const [error, setError] = useState("");
+  const marksTotal = sumTotMarks(questions);
+  const passPercent = toPassPercentage(passPercentage, 0);
+  const passMarks = marksTotal > 0 && passPercent > 0 ? Math.ceil((marksTotal * passPercent) / 100) : 0;
+
+  const updateQuestion = (index, field, value) => {
+    setQuestions((prev) => prev.map((question, i) => (i === index ? { ...question, [field]: value } : question)));
+  };
+
+  const updateOption = (questionIndex, optionIndex, value) => {
+    setQuestions((prev) => prev.map((question, i) => {
+      if (i !== questionIndex) return question;
+      const options = [...question.options];
+      options[optionIndex] = value;
+      return { ...question, options };
+    }));
+  };
+
+  const handleSave = () => {
+    if (saving) return;
+    const bank = questions
+      .filter((question) => question.question?.trim() && (question.options || []).some((option) => option.trim()))
+      .map((question) => ({
+        question: question.question.trim(),
+        options: question.options || [],
+        correctIndex: question.correctIndex || 0,
+        marks: toPositiveMarks(question.marks, 1),
+      }));
+    if (!name.trim()) {
+      setError("Enter a name for this TOT");
+      return;
+    }
+    if (!bank.length) {
+      setError("Add at least one question with an option");
+      return;
+    }
+    setError("");
+    onSave({
+      id: tot?.id,
+      name: name.trim(),
+      totTrainingMethod: method.trim(),
+      totPassPercentage: toPassPercentage(passPercentage, TOT_PASS_PERCENT_DEFAULT),
+      totQuestionBank: bank,
+    });
+  };
+
+  return (
+    <>
+      <div style={{ padding: "18px 22px", borderBottom: `1px solid ${T.line}`, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ ...display, fontSize: 18, fontWeight: 700 }}>{tot?.id ? "Edit shared TOT" : "New shared TOT"}</div>
+          <span onClick={onCancel} style={{ cursor: "pointer", color: T.mute, fontSize: 18 }}>×</span>
+        </div>
+        <div style={{ fontSize: 12, color: T.mute, marginTop: 4 }}>
+          One TOT can be assigned to as many sessions as you choose.
+        </div>
+      </div>
+      <div style={{ padding: "16px 22px 20px", overflow: "auto", flex: 1 }} className="ac-scroll">
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div>
+            <label style={{ fontSize: 12, fontWeight: 600, color: T.mute }}>TOT name</label>
+            <input className="ac-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Induction TOT" />
+          </div>
+          <div>
+            <label style={{ fontSize: 12, fontWeight: 600, color: T.mute }}>Method</label>
+            <input className="ac-input" value={method} onChange={(e) => setMethod(e.target.value)} placeholder="Demonstration + practice" />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: T.mute }}>Pass %</span>
+            <input
+              className="ac-marks-input ac-input"
+              type="number"
+              min={1}
+              max={100}
+              value={passPercentage}
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value, 10);
+                if (e.target.value === "") setPassPercentage("");
+                else if (Number.isFinite(parsed)) setPassPercentage(Math.min(100, Math.max(1, parsed)));
+              }}
+              style={{ width: 88 }}
+            />
+            <span style={{ fontSize: 11, fontWeight: 700, background: T.page, borderRadius: 999, padding: "5px 10px" }}>
+              {questions.length} question{questions.length === 1 ? "" : "s"} · {marksTotal} marks
+              {passMarks > 0 ? ` · pass ${passMarks}+` : ""}
+            </span>
+          </div>
+          {questions.map((question, questionIndex) => (
+            <div key={question.id} style={{ border: `1px solid ${T.line}`, borderRadius: 12, padding: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>Q{questionIndex + 1}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: T.mute }}>Marks</span>
+                  <input
+                    className="ac-marks-input ac-input"
+                    type="number"
+                    min={1}
+                    max={TOT_MARKS_MAX}
+                    value={question.marks}
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value, 10);
+                      if (e.target.value === "") updateQuestion(questionIndex, "marks", "");
+                      else if (Number.isFinite(parsed)) updateQuestion(questionIndex, "marks", Math.min(TOT_MARKS_MAX, Math.max(1, parsed)));
+                    }}
+                    style={{ width: 72 }}
+                  />
+                  {questions.length > 1 && (
+                    <button type="button" onClick={() => setQuestions((prev) => prev.filter((_, i) => i !== questionIndex))} style={{ border: "none", background: "transparent", color: T.coral, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              <input className="ac-input" value={question.question} onChange={(e) => updateQuestion(questionIndex, "question", e.target.value)} placeholder="Type the question" style={{ marginBottom: 8 }} />
+              {question.options.map((option, optionIndex) => (
+                <div key={`${question.id}-${optionIndex}`} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                  <input type="radio" name={`shared-tot-${question.id}`} checked={question.correctIndex === optionIndex} onChange={() => updateQuestion(questionIndex, "correctIndex", optionIndex)} style={{ accentColor: T.mint }} />
+                  <input className="ac-input" value={option} onChange={(e) => updateOption(questionIndex, optionIndex, e.target.value)} placeholder={`Option ${String.fromCharCode(65 + optionIndex)}`} />
+                </div>
+              ))}
+            </div>
+          ))}
+          <button type="button" onClick={() => setQuestions((prev) => [...prev, blankTotQuestion()])} style={{ border: `1px dashed ${T.line}`, background: "#f8fafc", color: T.ink, fontSize: 13, fontWeight: 600, borderRadius: 12, padding: "10px 12px", cursor: "pointer" }}>
+            + Add MCQ question
+          </button>
+          {error ? <div style={{ fontSize: 12, fontWeight: 600, color: "#7f1d1d" }}>{error}</div> : null}
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 8, padding: 16, borderTop: `1px solid ${T.line}`, flexShrink: 0 }}>
+        <button type="button" onClick={onCancel} style={{ height: 40, padding: "0 16px", borderRadius: 12, border: `1px solid ${T.line}`, background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Back</button>
+        <div style={{ flex: 1 }} />
+        <button type="button" disabled={saving} onClick={handleSave} style={{ height: 40, padding: "0 20px", borderRadius: 12, border: "none", background: T.coral, color: "#fff", fontSize: 13, fontWeight: 700, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.5 : 1 }}>
+          {saving ? "Saving..." : "Save TOT"}
+        </button>
+      </div>
+    </>
+  );
+};
+
+const TotAssignForm = ({ display, tot, sessions, presetIds = [], saving, onCancel, onApply }) => {
+  const [picked, setPicked] = useState(() => {
+    const next = new Set(presetIds);
+    (sessions || [])
+      .filter((session) => session.sourceTotId && session.sourceTotId === tot.id)
+      .forEach((session) => next.add(session.id));
+    return next;
+  });
+  const [query, setQuery] = useState("");
+  const rows = [...(sessions || [])]
+    .sort((a, b) => (
+      String(a.unitNumber || "").localeCompare(String(b.unitNumber || ""), undefined, { numeric: true })
+      || String(a.chapterNumber || "").localeCompare(String(b.chapterNumber || ""), undefined, { numeric: true })
+      || String(a.number || "").localeCompare(String(b.number || ""), undefined, { numeric: true })
+    ))
+    .filter((session) => {
+      if (!query.trim()) return true;
+      const hay = `${session.unit || ""} ${session.chapter || ""} ${session.name || ""} ${session.number || ""}`.toLowerCase();
+      return hay.includes(query.trim().toLowerCase());
+    });
+  const visibleIds = rows.map((session) => session.id);
+  const allVisible = visibleIds.length > 0 && visibleIds.every((id) => picked.has(id));
+
+  const toggleVisible = (on) => {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      visibleIds.forEach((id) => { if (on) next.add(id); else next.delete(id); });
+      return next;
+    });
+  };
+
+  return (
+    <>
+      <div style={{ padding: "18px 22px", borderBottom: `1px solid ${T.line}`, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ ...display, fontSize: 18, fontWeight: 700 }}>Assign {tot.name}</div>
+          <span onClick={onCancel} style={{ cursor: "pointer", color: T.mute, fontSize: 18 }}>×</span>
+        </div>
+        <div style={{ fontSize: 12, color: T.mute, marginTop: 4 }}>
+          Tick the sessions that should use this TOT. Unticking a session that already uses it removes the test from that session.
+        </div>
+      </div>
+      <div style={{ padding: "16px 22px 20px", overflow: "auto", flex: 1 }} className="ac-scroll">
+        <input className="ac-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search sessions" style={{ marginBottom: 12 }} />
+        <button type="button" onClick={() => toggleVisible(!allVisible)} style={{ border: "none", background: "transparent", color: T.coral, fontSize: 12, fontWeight: 700, cursor: "pointer", marginBottom: 8, padding: 0 }}>
+          {allVisible ? "Clear visible" : "Select visible"}
+        </button>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {rows.length === 0 && <div style={{ fontSize: 13, color: T.mute }}>No sessions to assign.</div>}
+          {rows.map((session) => {
+            const place = [session.unit, session.chapter].filter(Boolean).join(" · ");
+            const otherTot = session.sourceTotName && session.sourceTotId !== tot.id ? session.sourceTotName : "";
+            return (
+              <label key={session.id} style={{ display: "flex", gap: 10, alignItems: "flex-start", border: `1px solid ${T.line}`, borderRadius: 12, padding: "10px 12px", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={picked.has(session.id)}
+                  onChange={(e) => {
+                    setPicked((prev) => {
+                      const next = new Set(prev);
+                      if (e.target.checked) next.add(session.id); else next.delete(session.id);
+                      return next;
+                    });
+                  }}
+                  style={{ marginTop: 3, accentColor: T.coral }}
+                />
+                <span>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 700 }}>{session.number ? `Session ${session.number} · ` : ""}{session.name || "Untitled session"}</span>
+                  {place ? <span style={{ display: "block", fontSize: 12, color: T.mute, marginTop: 2 }}>{place}</span> : null}
+                  {otherTot ? <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: T.amber, marginTop: 2 }}>Currently {otherTot}</span> : null}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 8, padding: 16, borderTop: `1px solid ${T.line}`, flexShrink: 0 }}>
+        <button type="button" onClick={onCancel} style={{ height: 40, padding: "0 16px", borderRadius: 12, border: `1px solid ${T.line}`, background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Back</button>
+        <div style={{ flex: 1 }} />
+        <button type="button" disabled={saving} onClick={() => onApply(tot, [...picked], "set")} style={{ height: 40, padding: "0 20px", borderRadius: 12, border: "none", background: T.coral, color: "#fff", fontSize: 13, fontWeight: 700, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.5 : 1 }}>
+          {saving ? "Saving..." : `Assign to ${picked.size}`}
+        </button>
+      </div>
+    </>
+  );
+};
+
+const TotLibraryModal = ({ display, library, tots, sessions, saving, onClose, onChangeView, onSave, onDelete, onApply }) => {
+  const view = library?.view || "list";
+  const width = view === "edit" || view === "assign" ? 680 : 560;
+  return (
+    <ModalShell onClose={onClose} width={width}>
+      {view === "edit" && (
+        <TotEditorForm
+          key={library.tot?.id || "new"}
+          display={display}
+          tot={library.tot}
+          saving={saving}
+          onCancel={() => onChangeView({ view: "list" })}
+          onSave={onSave}
+        />
+      )}
+      {view === "assign" && library.tot && (
+        <TotAssignForm
+          key={library.tot.id}
+          display={display}
+          tot={library.tot}
+          sessions={sessions}
+          presetIds={library.sessionIds || []}
+          saving={saving}
+          onCancel={() => onChangeView({ view: "list" })}
+          onApply={onApply}
+        />
+      )}
+      {view === "pick" && (
+        <>
+          <div style={{ padding: "18px 22px", borderBottom: `1px solid ${T.line}`, flexShrink: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ ...display, fontSize: 18, fontWeight: 700 }}>Apply a TOT</div>
+              <span onClick={onClose} style={{ cursor: "pointer", color: T.mute, fontSize: 18 }}>×</span>
+            </div>
+            <div style={{ fontSize: 12, color: T.mute, marginTop: 4 }}>
+              Adds one saved TOT to the {(library.sessionIds || []).length} ticked session{(library.sessionIds || []).length === 1 ? "" : "s"}.
+            </div>
+          </div>
+          <div style={{ padding: "16px 22px 20px", overflow: "auto", flex: 1 }} className="ac-scroll">
+            {tots.length === 0 ? (
+              <div style={{ fontSize: 13, color: T.mute }}>No saved TOTs yet. Create one, then come back to apply it.</div>
+            ) : tots.map((tot) => (
+              <div key={tot.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, border: `1px solid ${T.line}`, borderRadius: 12, padding: "12px 14px", marginBottom: 8 }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>{tot.name}</div>
+                  <div style={{ fontSize: 12, color: T.mute, marginTop: 2 }}>
+                    {(tot.totQuestionBank || []).length} questions · pass {toPassPercentage(tot.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)}%
+                  </div>
+                </div>
+                <button type="button" disabled={saving} onClick={() => onApply(tot, library.sessionIds || [], "add")} style={{ height: 32, padding: "0 12px", borderRadius: 999, border: "none", background: T.coral, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                  Use this
+                </button>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 8, padding: 16, borderTop: `1px solid ${T.line}` }}>
+            <button type="button" onClick={() => onChangeView({ view: "edit", tot: null })} style={{ height: 40, padding: "0 16px", borderRadius: 12, border: "none", background: T.coralTint, color: T.coral, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+              + New TOT
+            </button>
+          </div>
+        </>
+      )}
+      {view === "list" && (
+        <>
+          <div style={{ padding: "18px 22px", borderBottom: `1px solid ${T.line}`, flexShrink: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ ...display, fontSize: 18, fontWeight: 700 }}>TOT library</div>
+              <span onClick={onClose} style={{ cursor: "pointer", color: T.mute, fontSize: 18 }}>×</span>
+            </div>
+            <div style={{ fontSize: 12, color: T.mute, marginTop: 4 }}>
+              Create a TOT once, then assign it to the sessions you want.
+            </div>
+          </div>
+          <div style={{ padding: "16px 22px 20px", overflow: "auto", flex: 1 }} className="ac-scroll">
+            {tots.length === 0 && (
+              <div style={{ fontSize: 13, color: T.mute }}>No shared TOTs on this course yet.</div>
+            )}
+            {tots.map((tot) => (
+              <div key={tot.id} style={{ border: `1px solid ${T.line}`, borderRadius: 12, padding: "12px 14px", marginBottom: 8 }}>
+                <div style={{ fontSize: 14, fontWeight: 700 }}>{tot.name}</div>
+                <div style={{ fontSize: 12, color: T.mute, marginTop: 2 }}>
+                  {(tot.totQuestionBank || []).length} questions · pass {toPassPercentage(tot.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)}% · {tot.sessionCount || 0} session{(tot.sessionCount || 0) === 1 ? "" : "s"}
+                </div>
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  <button type="button" onClick={() => onChangeView({ view: "assign", tot })} style={{ height: 30, padding: "0 12px", borderRadius: 999, border: "none", background: T.coral, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Assign</button>
+                  <button type="button" onClick={() => onChangeView({ view: "edit", tot })} style={{ height: 30, padding: "0 12px", borderRadius: 999, border: `1px solid ${T.line}`, background: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Edit</button>
+                  <button type="button" onClick={() => onDelete(tot)} style={{ height: 30, padding: "0 12px", borderRadius: 999, border: "none", background: "transparent", color: T.coral, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 8, padding: 16, borderTop: `1px solid ${T.line}` }}>
+            <button type="button" onClick={() => onChangeView({ view: "edit", tot: null })} style={{ height: 40, padding: "0 16px", borderRadius: 12, border: "none", background: T.coral, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+              + New TOT
+            </button>
+          </div>
+        </>
+      )}
     </ModalShell>
   );
 };

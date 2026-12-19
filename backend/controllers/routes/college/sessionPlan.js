@@ -267,6 +267,7 @@ const collectTotSubmissions = (session = {}) => {
 const answeredQuestionIds = (session = {}) => {
   const ids = new Set();
   collectTotSubmissions(session).forEach((submission) => {
+    if (submission.pass !== true) return;
     (submission.answers || []).forEach((answer) => {
       if (answer?.questionId) ids.add(String(answer.questionId));
     });
@@ -358,6 +359,8 @@ const mapSessionToClient = (doc) => {
     totQuestionBank: session.totQuestionBank || [],
     totQuestionBankLastUpdated: session.totQuestionBankLastUpdated || null,
     totPassPercentage: normalizePassPercentage(session.totPassPercentage),
+    sourceTotId: session.sourceTot ? String(session.sourceTot) : '',
+    sourceTotName: session.sourceTotName || '',
     totAssignmentSubmission: session.totAssignmentSubmission || null,
     totAssignmentSubmissions: collectTotSubmissions(session),
     workflowStatus: session.workflowStatus || 'Scheduled',
@@ -505,6 +508,11 @@ const buildSessionPayload = (body = {}, collegeId, userId, existing = null) => {
 
   if (!existing) {
     payload.createdBy = userId;
+  }
+
+  if (body.detachSourceTot) {
+    payload.sourceTot = null;
+    payload.sourceTotName = '';
   }
 
   return payload;
@@ -904,6 +912,56 @@ router.patch('/:id', async (req, res) => {
   }
 });
 
+const shareTotPassWithLinkedSessions = async (session, submission) => {
+  if (!submission?.pass || !session?.sourceTot) return [session];
+  const siblings = await SessionPlan.find({
+    college: session.college,
+    sourceTot: session.sourceTot,
+    isDeleted: false,
+    _id: { $ne: session._id },
+  });
+  const saved = [session];
+  for (const sibling of siblings) {
+    const trainerId = submission.trainer ? String(submission.trainer) : '';
+    const alreadyPassed = collectTotSubmissions(sibling).some((item) => (
+      item.pass === true && (!trainerId || !item.trainer || String(item.trainer) === trainerId)
+    ));
+    if (alreadyPassed) {
+      saved.push(sibling);
+      continue;
+    }
+    const questions = sibling.totQuestionBank || [];
+    const answers = questions.map((question, index) => ({
+      questionId: getQuestionId(question, index),
+      selectedIndex: Number(question.correctIndex) || 0,
+      isCorrect: true,
+      marksObtained: getQuestionMarks(question),
+    }));
+    const totalMarks = questions.reduce((sum, question) => sum + getQuestionMarks(question), 0);
+    const shared = {
+      trainer: submission.trainer || null,
+      trainerName: submission.trainerName || '',
+      answers,
+      score: totalMarks,
+      totalMarks,
+      percentage: submission.percentage,
+      pass: true,
+      correctCount: questions.length,
+      wrongCount: 0,
+      attemptedCount: questions.length,
+      unattemptedCount: 0,
+      submittedAt: submission.submittedAt || new Date(),
+    };
+    sibling.totAssignmentSubmissions = [...collectTotSubmissions(sibling), shared];
+    sibling.totAssignmentSubmission = shared;
+    sibling.totStatus = 'Passed';
+    sibling.includeTot = true;
+    await sibling.save();
+    saved.push(sibling);
+  }
+  return saved;
+};
+
 // POST /college/session-plans/:id/tot-assignment
 router.post('/:id/tot-assignment', async (req, res) => {
   try {
@@ -919,12 +977,11 @@ router.post('/:id/tot-assignment', async (req, res) => {
 
     const questions = pendingTotQuestions(session);
     if (!questions.length) {
-      const alreadySubmitted = Boolean(session.totAssignmentSubmission?.submittedAt)
-        || collectTotSubmissions(session).length > 0;
-      return res.status(alreadySubmitted ? 409 : 400).json({
+      const alreadyPassed = collectTotSubmissions(session).some((item) => item.pass === true);
+      return res.status(alreadyPassed ? 409 : 400).json({
         status: false,
-        message: alreadySubmitted
-          ? 'Assignment already submitted. Retake is not allowed until new questions are added.'
+        message: alreadyPassed
+          ? 'You already passed this TOT.'
           : 'No TOT MCQ questions are attached to this session',
         data: mapSessionToClient(session),
       });
@@ -959,10 +1016,18 @@ router.post('/:id/tot-assignment', async (req, res) => {
     session.totStatus = scored.pass ? 'Passed' : 'Failed';
     await session.save();
 
+    const linked = await shareTotPassWithLinkedSessions(session, submission);
+    const sharedCount = Math.max(linked.length - 1, 0);
+
     return res.json({
       status: true,
-      message: scored.pass ? 'Assignment submitted. You passed.' : 'Assignment submitted. You did not pass.',
+      message: scored.pass
+        ? (sharedCount > 0
+          ? `You passed. ${sharedCount} other session${sharedCount === 1 ? '' : 's'} using this TOT are unlocked.`
+          : 'Assignment submitted. You passed.')
+        : 'Assignment submitted. You did not pass.',
       data: mapSessionToClient(session),
+      sessions: linked.map(mapSessionToClient),
     });
   } catch (err) {
     console.error('POST /college/session-plans/:id/tot-assignment', err);

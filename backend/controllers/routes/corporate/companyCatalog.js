@@ -114,7 +114,8 @@ router.get('/status', isCompany, async (req, res) => {
     const company = await loadCompany(req);
     if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
     const [statuses, milestones] = await Promise.all([
-      CompanyStatus.find(CompanyStatus.visibleToCompany(company._id)).populate('milestone', 'title').sort({ index: 1, createdAt: 1 }).lean(),
+      CompanyStatus.find(CompanyStatus.visibleToCompany(company._id)).populate('milestone', 'title').sort({ index: 1, createdAt: 1 }).lean()
+        .then((rows) => CompanyStatus.collapseByTitle(rows)),
       CompanyMilestone.find({ company: company._id }).sort({ index: 1, title: 1 }).select('title').lean(),
     ]);
     return res.render(`${req.vPath}/app/corporate/status`, {
@@ -296,7 +297,9 @@ router.get('/lead-statuses', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
     if (!company) return res.status(401).json({ message: 'Please sign in again.' });
-    const rows = await CompanyStatus.find(CompanyStatus.visibleToCompany(company._id)).sort({ index: 1, createdAt: 1 }).select('title substatuses').lean();
+    const rows = CompanyStatus.collapseByTitle(
+      await CompanyStatus.find(CompanyStatus.visibleToCompany(company._id)).sort({ index: 1, createdAt: 1 }).select('title substatuses company').lean()
+    );
     return res.json({
       statuses: rows.map((status) => ({
         _id: String(status._id),

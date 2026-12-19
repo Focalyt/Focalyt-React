@@ -3215,7 +3215,8 @@ const getTotSubmissionHistory = (session = {}) => {
 const getPendingTotQuestions = (session = {}) => {
   const answered = new Set();
   const collect = (submission) => {
-    (submission?.answers || []).forEach((answer) => {
+    if (!submission || submission.pass !== true) return;
+    (submission.answers || []).forEach((answer) => {
       if (answer?.questionId) answered.add(String(answer.questionId));
     });
   };
@@ -3224,7 +3225,32 @@ const getPendingTotQuestions = (session = {}) => {
   return (session.totQuestionBank || []).filter((question, index) => !answered.has(getTotQuestionId(question, index)));
 };
 
-const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted, onClose }) => {
+const sessionHasTot = (session) => (
+  session?.includeTot === true
+  && (session.totQuestionBank || []).some((question) => String(question?.question || '').trim())
+);
+
+const ownTotCleared = (session) => (
+  getPendingTotQuestions(session).length === 0
+  && getTotSubmissionHistory(session).some((item) => item.pass)
+);
+
+const sessionTotCleared = (session, peers = []) => {
+  if (!sessionHasTot(session)) return true;
+  if (ownTotCleared(session)) return true;
+  const sourceId = String(session.sourceTotId || '');
+  if (!sourceId) return false;
+  return (peers || []).some((other) => (
+    other
+    && String(other.id || other._id) !== String(session.id || session._id)
+    && String(other.sourceTotId || '') === sourceId
+    && ownTotCleared(other)
+  ));
+};
+
+const TOT_GATE_MESSAGE = 'Clear this TOT first. You can open this session after you pass.';
+
+const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted, onClose, blocking = false }) => {
   const history = getTotSubmissionHistory(session);
   const questions = getPendingTotQuestions(session);
   const [selected, setSelected] = useState({});
@@ -3264,8 +3290,9 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
       );
       const savedSession = res.data?.data || {};
       const savedResult = mapTotSubmissionToResult(savedSession.totAssignmentSubmission, savedSession);
+      if (savedResult && !savedResult.pass) setSelected({});
       if (savedResult) setResult(savedResult);
-      if (typeof onSubmitted === 'function') onSubmitted(savedSession);
+      if (typeof onSubmitted === 'function') onSubmitted(savedSession, res.data?.sessions);
       notify(res.data?.message || (savedResult?.pass ? 'Assignment submitted. You passed.' : 'Assignment submitted.'));
     } catch (err) {
       const savedSession = err.response?.data?.data;
@@ -3301,6 +3328,11 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
         </div>
 
         <div className="session-modal__body">
+          {blocking && (
+            <div style={{ marginBottom: 14, padding: '12px 14px', borderRadius: 12, background: '#fff7ed', color: '#9a3412', fontSize: 14, fontWeight: 700, lineHeight: 1.45 }}>
+              {TOT_GATE_MESSAGE}
+            </div>
+          )}
           {history.length > 0 && (
             <div className="tot-assign__history">
               <strong>Previous results</strong>
@@ -3328,7 +3360,11 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
               </span>
               <em>{result.percentage}%</em>
               <strong>{result.pass ? 'You passed this assignment' : 'You did not pass this assignment'}</strong>
-              <p>Passing score is {result.passPercent || passPercent}%. Retake is not allowed.</p>
+              <p>
+                {result.pass
+                  ? 'You can open this session now.'
+                  : `Passing score is ${result.passPercent || passPercent}%. Submit again to clear this TOT.`}
+              </p>
             </div>
           ) : (
             <div className="tot-assign">
@@ -3448,6 +3484,8 @@ const SessionCard = ({
   onAssignmentSubmitted,
   onSessionDateChange,
   isCoordinatorPlan = false,
+  totPromptNonce = 0,
+  totPeers = [],
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState('details');
@@ -3461,6 +3499,10 @@ const SessionCard = ({
   const [sessionDateInput, setSessionDateInput] = useState('');
   const [sessionDateSaving, setSessionDateSaving] = useState(false);
   const activeSession = session || hydrateSession(DUMMY_SESSIONS[0], 0, basicDetails);
+  const totLocked = !sessionTotCleared(activeSession, totPeers);
+  useEffect(() => {
+    if (totLocked && totPromptNonce) setTotModalOpen(true);
+  }, [totLocked, totPromptNonce, activeSession.id]);
   const dateValueOf = (value) => {
     const raw = String(value?.sessionDate || '');
     if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
@@ -3784,12 +3826,33 @@ const SessionCard = ({
           notify={notify}
           token={token}
           backendUrl={backendUrl}
-          onSubmitted={onAssignmentSubmitted}
+          blocking={totLocked}
+          onSubmitted={(savedSession, linkedSessions) => {
+            if (typeof onAssignmentSubmitted === 'function') onAssignmentSubmitted(savedSession, linkedSessions);
+            const peers = [...(totPeers || []), ...(linkedSessions || [])];
+            if (sessionTotCleared(savedSession, peers)) setTotModalOpen(false);
+          }}
           onClose={() => setTotModalOpen(false)}
         />
       )}
 
-      {!collapsed && (
+      {!collapsed && totLocked && (
+        <div className="sc-body">
+          <div className="sc-evidence-empty">
+            <i className="fas fa-lock" />
+            <p>{TOT_GATE_MESSAGE}</p>
+            <button
+              type="button"
+              className="sc-btn sc-btn--primary"
+              onClick={() => setTotModalOpen(true)}
+            >
+              Clear TOT
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!collapsed && !totLocked && (
         <>
           <nav className="sc-tabs" aria-label="Session sections">
             <button
@@ -3930,6 +3993,7 @@ const TrainerModule = () => {
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
 
   const [selectedBooking, setSelectedBooking] = useState(null);
+  const [totPrompt, setTotPrompt] = useState({ id: '', nonce: 0 });
   // The session list shows only this date ('' = all dates). Defaults to today.
   const [selectedDate, setSelectedDate] = useState(() => localDateKey());
   const classDetailsRef = useRef(null);
@@ -3946,6 +4010,10 @@ const TrainerModule = () => {
     setSelectedSessionId(booking.sessionId);
     setQuickSearch('');
     setFilters((previous) => ({ ...previous, batch: booking.batchId, course: '', center: '' }));
+    const match = sessions.find((item) => String(item.id) === String(booking.sessionId));
+    if (match && !sessionTotCleared(match, sessions)) {
+      setTotPrompt({ id: String(match.id), nonce: Date.now() });
+    }
     reloadAssignedSessions();
   };
   useEffect(() => {
@@ -5230,6 +5298,12 @@ const TrainerModule = () => {
     }
   };
   const openAttendanceModal = async (session, view = 'summary') => {
+    if (session && !sessionTotCleared(session, sessions)) {
+      setTotPrompt({ id: String(session.id), nonce: Date.now() });
+      setSelectedSessionId(String(session.id));
+      notify(TOT_GATE_MESSAGE);
+      return;
+    }
     const meta = getSessionAttendanceMeta(session);
     if (!meta.countable && view === 'summary') {
       notify(meta.label || 'Attendance cannot be marked on Sunday.');
@@ -5677,6 +5751,12 @@ const TrainerModule = () => {
                             ? 'Mark all sessions of this date done'
                             : 'Mark this session done'}
                     onClick={() => {
+                      if (attendanceTargetSession && !sessionTotCleared(attendanceTargetSession, sessions)) {
+                        setTotPrompt({ id: String(attendanceTargetSession.id), nonce: Date.now() });
+                        setSelectedSessionId(String(attendanceTargetSession.id));
+                        notify(TOT_GATE_MESSAGE);
+                        return;
+                      }
                       if (!canMarkDaySessionDone) {
                         notify('Save attendance before marking this session done.');
                         return;
@@ -5745,15 +5825,19 @@ const TrainerModule = () => {
                           onEvidenceUpload={uploadEvidenceFile}
                           onEditSession={openEditSessionModal}
                           onOpenAttendance={openAttendanceModal}
-                          onAssignmentSubmitted={(savedSession) => {
-                            if (!savedSession?.id && !savedSession?._id) return;
-                            const sessionId = String(savedSession.id || savedSession._id);
-                            setSessions((prev) => prev.map((item) => (
-                              String(item.id) === sessionId
-                                ? { ...item, ...savedSession, id: sessionId }
-                                : item
-                            )));
+                          onAssignmentSubmitted={(savedSession, linkedSessions) => {
+                            const rows = (Array.isArray(linkedSessions) && linkedSessions.length)
+                              ? linkedSessions
+                              : [savedSession];
+                            const applyLinked = (prev) => prev.map((item) => {
+                              const match = rows.find((row) => String(row?.id || row?._id) === String(item.id));
+                              if (!match) return item;
+                              return { ...item, ...match, id: String(match.id || match._id) };
+                            });
+                            setSessions(applyLinked);
+                            setFilterPlanSessions(applyLinked);
                           }}
+                          totPeers={sessions}
                           onSessionDateChange={(updated) => {
                             const applyDate = (item) => (
                               String(item.id) === String(updated.id)
@@ -5764,6 +5848,7 @@ const TrainerModule = () => {
                             setFilterPlanSessions((prev) => prev.map(applyDate));
                           }}
                           isCoordinatorPlan={isCoordinatorPlanSession(session)}
+                          totPromptNonce={String(totPrompt.id) === String(session.id) ? totPrompt.nonce : 0}
                         />
                       ))}
                     </>

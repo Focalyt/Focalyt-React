@@ -284,10 +284,10 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       applicationQuery._candidate = { $in: matchingCandidates.map((candidate) => candidate._id) };
     }
 
-    const performanceStatuses = await CompanyStatus.find(CompanyStatus.visibleToCompany(company._id))
+    const performanceStatuses = CompanyStatus.collapseByTitle(await CompanyStatus.find(CompanyStatus.visibleToCompany(company._id))
       .sort({ index: 1, createdAt: 1 })
-      .select('title')
-      .lean();
+      .select('title company')
+      .lean());
     const performanceCounts = await AppliedJobs.aggregate([
       { $match: applicationQuery },
       ...withExistingCandidateStages,
@@ -297,11 +297,14 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     const performanceChips = performanceStatuses.map((status) => ({
       _id: String(status._id),
       title: status.title,
-      count: performanceCountByStatus.get(String(status._id)) || 0,
+      count: (status.matchIds || [status._id]).reduce((sum, id) => sum + (performanceCountByStatus.get(String(id)) || 0), 0),
     }));
     const performanceTotal = performanceCounts.reduce((sum, row) => sum + row.count, 0);
-    if (!performanceChips.some((chip) => chip._id === filters.status)) filters.status = '';
-    if (filters.status) applicationQuery.leadStatus = new mongoose.Types.ObjectId(filters.status);
+    const selectedStatus = performanceStatuses.find((status) => (status.matchIds || []).some((id) => String(id) === filters.status));
+    filters.status = selectedStatus ? String(selectedStatus._id) : '';
+    if (selectedStatus) {
+      applicationQuery.leadStatus = { $in: (selectedStatus.matchIds || [selectedStatus._id]).map((id) => new mongoose.Types.ObjectId(String(id))) };
+    }
 
     let populate = [
       {

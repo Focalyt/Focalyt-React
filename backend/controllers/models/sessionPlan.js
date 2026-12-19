@@ -147,6 +147,8 @@ const sessionPlanSchema = new Schema(
     preSessionRequirements: { type: [materialItemSchema], default: [] },
 
     includeTot: { type: Boolean, default: true },
+    sourceTot: { type: ObjectId, ref: 'CourseTot', default: null, index: true },
+    sourceTotName: { type: String, trim: true, default: '' },
     totUseSameTopics: { type: Boolean, default: true },
     totTopicCovered: { type: String, default: '' },
     totTrainingMethod: { type: String, default: '' },
