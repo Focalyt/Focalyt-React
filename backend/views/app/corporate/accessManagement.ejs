@@ -81,10 +81,10 @@
                       <td><%= user.createdAt ? moment(user.createdAt).format('DD/MM/YYYY') : '-' %></td>
                       <td>
                         <% if (canEditUsers) { %>
-                          <a class="btn btn-sm btn-outline-primary" href="/company/accessManagement/edit/<%= user._id %>">Edit</a>
+                          <a class="btn btn-sm btn-outline-primary" href="<%= process.env.MIPIE_BACKEND_URL || '' %>/company/accessManagement/edit/<%= user._id %>">Edit</a>
                         <% } %>
                         <% if (canDeleteUsers && !user.defaultAdmin) { %>
-                          <form method="POST" action="/company/accessManagement/delete/<%= user._id %>" style="display:inline" onsubmit="return confirm('Delete user <%= user.name %>?')">
+                          <form method="POST" action="<%= process.env.MIPIE_BACKEND_URL || '' %>/company/accessManagement/delete/<%= user._id %>" style="display:inline" onsubmit="return confirm('Delete user <%= user.name %>?')">
                             <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
                           </form>
                         <% } %>
@@ -104,7 +104,7 @@
   <div class="modal fade" id="addUserModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable" role="document">
       <div class="modal-content">
-        <form method="POST" action="/company/accessManagement/add">
+        <form method="POST" action="<%= process.env.MIPIE_BACKEND_URL || '' %>/company/accessManagement/add">
           <div class="modal-header" style="background:#fff !important">
             <h4 class="modal-title mb-0">👤 Add New User</h4>
             <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>

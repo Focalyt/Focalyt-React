@@ -12,10 +12,10 @@
         </div>
         <% if (error) { %><div class="alert alert-danger"><%= error %></div><% } %>
         <section class="card recruiter-panel">
-          <form method="POST" action="/company/accessManagement/update/<%= editUser._id %>">
+          <form method="POST" action="<%= process.env.MIPIE_BACKEND_URL || '' %>/company/accessManagement/update/<%= editUser._id %>">
             <% include ./partials/accessManagementForm %>
             <div class="mt-3 d-flex justify-content-end" style="gap:8px">
-              <a class="btn btn-secondary" href="/company/accessManagement">Cancel</a>
+              <a class="btn btn-secondary" href="<%= process.env.MIPIE_BACKEND_URL || '' %>/company/accessManagement">Cancel</a>
               <button type="submit" class="btn" style="background:#28a745 !important;border-color:#28a745 !important;color:#fff !important">✅ Update User</button>
             </div>
           </form>
