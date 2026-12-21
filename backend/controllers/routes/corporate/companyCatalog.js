@@ -22,16 +22,13 @@ function cleanText(value, max) {
   return String(value || '').trim().slice(0, max);
 }
 
-async function nextIndex(Model, companyId) {
-  const latest = await Model.findOne({ company: companyId }).sort('-index').select('index').lean();
-  return latest ? Number(latest.index) + 1 : 0;
-}
-
 router.get('/milestone', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);
     if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
-    const milestones = await CompanyMilestone.find({ company: company._id }).sort({ index: 1, createdAt: 1 }).lean();
+    const milestones = CompanyMilestone.collapseByTitle(
+      await CompanyMilestone.find(CompanyMilestone.visibleToCompany(company._id)).sort({ index: 1, createdAt: 1 }).lean()
+    );
     return res.render(`${req.vPath}/app/corporate/milestone`, {
       menu: 'milestone',
       company,
@@ -46,28 +43,7 @@ router.get('/milestone', isCompany, async (req, res) => {
 });
 
 router.post('/milestone', isCompany, async (req, res) => {
-  try {
-    const company = await loadCompany(req);
-    if (!company) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/login`);
-    const title = cleanText(req.body.title, 80);
-    const description = cleanText(req.body.description, 300);
-    if (!title) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Milestone name is required`);
-    const duplicate = await CompanyMilestone.findOne({
-      company: company._id,
-      title: new RegExp(`^${escapeRegex(title)}$`, 'i'),
-    }).select('_id');
-    if (duplicate) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=A milestone with this name already exists`);
-    await CompanyMilestone.create({
-      title,
-      description,
-      index: await nextIndex(CompanyMilestone, company._id),
-      company: company._id,
-    });
-    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?notice=Milestone created`);
-  } catch (error) {
-    console.error(error);
-    return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Unable to create milestone`);
-  }
+  return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/milestone?error=Milestones are assigned by admin`);
 });
 
 router.post('/milestone/:id', isCompany, async (req, res) => {
@@ -116,7 +92,8 @@ router.get('/status', isCompany, async (req, res) => {
     const [statuses, milestones] = await Promise.all([
       CompanyStatus.find(CompanyStatus.visibleToCompany(company._id)).populate('milestone', 'title').sort({ index: 1, createdAt: 1 }).lean()
         .then((rows) => CompanyStatus.collapseByTitle(rows)),
-      CompanyMilestone.find({ company: company._id }).sort({ index: 1, title: 1 }).select('title').lean(),
+      CompanyMilestone.find(CompanyMilestone.visibleToCompany(company._id)).sort({ index: 1, title: 1 }).select('title company').lean()
+        .then((rows) => CompanyMilestone.collapseByTitle(rows)),
     ]);
     return res.render(`${req.vPath}/app/corporate/status`, {
       menu: 'status',
@@ -178,7 +155,7 @@ router.post('/status/:id', isCompany, async (req, res) => {
     }).select('_id');
     if (duplicate) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=A status with this name already exists`);
     if (milestoneId) {
-      const milestone = await CompanyMilestone.findOne({ _id: milestoneId, company: company._id }).select('_id');
+      const milestone = await CompanyMilestone.findOne({ _id: milestoneId, ...CompanyMilestone.visibleToCompany(company._id) }).select('_id');
       if (!milestone) return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/status?error=Choose a milestone from your list`);
     }
     const status = await CompanyStatus.findOne({ _id: req.params.id, company: company._id });
