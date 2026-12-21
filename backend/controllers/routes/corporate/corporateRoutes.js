@@ -40,6 +40,29 @@ const users = require("../../models/users");
 const multer = require('multer');
 const templates = require("../../models/templates")
 const CompanyStatus = require("../../models/companyStatus")
+const CompanyMilestone = require("../../models/companyMilestone")
+
+const leadMilestonePerformance = (plain, statusDoc) => {
+  const milestoneDoc = plain.leadMilestone && plain.leadMilestone.title ? plain.leadMilestone : null;
+  if (milestoneDoc) {
+    const sub = plain.leadSubmilestone
+      ? (milestoneDoc.submilestones || []).find((item) => String(item._id) === String(plain.leadSubmilestone))
+      : null;
+    return {
+      milestoneId: String(milestoneDoc._id),
+      milestone: milestoneDoc.title,
+      subMilestoneId: sub ? String(sub._id) : '',
+      subMilestone: sub ? sub.title : '',
+    };
+  }
+  const linked = statusDoc && statusDoc.milestone && statusDoc.milestone.title ? statusDoc.milestone : null;
+  return {
+    milestoneId: linked && linked._id ? String(linked._id) : '',
+    milestone: linked ? linked.title : '',
+    subMilestoneId: '',
+    subMilestone: '',
+  };
+};
 const {
   bucketName,
   msg91ShortlistedTemplate,
@@ -101,7 +124,10 @@ const buildJobApplicationTab = (application, companyFallbackName = '') => {
     aiStatus: 'N/A',
     subStatusId: '',
     subStatus: 'N/A',
+    milestoneId: '',
     milestone: '',
+    subMilestoneId: '',
+    subMilestone: '',
   };
   return {
     id: plain?._id ? String(plain._id) : '',
@@ -112,6 +138,22 @@ const buildJobApplicationTab = (application, companyFallbackName = '') => {
     tooltip: [displayCompanyName, jobTitle].filter(Boolean).join(' · ') || label,
     performance,
     companyFollowups: Array.isArray(plain.companyFollowups) ? plain.companyFollowups : [],
+  };
+};
+
+const companyFollowupMatch = (type, bucket, now = new Date()) => {
+  const typeValue = type === 'visit' ? 'Visit' : 'Call';
+  if (bucket === 'done') {
+    return { companyFollowups: { $elemMatch: { type: typeValue, status: 'done' } } };
+  }
+  if (bucket === 'planned') {
+    return { companyFollowups: { $elemMatch: { type: typeValue, status: 'planned', followupDate: { $gte: now } } } };
+  }
+  return {
+    $or: [
+      { companyFollowups: { $elemMatch: { type: typeValue, status: 'missed' } } },
+      { companyFollowups: { $elemMatch: { type: typeValue, status: 'planned', followupDate: { $lt: now } } } },
+    ],
   };
 };
 
@@ -236,7 +278,14 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       from: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || '')) ? String(req.query.from) : '',
       to: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || '')) ? String(req.query.to) : '',
       status: mongoose.Types.ObjectId.isValid(req.query.status) ? String(req.query.status) : '',
+      milestone: mongoose.Types.ObjectId.isValid(req.query.milestone) ? String(req.query.milestone) : '',
+      followupType: ['call', 'visit'].includes(String(req.query.followupType || '').toLowerCase()) ? String(req.query.followupType).toLowerCase() : '',
+      followupBucket: ['done', 'planned', 'missed'].includes(String(req.query.followupBucket || '').toLowerCase()) ? String(req.query.followupBucket).toLowerCase() : '',
     };
+    if (!filters.followupType || !filters.followupBucket) {
+      filters.followupType = '';
+      filters.followupBucket = '';
+    }
 
     const applicationQuery = { _company: company._id, isDeleted: false };
     // Aggregate $match does not cast strings → ObjectIds (unlike Model.find).
@@ -302,8 +351,102 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     const performanceTotal = performanceCounts.reduce((sum, row) => sum + row.count, 0);
     const selectedStatus = performanceStatuses.find((status) => (status.matchIds || []).some((id) => String(id) === filters.status));
     filters.status = selectedStatus ? String(selectedStatus._id) : '';
+
+    const milestoneRows = CompanyMilestone.collapseByTitle(await CompanyMilestone.find(CompanyMilestone.visibleToCompany(company._id))
+      .sort({ index: 1, createdAt: 1 })
+      .select('title company')
+      .lean());
+    const milestoneCounts = await AppliedJobs.aggregate([
+      { $match: applicationQuery },
+      ...withExistingCandidateStages,
+      {
+        $lookup: {
+          from: 'companystatuses',
+          localField: 'leadStatus',
+          foreignField: '_id',
+          as: 'statusDoc',
+        },
+      },
+      {
+        $addFields: {
+          effectiveMilestone: {
+            $ifNull: ['$leadMilestone', { $arrayElemAt: ['$statusDoc.milestone', 0] }],
+          },
+        },
+      },
+      { $group: { _id: '$effectiveMilestone', count: { $sum: 1 } } },
+    ]);
+    const milestoneCountById = new Map(milestoneCounts.map((row) => [String(row._id), row.count]));
+    const milestoneChips = milestoneRows.map((milestone) => ({
+      _id: String(milestone._id),
+      title: milestone.title,
+      count: (milestone.matchIds || [milestone._id]).reduce((sum, id) => sum + (milestoneCountById.get(String(id)) || 0), 0),
+    }));
+    const milestoneTotal = performanceTotal;
+    const selectedMilestone = milestoneRows.find((milestone) => (milestone.matchIds || []).some((id) => String(id) === filters.milestone));
+    filters.milestone = selectedMilestone ? String(selectedMilestone._id) : '';
+
+    const followupNow = new Date();
+    const followupCountRows = await AppliedJobs.aggregate([
+      { $match: applicationQuery },
+      ...withExistingCandidateStages,
+      { $unwind: '$companyFollowups' },
+      {
+        $addFields: {
+          followupKind: {
+            $cond: [
+              { $eq: [{ $toLower: { $ifNull: ['$companyFollowups.type', 'Call'] } }, 'visit'] },
+              'visit',
+              'call',
+            ],
+          },
+          followupBucket: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$companyFollowups.status', 'planned'] },
+                  { $lt: ['$companyFollowups.followupDate', followupNow] },
+                ],
+              },
+              'missed',
+              { $toLower: { $ifNull: ['$companyFollowups.status', ''] } },
+            ],
+          },
+        },
+      },
+      { $group: { _id: { type: '$followupKind', bucket: '$followupBucket' }, count: { $sum: 1 } } },
+    ]);
+    const followupDashCounts = {
+      call: { done: 0, planned: 0, missed: 0 },
+      visit: { done: 0, planned: 0, missed: 0 },
+    };
+    followupCountRows.forEach((row) => {
+      const type = row?._id?.type === 'visit' ? 'visit' : 'call';
+      const bucket = String(row?._id?.bucket || '');
+      if (followupDashCounts[type][bucket] != null) followupDashCounts[type][bucket] += Number(row.count) || 0;
+    });
+
     if (selectedStatus) {
       applicationQuery.leadStatus = { $in: (selectedStatus.matchIds || [selectedStatus._id]).map((id) => new mongoose.Types.ObjectId(String(id))) };
+    }
+    if (selectedMilestone) {
+      const milestoneIds = (selectedMilestone.matchIds || [selectedMilestone._id]).map((id) => new mongoose.Types.ObjectId(String(id)));
+      const linkedStatusIds = (await CompanyStatus.find({ milestone: { $in: milestoneIds } }).select('_id').lean()).map((status) => status._id);
+      applicationQuery.$and = [
+        ...(applicationQuery.$and || []),
+        {
+          $or: [
+            { leadMilestone: { $in: milestoneIds } },
+            { leadMilestone: null, leadStatus: { $in: linkedStatusIds } },
+          ],
+        },
+      ];
+    }
+    if (filters.followupType && filters.followupBucket) {
+      applicationQuery.$and = [
+        ...(applicationQuery.$and || []),
+        companyFollowupMatch(filters.followupType, filters.followupBucket, followupNow),
+      ];
     }
 
     let populate = [
@@ -326,6 +469,11 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
         select: 'title milestone substatuses',
         model: 'CompanyStatus',
         populate: { path: 'milestone', select: 'title', model: 'CompanyMilestone' },
+      },
+      {
+        path: 'leadMilestone',
+        select: 'title submilestones',
+        model: 'CompanyMilestone',
       }
     ];
 
@@ -419,7 +567,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
           aiStatus: 'N/A',
           subStatusId: subStatus ? String(subStatus._id) : '',
           subStatus: subStatus ? subStatus.title : 'N/A',
-          milestone: statusDoc && statusDoc.milestone && statusDoc.milestone.title ? statusDoc.milestone.title : '',
+          ...leadMilestonePerformance(plain, statusDoc),
         },
       };
     });
@@ -442,6 +590,9 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       filters,
       performanceChips,
       performanceTotal,
+      milestoneChips,
+      milestoneTotal,
+      followupDashCounts,
       page,
       perPage,
       totalPages,
@@ -2978,6 +3129,11 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
         select: 'title milestone substatuses',
         model: 'CompanyStatus',
         populate: { path: 'milestone', select: 'title', model: 'CompanyMilestone' },
+      },
+      {
+        path: 'leadMilestone',
+        select: 'title submilestones',
+        model: 'CompanyMilestone',
       }
     ];
 
@@ -3054,7 +3210,7 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
             aiStatus: 'N/A',
             subStatusId: subStatus ? String(subStatus._id) : '',
             subStatus: subStatus ? subStatus.title : 'N/A',
-            milestone: statusDoc && statusDoc.milestone && statusDoc.milestone.title ? statusDoc.milestone.title : '',
+            ...leadMilestonePerformance(plain, statusDoc),
           },
         };
       })

@@ -51,6 +51,7 @@
                                     jobTitle: application._job?.title || 'Job unavailable',
                                     companyName: application.companyName || application._job?.displayCompanyName || company.name,
                                     companyNames: application.jobLabels || [],
+                                    performance: application.performance,
                                     jobApplications: application.jobApplications || [],
                                     contextTitle: 'Application', dateLabel: 'Applied on', date: moment(application.createdAt).utcOffset('+05:30').format('DD MMM YYYY'),
                                     resumeUrl: application.personalInfo?.focalytProfile, applied: true
@@ -323,14 +324,10 @@
               flex-wrap: nowrap;
               overflow-x: hidden;
             }
-            #table-body .company-student-pair .company-student-performance {
-              flex: 1 1 54% !important;
-              max-width: 54%;
-              min-width: 0 !important;
-            }
-            #table-body .company-student-pair .company-student-status {
-              flex: 1 1 46% !important;
-              max-width: 46%;
+            #table-body .company-student-pair .company-student-performance,
+            #table-body .company-student-pair .company-student-milestone {
+              flex: 1 1 50% !important;
+              max-width: 50%;
               min-width: 0 !important;
             }
             #table-body .company-followup-panel {

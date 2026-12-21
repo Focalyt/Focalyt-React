@@ -18,7 +18,7 @@ const { CandidateValidators } = require('../../helpers/validators')
 const { updateSpreadSheetValues } = require("./services/googleservice")
 const { candidateProfileCashBack, candidateVideoCashBack, candidateApplyCashBack, checkCandidateCashBack, candidateReferalCashBack } = require('./services/cashback')
 const { qualificationEligibilityMessage } = require('../../../helpers/qualificationEligibility');
-const { getDefaultCompanyLeadStatus } = require('../corporate/companyLeadDefaults');
+const { getDefaultCompanyLeadStatus, getDefaultCompanyLeadMilestone } = require('../corporate/companyLeadDefaults');
 
 const chatRoutes = express.Router();
 const commonRoutes = express.Router();
@@ -244,8 +244,11 @@ commonRoutes.post("/applyjob/:id", async (req, res) => {
 			data["_candidate"] = candidate._id;
 			data["_company"] = vacancy._company;
 			const defaultLead = await getDefaultCompanyLeadStatus(vacancy._company);
+			const defaultMilestone = await getDefaultCompanyLeadMilestone(vacancy._company);
 			if (defaultLead.leadStatus) data.leadStatus = defaultLead.leadStatus;
 			if (defaultLead.leadSubstatus) data.leadSubstatus = defaultLead.leadSubstatus;
+			if (defaultMilestone.leadMilestone) data.leadMilestone = defaultMilestone.leadMilestone;
+			if (defaultMilestone.leadSubmilestone) data.leadSubmilestone = defaultMilestone.leadSubmilestone;
 
 			const appliedData = await AppliedJobs.create(data);
 

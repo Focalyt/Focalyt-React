@@ -1,4 +1,5 @@
 const CompanyStatus = require('../../models/companyStatus');
+const CompanyMilestone = require('../../models/companyMilestone');
 
 
 async function getDefaultCompanyLeadStatus(companyId) {
@@ -36,6 +37,19 @@ async function getDefaultCompanyLeadStatus(companyId) {
   };
 }
 
+async function getDefaultCompanyLeadMilestone(companyId) {
+  if (!companyId) return { leadMilestone: null, leadSubmilestone: null };
+  const first = await CompanyMilestone.findOne(CompanyMilestone.visibleToCompany(companyId))
+    .sort({ index: 1, createdAt: 1 })
+    .select('_id submilestones')
+    .lean();
+  if (!first) return { leadMilestone: null, leadSubmilestone: null };
+  return {
+    leadMilestone: first._id,
+    leadSubmilestone: first.submilestones?.[0]?._id || null,
+  };
+}
+
 async function clearCompanyDefaultSubstatuses(companyId) {
   const statuses = await CompanyStatus.find({ company: companyId });
   await Promise.all(statuses.map((status) => {
@@ -52,5 +66,6 @@ async function clearCompanyDefaultSubstatuses(companyId) {
 
 module.exports = {
   getDefaultCompanyLeadStatus,
+  getDefaultCompanyLeadMilestone,
   clearCompanyDefaultSubstatuses,
 };

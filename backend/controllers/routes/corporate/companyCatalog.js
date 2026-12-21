@@ -270,6 +270,59 @@ router.post('/status/:id/delete', isCompany, async (req, res) => {
   }
 });
 
+router.get('/lead-milestones', isCompany, async (req, res) => {
+  try {
+    const company = await loadCompany(req);
+    if (!company) return res.status(401).json({ message: 'Please sign in again.' });
+    const rows = CompanyMilestone.collapseByTitle(
+      await CompanyMilestone.find(CompanyMilestone.visibleToCompany(company._id)).sort({ index: 1, createdAt: 1 }).select('title submilestones company').lean()
+    );
+    return res.json({
+      milestones: rows.map((milestone) => ({
+        _id: String(milestone._id),
+        title: milestone.title,
+        submilestones: (milestone.submilestones || []).map((item) => ({
+          _id: String(item._id),
+          title: item.title,
+        })),
+      })),
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to load milestones.' });
+  }
+});
+
+router.post('/application/:id/lead-milestone', isCompany, async (req, res) => {
+  try {
+    const company = await loadCompany(req);
+    if (!company || !mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ message: 'Application not found.' });
+    }
+    const milestoneId = String(req.body.milestoneId || '');
+    const subMilestoneId = String(req.body.subMilestoneId || '');
+    if (!mongoose.Types.ObjectId.isValid(milestoneId)) return res.status(400).json({ message: 'Please select a milestone.' });
+    const milestone = await CompanyMilestone.findOne({ _id: milestoneId, ...CompanyMilestone.visibleToCompany(company._id) });
+    if (!milestone) return res.status(404).json({ message: 'Selected milestone no longer exists.' });
+    const submilestone = subMilestoneId ? milestone.submilestones.id(subMilestoneId) : null;
+    if (subMilestoneId && !submilestone) return res.status(400).json({ message: 'Selected sub-milestone does not belong to this milestone.' });
+    if (!submilestone && milestone.submilestones.length) return res.status(400).json({ message: 'Please select a sub-milestone.' });
+    const application = await AppliedJobs.findOne({ _id: req.params.id, _company: company._id, isDeleted: { $ne: true } });
+    if (!application) return res.status(404).json({ message: 'Application not found.' });
+    application.leadMilestone = milestone._id;
+    application.leadSubmilestone = submilestone ? submilestone._id : null;
+    application.logs.push({
+      user: req.companyUser,
+      action: `Milestone changed to ${milestone.title}${submilestone ? ' / ' + submilestone.title : ''}`,
+    });
+    await application.save();
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to update milestone.' });
+  }
+});
+
 router.get('/lead-statuses', isCompany, async (req, res) => {
   try {
     const company = await loadCompany(req);

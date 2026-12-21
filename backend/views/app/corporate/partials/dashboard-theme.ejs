@@ -12,35 +12,50 @@ html body.recruiter-dashboard:has(.recruiter-sidebar) {
   --dashboard-shadow: 0 6px 18px #43216c0d;
 }
 body.recruiter-dashboard:has(.recruiter-sidebar) .app-content.content {
-  padding: 24px clamp(14px, 2vw, 30px) 40px !important;
+  padding: 12px clamp(12px, 1.6vw, 22px) 28px !important;
 }
 .recruiter-dashboard .corp-app-filter {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
+  gap: 10px;
   min-width: 0;
   container-type: inline-size;
 }
 html body.recruiter-dashboard .corp-app-filter :where(.corp-app-filter__bar, .corp-perf, .recruiter-empty) {
   background: linear-gradient(115deg, #fff, #faf8fd);
   border: 1px solid var(--recruiter-line);
-  border-radius: 16px;
-  padding: 16px 20px;
+  border-radius: 14px;
+  padding: 10px 14px;
   box-shadow: var(--dashboard-shadow);
 }
 .corp-app-filter__bar {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 8px;
   margin: 0;
 }
-.corp-app-filter__title-row,
-.recruiter-dashboard .corp-perf__label {
+.corp-app-filter__title-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 0 0 12px;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+html body.recruiter-dashboard .corp-app-filter .corp-perf {
+  position: relative;
+  overflow: visible;
+  padding-top: 14px;
+}
+.recruiter-dashboard .corp-perf__label {
+  position: absolute;
+  top: -6px;
+  left: 14px;
+  z-index: 2;
+  display: block;
+  margin: 0;
+  padding: 0 6px;
+  background: #fff;
+  color: var(--recruiter-ink);
 }
 .recruiter-dashboard .corp-app-filter__title-row h2 {
   display: flex;
@@ -56,9 +71,9 @@ html body.recruiter-dashboard .corp-app-filter :where(.corp-app-filter__bar, .co
 .corp-perf__label i {
   display: inline-grid;
   place-items: center;
-  flex: 0 0 29px;
-  height: 29px;
-  border-radius: 8px;
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 7px;
   color: #b61a63;
   background: #fae7f3;
 }
@@ -66,16 +81,15 @@ html body.recruiter-dashboard .corp-app-filter :where(.corp-app-filter__bar, .co
 .corp-app-filter__viewall { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .corp-app-filter__pills,
 .corp-app-filter__presets,
-.corp-perf__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.corp-app-filter__presets { width: 100%; }
+.corp-perf__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .corp-app-filter__pill,
 .corp-perf__chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 34px;
-  padding: 6px 14px;
+  min-height: 28px;
+  padding: 4px 12px;
   border: 1px solid var(--recruiter-line);
   border-radius: 999px;
   font-size: 12px;
@@ -96,6 +110,70 @@ html body.recruiter-dashboard .corp-perf__chip.is-active {
 }
 html body.recruiter-dashboard .corp-app-filter__pill--clear { color: var(--recruiter-blue-hover); }
 html body.recruiter-dashboard .corp-app-filter__pill--clear:hover { color: white; }
+.corp-followup-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 250px));
+  gap: 10px 12px;
+  margin-top: 4px;
+  overflow: visible;
+}
+html body.recruiter-dashboard .corp-app-filter .corp-followup {
+  position: relative;
+  overflow: visible;
+  padding-top: 14px;
+}
+.corp-followup__label {
+  position: absolute;
+  top: -6px;
+  left: 14px;
+  z-index: 2;
+  margin: 0;
+  padding: 0 6px;
+  background: #fff;
+  color: var(--recruiter-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.corp-followup__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.corp-followup__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  min-height: 52px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  cursor: pointer;
+}
+.corp-followup__card span {
+  width: 100%;
+  padding-bottom: 3px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.95);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+}
+.corp-followup__card strong { font-size: 15px; font-weight: 900; line-height: 1.1; }
+.corp-followup__card--call.corp-followup__card--done { background: #12b3ff; }
+.corp-followup__card--call.corp-followup__card--planned { background: #f59e0b; }
+.corp-followup__card--call.corp-followup__card--missed,
+.corp-followup__card--visit.corp-followup__card--missed { background: #7c3d14; }
+.corp-followup__card--visit.corp-followup__card--done,
+.corp-followup__card--visit.corp-followup__card--planned { background: #4b5563; }
+.corp-followup__card.is-active {
+  outline: 3px solid #20163d;
+  outline-offset: 2px;
+}
 .corp-app-filter__range { position: relative; }
 .corp-app-filter__dropdown {
   position: absolute;
@@ -123,7 +201,7 @@ body.recruiter-dashboard .corp-app-filter__dates label {
 .corp-app-filter__item select {
   width: 100%;
   min-width: 0;
-  min-height: 36px;
+  min-height: 32px;
   border: 1px solid var(--recruiter-line);
   border-radius: 9px;
   padding: 5px 8px;
@@ -146,10 +224,10 @@ body.recruiter-dashboard .corp-app-filter__dates label {
 .corp-app-filter__dropdowns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
   align-self: center;
 }
-.corp-app-filter__item { display: grid; gap: 6px; min-width: 0; }
+.corp-app-filter__item { display: grid; gap: 4px; min-width: 0; }
 html body.recruiter-dashboard .corp-app-filter__label {
   margin: 0;
   color: var(--recruiter-ink);
@@ -185,7 +263,7 @@ html body.recruiter-dashboard .corp-app-pagination .page-item.active .page-link 
 }
 
 /* Keep the shared candidate controls and their existing type scale. */
-.recruiter-dashboard .company-student-list { padding: 0; min-width: 0; gap: 14px; }
+.recruiter-dashboard .company-student-list { padding: 0; min-width: 0; gap: 10px; }
 html body.recruiter-dashboard .company-student-list .company-student-card {
   background: linear-gradient(115deg, #fff, #faf8fd);
   box-shadow: var(--dashboard-shadow);
@@ -262,8 +340,10 @@ html body.recruiter-dashboard .company-student-list [data-followup-type="Visit"]
 .recruiter-dashboard :is(.dashboard-card-toggle, .dashboard-card-actions, .dashboard-card-views) { display: none; }
 @media (max-width: 767px) {
   body.recruiter-dashboard:has(.recruiter-sidebar) .app-content.content { padding: 12px 10px 30px !important; }
-  html body.recruiter-dashboard .corp-app-filter :where(.corp-app-filter__bar, .corp-perf) { padding: 12px; }
-  .recruiter-dashboard .corp-app-filter { gap: 12px; }
+  html body.recruiter-dashboard .corp-app-filter :where(.corp-app-filter__bar, .corp-perf) { padding: 10px 12px; }
+  html body.recruiter-dashboard .corp-app-filter .corp-perf { padding-top: 14px; }
+  .corp-followup-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .recruiter-dashboard .corp-app-filter { gap: 10px; }
   .recruiter-dashboard .corp-app-filter__toggle { display: flex; justify-content: space-between; min-height: 44px; }
   .recruiter-dashboard .corp-app-filter__toggle .icon-chevron-down { margin-inline-start: auto; }
   .corp-app-filter__toggle[aria-expanded="false"] + .corp-app-filter__dropdowns { display: none; }
@@ -315,7 +395,8 @@ html body.recruiter-dashboard .company-student-list [data-followup-type="Visit"]
     overflow: visible;
   }
   html body.recruiter-dashboard .company-student-list .company-student-pair .company-student-panel { min-width: 0; padding: 8px; }
-  .recruiter-dashboard .company-student-performance .company-student-kv { padding-right: 0; }
+  .recruiter-dashboard .company-student-performance .company-student-kv,
+  .recruiter-dashboard .company-student-milestone .company-student-kv { padding-right: 0; }
   .recruiter-dashboard .company-followup-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .recruiter-dashboard .company-followup-stat--missed { grid-column: auto; }
   .recruiter-dashboard .company-followup-next-copy { flex-direction: column; align-items: flex-start; }

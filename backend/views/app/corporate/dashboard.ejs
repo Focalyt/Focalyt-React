@@ -9,6 +9,9 @@
           <form class="corp-app-filter__bar" id="corpAppFilters" method="GET" action="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">
             <input type="hidden" name="date" id="corpDate" value="<%= filters.date %>">
             <input type="hidden" name="status" id="corpStatus" value="<%= filters.status %>">
+            <input type="hidden" name="milestone" id="corpMilestone" value="<%= filters.milestone %>">
+            <input type="hidden" name="followupType" id="corpFollowupType" value="<%= filters.followupType %>">
+            <input type="hidden" name="followupBucket" id="corpFollowupBucket" value="<%= filters.followupBucket %>">
             <div class="corp-app-filter__lead">
               <div class="corp-app-filter__title-row">
                 <h2 id="recent-applications-heading"><i class="feather icon-file-text" aria-hidden="true"></i> Recent applications</h2>
@@ -40,7 +43,7 @@
                     <button type="submit" class="corp-app-filter__apply" onclick="document.getElementById('corpDate').value='custom'">Apply</button>
                   </div>
                 </div>
-                <% if (filters.date || filters.qualification || filters.experience || filters.job || filters.status) { %>
+                <% if (filters.date || filters.qualification || filters.experience || filters.job || filters.status || filters.milestone || filters.followupType) { %>
                   <a class="corp-app-filter__pill corp-app-filter__pill--clear" href="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">Clear</a>
                 <% } %>
               </div>
@@ -80,7 +83,7 @@
             </div>
           </form>
           <section class="corp-perf" aria-label="Performance">
-            <h2 class="corp-perf__label"><i class="feather icon-bar-chart-2" aria-hidden="true"></i> Performance</h2>
+            <h2 class="corp-perf__label">Performance</h2>
             <div class="corp-perf__chips">
               <button type="button" class="corp-perf__chip<%= filters.status ? '' : ' is-active' %>" data-status="" aria-pressed="<%= !filters.status %>">All (<%= performanceTotal || 0 %>)</button>
               <% (performanceChips || []).forEach(function(chip) { %>
@@ -92,6 +95,43 @@
               <% } %>
             </div>
           </section>
+          <section class="corp-perf" aria-label="Milestone">
+            <h2 class="corp-perf__label">Milestone</h2>
+            <div class="corp-perf__chips">
+              <button type="button" class="corp-perf__chip<%= filters.milestone ? '' : ' is-active' %>" data-milestone="" aria-pressed="<%= !filters.milestone %>">All (<%= milestoneTotal || 0 %>)</button>
+              <% (milestoneChips || []).forEach(function(chip) { %>
+                <% const chipTitle = String(chip.title || 'Milestone'); %>
+                <button type="button" class="corp-perf__chip<%= filters.milestone === chip._id ? ' is-active' : '' %>" data-milestone="<%= chip._id %>" aria-pressed="<%= filters.milestone === chip._id %>"><%= chipTitle %> (<%= chip.count || 0 %>)</button>
+              <% }); %>
+              <% if (!(milestoneChips || []).length) { %>
+                <span class="corp-perf__empty">No milestones yet. Ask admin to assign them.</span>
+              <% } %>
+            </div>
+          </section>
+          <div class="corp-followup-row">
+            <% [
+              { type: 'call', label: 'Followup Calling', icon: 'icon-phone', counts: (followupDashCounts && followupDashCounts.call) || {} },
+              { type: 'visit', label: 'Interview follow-up', icon: 'icon-user-check', counts: (followupDashCounts && followupDashCounts.visit) || {} }
+            ].forEach(function(group) { %>
+              <section class="corp-perf corp-followup" aria-label="<%= group.label %>">
+                <h2 class="corp-followup__label"><%= group.label %></h2>
+                <div class="corp-followup__cards">
+                  <% [
+                    ['done', 'Done'],
+                    ['planned', 'Planned'],
+                    ['missed', 'Missed']
+                  ].forEach(function(item) {
+                    const selected = filters.followupType === group.type && filters.followupBucket === item[0];
+                  %>
+                    <button type="button" class="corp-followup__card corp-followup__card--<%= group.type %> corp-followup__card--<%= item[0] %><%= selected ? ' is-active' : '' %>" data-followup-type="<%= group.type %>" data-followup-bucket="<%= item[0] %>" aria-pressed="<%= selected %>">
+                      <span><%= item[1] %></span>
+                      <strong><%= String(group.counts[item[0]] || 0).padStart(2, '0') %></strong>
+                    </button>
+                  <% }); %>
+                </div>
+              </section>
+            <% }); %>
+          </div>
           <script type="application/json" id="corp-hiring-options"><%- JSON.stringify({
             jobs: (jobs || []).map(function (job) { return { id: String(job._id), title: job.label || job.title || 'Job' }; }),
             people: (company.companyExecutives || []).map(function (person) { return { id: String(person._id), name: person.name || 'Executive' }; })
@@ -185,10 +225,30 @@
             var form = document.getElementById('corpAppFilters');
             var dateInput = document.getElementById('corpDate');
             var statusInput = document.getElementById('corpStatus');
-            document.querySelectorAll('.corp-perf__chip').forEach(function (button) {
+            var milestoneInput = document.getElementById('corpMilestone');
+            var followupTypeInput = document.getElementById('corpFollowupType');
+            var followupBucketInput = document.getElementById('corpFollowupBucket');
+            document.querySelectorAll('.corp-perf__chip[data-status]').forEach(function (button) {
               button.addEventListener('click', function () {
                 var next = button.getAttribute('data-status') || '';
                 statusInput.value = statusInput.value === next ? '' : next;
+                form.submit();
+              });
+            });
+            document.querySelectorAll('.corp-perf__chip[data-milestone]').forEach(function (button) {
+              button.addEventListener('click', function () {
+                var next = button.getAttribute('data-milestone') || '';
+                milestoneInput.value = milestoneInput.value === next ? '' : next;
+                form.submit();
+              });
+            });
+            document.querySelectorAll('.corp-followup__card').forEach(function (button) {
+              button.addEventListener('click', function () {
+                var nextType = button.getAttribute('data-followup-type') || '';
+                var nextBucket = button.getAttribute('data-followup-bucket') || '';
+                var same = followupTypeInput.value === nextType && followupBucketInput.value === nextBucket;
+                followupTypeInput.value = same ? '' : nextType;
+                followupBucketInput.value = same ? '' : nextBucket;
                 form.submit();
               });
             });

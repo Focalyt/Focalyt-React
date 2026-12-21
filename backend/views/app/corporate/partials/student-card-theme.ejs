@@ -63,6 +63,7 @@ body:has(.recruiter-sidebar) .company-student-panel h3 { margin: 0 0 3px; font-s
 .company-student-panel h3 i { color: #2563eb; }
 .company-student-performance { border-top: 3px solid #3b82f6; flex: 3 1 0; min-width: 0; }
 .company-student-performance h3 .company-student-icon { margin-left: auto; width: 22px; height: 22px; flex-shrink: 0; }
+.company-student-milestone { border-top: 3px solid #3b82f6; flex: 3 1 0; min-width: 0; }
 .company-student-kv { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; }
 .company-student-kv > span { color: #64748b; }
 .company-student-kv > strong, .company-student-kv-pill { flex: 1; min-width: 0; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 10px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; font-weight: 700; }
@@ -366,9 +367,12 @@ body:has(.recruiter-sidebar) .company-followup-panel--empty h3,
   .company-student-panel-edit { right: 8px; bottom: 8px; }
   .company-student-performance { padding-bottom: 18px; }
   .company-student-performance .company-student-kv { padding-right: 16px; }
+  .company-student-milestone { padding-bottom: 18px; }
+  .company-student-milestone .company-student-kv { padding-right: 16px; }
   .company-student-approval-edit { top: auto; right: auto; bottom: 8px; left: 8px; }
   .company-student-status { padding-bottom: 22px; }
-  .company-student-pair .company-student-performance { flex-basis: 210px; min-width: 210px; }
+  .company-student-pair .company-student-performance,
+  .company-student-pair .company-student-milestone { flex-basis: 210px; min-width: 210px; }
   .company-student-panel { flex: 0 0 min(210px, 78vw); min-width: 0; }
   .company-student-status h3 { padding-right: 4px; }
   .company-student-actions {
