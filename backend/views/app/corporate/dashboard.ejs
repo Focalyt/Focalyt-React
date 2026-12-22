@@ -80,6 +80,7 @@
                   <% }); %>
                 </select>
               </div>
+              <button type="submit" class="corp-app-filter__go"><i class="feather icon-filter" aria-hidden="true"></i> Filter</button>
             </div>
           </form>
           <section class="corp-perf" aria-label="Performance">
@@ -273,11 +274,18 @@
             function setRangeOpen(open) {
               dropdown.hidden = !open;
               toggle.setAttribute('aria-expanded', String(open));
+              if (!open) return;
+              var rect = toggle.getBoundingClientRect();
+              dropdown.style.position = 'fixed';
+              dropdown.style.top = (rect.bottom + 6) + 'px';
+              dropdown.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 288)) + 'px';
             }
             toggle.addEventListener('click', function () { setRangeOpen(dropdown.hidden); });
             document.addEventListener('click', function (event) {
               if (!event.target.closest('.corp-app-filter__range')) setRangeOpen(false);
             });
+            window.addEventListener('resize', function () { if (!dropdown.hidden) setRangeOpen(true); });
+            document.querySelector('.corp-app-filter__pills')?.addEventListener('scroll', function () { setRangeOpen(false); });
             form.addEventListener('keydown', function (event) {
               if (event.key === 'Escape' && !dropdown.hidden) {
                 setRangeOpen(false);

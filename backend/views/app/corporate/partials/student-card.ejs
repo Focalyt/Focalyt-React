@@ -31,7 +31,7 @@
         aria-selected="<%= jobIndex === 0 ? 'true' : 'false' %>"
         title="<%= jobApp.tooltip || jobApp.label %>"
       >
-        <span class="company-student-job-tab__title"><%= jobApp.jobTitle || jobApp.label %></span>
+        <span class="company-student-job-tab__title"><i class="feather icon-briefcase" aria-hidden="true"></i><%= jobApp.jobTitle || jobApp.label %></span>
         <% if (jobApp.displayCompanyName) { %>
           <span class="company-student-job-tab__company"><%= jobApp.displayCompanyName %></span>
         <% } %>
@@ -93,8 +93,10 @@
         <% if(showWhatsapp && whatsapp) { const waNumber = whatsapp.length === 10 ? '91' + whatsapp : whatsapp; %><a class="company-student-whatsapp" href="https://wa.me/<%= waNumber %>" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp candidate"><img src="<%= process.env.MIPIE_BACKEND_URL %>/public_assets/images/whatsappicon.png" alt="" width="20" height="20"></a><% } %>
       </div>
       <div class="company-student-contact"><i class="feather icon-mail" aria-hidden="true"></i><span><%= contactVisible ? student.email || 'Email not available' : needsUnmask ? 'Email locked' : 'Email not available' %></span></div>
-      <div class="company-student-meta"><span>Gender</span><strong><%= student.sex || 'Not specified' %></strong></div>
-      <div class="company-student-meta"><span>Qualification</span><strong><%= studentCard.qualification || (student.highestQualification && student.highestQualification.name) || 'Not specified' %></strong></div>
+      <div class="company-student-meta-row">
+        <div class="company-student-meta"><span>Gender</span><strong><%= student.sex || 'Not specified' %></strong></div>
+        <div class="company-student-meta"><span>Qualification</span><strong><%= studentCard.qualification || (student.highestQualification && student.highestQualification.name) || 'Not specified' %></strong></div>
+      </div>
       <div class="company-student-meta"><span>Experience</span><strong><%= student.totalExperience ? student.totalExperience + ' years' : 'Fresher' %></strong></div>
       <% if(studentCard.branch) { %><div class="company-student-meta"><span>Stream</span><strong><%= studentCard.branch %></strong></div><% } %>
       <% if(studentCard.location) { %><div class="company-student-meta"><span>Location</span><strong><%= studentCard.location %></strong></div><% } %>
