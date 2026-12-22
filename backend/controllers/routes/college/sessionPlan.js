@@ -153,6 +153,7 @@ const uploadSessionMaterialFile = async (session, field, itemId, file, userId) =
 };
 
 const TOT_PASS_PERCENT_DEFAULT = 40;
+const TOT_MAX_ATTEMPTS_CAP = 20;
 
 const normalizeQuestions = (items = []) =>
   (Array.isArray(items) ? items : []).map((item) => {
@@ -169,6 +170,13 @@ const normalizePassPercentage = (value, fallback = TOT_PASS_PERCENT_DEFAULT) => 
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(100, Math.max(1, Math.round(n)));
+};
+
+const normalizeMaxAttempts = (value, fallback = 0) => {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(TOT_MAX_ATTEMPTS_CAP, Math.max(1, Math.round(n)));
 };
 
 const getQuestionMarks = (question) => {
@@ -282,6 +290,45 @@ const pendingTotQuestions = (session = {}) => {
   ));
 };
 
+const totSubmissionKey = (item) => (
+  item?.submittedAt
+    ? new Date(item.submittedAt).toISOString()
+    : `${item?.percentage}:${(item?.answers || []).length}`
+);
+
+const collectUniqueTotSubmissions = (sessions = []) => {
+  const list = [];
+  const seen = new Set();
+  (Array.isArray(sessions) ? sessions : [sessions]).forEach((session) => {
+    collectTotSubmissions(session).forEach((item) => {
+      const key = totSubmissionKey(item);
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(item);
+    });
+  });
+  return list.sort((a, b) => new Date(a.submittedAt || 0) - new Date(b.submittedAt || 0));
+};
+
+const currentRoundTotAttempts = (submissions = []) => {
+  let lastPassAt = 0;
+  submissions.forEach((item) => {
+    if (item?.pass === true) lastPassAt = Math.max(lastPassAt, new Date(item.submittedAt || 0).getTime());
+  });
+  if (!lastPassAt) return submissions.length;
+  return submissions.filter((item) => new Date(item.submittedAt || 0).getTime() > lastPassAt).length;
+};
+
+const loadTotAttemptSessions = async (session) => {
+  if (!session?.sourceTot) return [session];
+  const related = await SessionPlan.find({
+    college: session.college,
+    sourceTot: session.sourceTot,
+    isDeleted: false,
+  });
+  return related.length ? related : [session];
+};
+
 const normalizeSubSessions = (items = []) =>
   (Array.isArray(items) ? items : [])
     .map((item) => ({
@@ -359,6 +406,7 @@ const mapSessionToClient = (doc) => {
     totQuestionBank: session.totQuestionBank || [],
     totQuestionBankLastUpdated: session.totQuestionBankLastUpdated || null,
     totPassPercentage: normalizePassPercentage(session.totPassPercentage),
+    totMaxAttempts: normalizeMaxAttempts(session.totMaxAttempts, 0),
     sourceTotId: session.sourceTot ? String(session.sourceTot) : '',
     sourceTotName: session.sourceTotName || '',
     totAssignmentSubmission: session.totAssignmentSubmission || null,
@@ -479,6 +527,9 @@ const buildSessionPayload = (body = {}, collegeId, userId, existing = null) => {
     totPassPercentage: body.totPassPercentage !== undefined
       ? normalizePassPercentage(body.totPassPercentage)
       : normalizePassPercentage(existing?.totPassPercentage),
+    totMaxAttempts: body.totMaxAttempts !== undefined
+      ? normalizeMaxAttempts(body.totMaxAttempts, 0)
+      : normalizeMaxAttempts(existing?.totMaxAttempts, 0),
 
     workflowStatus: body.workflowStatus || existing?.workflowStatus || 'Scheduled',
 
@@ -985,6 +1036,19 @@ router.post('/:id/tot-assignment', async (req, res) => {
           : 'No TOT MCQ questions are attached to this session',
         data: mapSessionToClient(session),
       });
+    }
+
+    const maxAttempts = normalizeMaxAttempts(session.totMaxAttempts, 0);
+    if (maxAttempts > 0) {
+      const related = await loadTotAttemptSessions(session);
+      const used = currentRoundTotAttempts(collectUniqueTotSubmissions(related));
+      if (used >= maxAttempts) {
+        return res.status(403).json({
+          status: false,
+          message: `You have used all ${maxAttempts} attempt${maxAttempts === 1 ? '' : 's'} for this TOT.`,
+          data: mapSessionToClient(session),
+        });
+      }
     }
 
     const scored = scoreTotAssignment(

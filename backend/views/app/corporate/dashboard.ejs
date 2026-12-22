@@ -12,7 +12,10 @@
             <div class="corp-app-filter__lead">
               <div class="corp-app-filter__title-row">
                 <h2 id="recent-applications-heading"><i class="feather icon-file-text" aria-hidden="true"></i> Recent applications</h2>
-                <a class="corp-app-filter__viewall" href="<%= process.env.MIPIE_BACKEND_URL %>/company/interested-candidates">View all <i class="feather icon-chevron-right" aria-hidden="true"></i></a>
+                <div class="corp-app-filter__title-actions">
+                  <button type="button" class="corp-bulk-open" id="corpBulkOpen">Add Bulk Candidates</button>
+                  <a class="corp-app-filter__viewall" href="<%= process.env.MIPIE_BACKEND_URL %>/company/interested-candidates">View all <i class="feather icon-chevron-right" aria-hidden="true"></i></a>
+                </div>
               </div>
               <div class="corp-app-filter__pills">
                 <div class="corp-app-filter__presets" role="group" aria-label="Application date presets">
@@ -69,8 +72,8 @@
                 </select>
               </div>
               <div class="corp-app-filter__item corp-app-filter__item--job">
-                <label class="corp-app-filter__label" for="corpActiveJob"><i class="feather icon-file-text" aria-hidden="true"></i> Active jobs</label>
-                <select id="corpActiveJob" name="job" aria-label="Active jobs">
+                <label class="corp-app-filter__label" for="corpActiveJob"><i class="feather icon-file-text" aria-hidden="true"></i> Jobs</label>
+                <select id="corpActiveJob" name="job" aria-label="Jobs">
                   <option value="">All</option>
                   <% jobs.forEach(function(job) { %>
                     <option value="<%= job._id %>"<%= String(filters.job) === String(job._id) ? ' selected' : '' %>><%= job.label || job.title || 'Job requirement' %></option>
@@ -116,6 +119,7 @@
                 hiringPerson: application.hiringStatus?.concernedPerson || '',
                 hiringComment: application.hiringStatus?.comment || '',
                 performance: application.performance,
+                leadOwnerName: application.leadOwnerName || application.leadOwner?.name || application.assignedTo?.name || '',
                 companyName: application.companyName || application._job?.displayCompanyName || application._job?.title || 'Job unavailable',
                 companyNames: application.jobLabels || [],
                 jobApplications: application.jobApplications || [],
@@ -246,5 +250,213 @@
       </main>
     </div>
   </div>
+  <div class="corp-bulk-modal" id="corpBulkModal" hidden>
+    <div class="corp-bulk-dialog" role="dialog" aria-modal="true" aria-labelledby="corpBulkTitle">
+      <div class="corp-bulk-dialog__head">
+        <h3 id="corpBulkTitle">Add Bulk Candidates</h3>
+        <button type="button" class="corp-bulk-close" id="corpBulkClose" aria-label="Close">&times;</button>
+      </div>
+      <p class="corp-bulk-note">Imported candidates are added to the selected job with the chosen status and source.</p>
+      <div class="corp-bulk-grid">
+        <label>Select Job *
+          <select id="corpBulkJob"><option value="">Select Job</option></select>
+        </label>
+        <label>Highest Qualification *
+          <select id="corpBulkQualification"><option value="">Select Highest Qualification</option></select>
+        </label>
+        <label>Status *
+          <select id="corpBulkStatus"><option value="">Select Status</option></select>
+        </label>
+        <label>Sub Status *
+          <select id="corpBulkSubStatus"><option value="">Select status first</option></select>
+        </label>
+        <label>Source *
+          <select id="corpBulkSource"><option value="">Select Third Party Source</option></select>
+        </label>
+      </div>
+      <div class="corp-bulk-file">
+        <label for="corpBulkFile">Select File *</label>
+        <p class="corp-bulk-warning" id="corpBulkFileHint">Complete all required fields above before choosing a file.</p>
+        <input type="file" id="corpBulkFile" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" disabled>
+        <small id="corpBulkFileName" hidden></small>
+      </div>
+      <button type="button" class="corp-bulk-sample" id="corpBulkSample">Download Sample</button>
+      <div class="corp-bulk-message" id="corpBulkMessage" hidden></div>
+      <ul class="corp-bulk-errors" id="corpBulkErrors" hidden></ul>
+      <div class="corp-bulk-actions">
+        <button type="button" class="corp-bulk-submit" id="corpBulkSubmit">Upload Candidates</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var backendUrl = '<%= process.env.MIPIE_BACKEND_URL %>';
+      var modal = document.getElementById('corpBulkModal');
+      var openBtn = document.getElementById('corpBulkOpen');
+      var closeBtn = document.getElementById('corpBulkClose');
+      var jobSelect = document.getElementById('corpBulkJob');
+      var qualificationSelect = document.getElementById('corpBulkQualification');
+      var statusSelect = document.getElementById('corpBulkStatus');
+      var subStatusSelect = document.getElementById('corpBulkSubStatus');
+      var sourceSelect = document.getElementById('corpBulkSource');
+      var fileInput = document.getElementById('corpBulkFile');
+      var fileHint = document.getElementById('corpBulkFileHint');
+      var fileName = document.getElementById('corpBulkFileName');
+      var messageBox = document.getElementById('corpBulkMessage');
+      var errorList = document.getElementById('corpBulkErrors');
+      var submitBtn = document.getElementById('corpBulkSubmit');
+      var options = { jobs: [], qualifications: [], statuses: [], sources: [] };
+      if (!modal || !openBtn) return;
+
+      function authHeaders() {
+        return { 'x-auth': localStorage.getItem('token') };
+      }
+      function fillSelect(select, items, placeholder, valueKey, labelKey) {
+        select.innerHTML = '';
+        var first = document.createElement('option');
+        first.value = '';
+        first.textContent = placeholder;
+        select.appendChild(first);
+        (items || []).forEach(function (item) {
+          var option = document.createElement('option');
+          option.value = item[valueKey];
+          option.textContent = item[labelKey];
+          select.appendChild(option);
+        });
+      }
+      function selectedStatus() {
+        return (options.statuses || []).find(function (item) { return String(item._id) === String(statusSelect.value); });
+      }
+      function isConfigComplete() {
+        var status = selectedStatus();
+        var needsSubStatus = status && (status.substatuses || []).length;
+        return Boolean(jobSelect.value && qualificationSelect.value && statusSelect.value && sourceSelect.value && (!needsSubStatus || subStatusSelect.value));
+      }
+      function syncFileState() {
+        var ready = isConfigComplete();
+        fileInput.disabled = !ready;
+        fileHint.hidden = ready;
+      }
+      function setMessage(text, ok) {
+        messageBox.hidden = !text;
+        messageBox.textContent = text || '';
+        messageBox.className = 'corp-bulk-message' + (ok ? ' is-success' : ' is-error');
+      }
+      function resetForm() {
+        jobSelect.value = '';
+        qualificationSelect.value = '';
+        statusSelect.value = '';
+        fillSelect(subStatusSelect, [], 'Select status first', '_id', 'title');
+        sourceSelect.value = '';
+        fileInput.value = '';
+        fileName.hidden = true;
+        fileName.textContent = '';
+        errorList.hidden = true;
+        errorList.innerHTML = '';
+        setMessage('', false);
+        syncFileState();
+      }
+      function openModal() {
+        modal.hidden = false;
+        document.body.classList.add('corp-bulk-open');
+        resetForm();
+        axios.get(backendUrl + '/company/candidates/bulk-upload-options', { headers: authHeaders() })
+          .then(function (response) {
+            options = response.data || {};
+            fillSelect(jobSelect, options.jobs, 'Select Job', '_id', 'title');
+            fillSelect(qualificationSelect, options.qualifications, 'Select Highest Qualification', '_id', 'name');
+            fillSelect(statusSelect, options.statuses, 'Select Status', '_id', 'title');
+            fillSelect(sourceSelect, options.sources, 'Select Third Party Source', '_id', 'name');
+            fillSelect(subStatusSelect, [], 'Select status first', '_id', 'title');
+            syncFileState();
+          })
+          .catch(function () {
+            setMessage('Unable to load bulk upload options.', false);
+          });
+      }
+      function closeModal() {
+        modal.hidden = true;
+        document.body.classList.remove('corp-bulk-open');
+      }
+
+      openBtn.addEventListener('click', openModal);
+      closeBtn.addEventListener('click', closeModal);
+      modal.addEventListener('click', function (event) {
+        if (event.target === modal) closeModal();
+      });
+      [jobSelect, qualificationSelect, sourceSelect, subStatusSelect].forEach(function (select) {
+        select.addEventListener('change', syncFileState);
+      });
+      statusSelect.addEventListener('change', function () {
+        var status = selectedStatus();
+        fillSelect(subStatusSelect, status ? status.substatuses : [], status && (status.substatuses || []).length ? 'Select Sub Status' : 'No sub status', '_id', 'title');
+        syncFileState();
+      });
+      fileInput.addEventListener('change', function () {
+        var file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          fileName.hidden = true;
+          return;
+        }
+        var ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+        if (ext !== '.xlsx' && ext !== '.xls') {
+          fileInput.value = '';
+          setMessage('Please upload an Excel file (.xlsx or .xls)', false);
+          return;
+        }
+        fileName.hidden = false;
+        fileName.textContent = 'Selected: ' + file.name;
+        setMessage('', false);
+      });
+      document.getElementById('corpBulkSample').addEventListener('click', function () {
+        window.location.href = backendUrl + '/company/candidates/bulk-upload-sample';
+      });
+      submitBtn.addEventListener('click', function () {
+        if (!isConfigComplete()) {
+          setMessage('Please complete all required fields above.', false);
+          return;
+        }
+        var file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          setMessage('Please select a file', false);
+          return;
+        }
+        var formData = new FormData();
+        formData.append('file', file);
+        formData.append('jobId', jobSelect.value);
+        formData.append('highestQualification', qualificationSelect.value);
+        formData.append('statusId', statusSelect.value);
+        formData.append('subStatusId', subStatusSelect.value);
+        formData.append('sourceId', sourceSelect.value);
+        submitBtn.disabled = true;
+        axios.post(backendUrl + '/company/candidates/import', formData, { headers: authHeaders() })
+          .then(function (response) {
+            var data = response.data && response.data.data ? response.data.data : {};
+            var inserted = data.inserted || 0;
+            var errorCount = data.errors || 0;
+            setMessage(inserted + ' candidates imported successfully' + (errorCount ? '. ' + errorCount + ' errors found.' : '.'), inserted > 0);
+            errorList.innerHTML = '';
+            (data.errorDetails || []).forEach(function (item) {
+              var li = document.createElement('li');
+              li.textContent = item;
+              errorList.appendChild(li);
+            });
+            errorList.hidden = !(data.errorDetails || []).length;
+            if (inserted > 0) {
+              window.setTimeout(function () { window.location.reload(); }, 1200);
+            }
+          })
+          .catch(function (error) {
+            var message = error.response && error.response.data && error.response.data.message
+              ? error.response.data.message
+              : 'Failed to import candidates';
+            setMessage(message, false);
+          })
+          .finally(function () {
+            submitBtn.disabled = false;
+          });
+      });
+    })();
+  </script>
   <% include ./partials/dashboard-history %>
   <% include ./partials/footer %>

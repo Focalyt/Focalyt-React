@@ -160,6 +160,7 @@ const sessionPlanSchema = new Schema(
     totQuestionBank: { type: [totQuestionSchema], default: [] },
     totQuestionBankLastUpdated: { type: Date, default: null },
     totPassPercentage: { type: Number, default: 40 },
+    totMaxAttempts: { type: Number, default: 0 },
     totAssignmentSubmission: { type: totAssignmentSubmissionSchema, default: undefined },
     totAssignmentSubmissions: { type: [totAssignmentSubmissionSchema], default: [] },
 

@@ -260,6 +260,11 @@ export const toPassPercentage = (value, emptyValue = TOT_PASS_PERCENT_DEFAULT) =
 export const sumTotMarks = (questions = []) =>
   (questions || []).reduce((sum, question) => sum + toPositiveMarks(question?.marks, 0), 0);
 export const getTotPassPercentage = (session) => toPassPercentage(session?.totPassPercentage, TOT_PASS_PERCENT_DEFAULT);
+export const getTotMaxAttempts = (session) => {
+  const n = Number(session?.totMaxAttempts);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(20, Math.max(1, Math.round(n)));
+};
 
 export const isUploadedMaterial = (item = {}) => (
   Boolean(item.fileUrl || item.fileName)
@@ -343,6 +348,8 @@ export const getTrainerMcqReview = (session = {}) => {
     totalMarks,
     percentage: computedPercentage,
     passPercent,
+    maxAttempts: getTotMaxAttempts(session),
+    attemptsUsed: history.length,
     pass: submission?.pass ?? (computedPercentage >= passPercent),
     trainerName: submission?.trainerName || session.fieldTrainerName || session.totTrainerName || '',
     submittedAt: submission?.submittedAt || null,

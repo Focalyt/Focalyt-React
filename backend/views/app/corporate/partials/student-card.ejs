@@ -95,6 +95,7 @@
       <div class="company-student-meta"><span>Gender</span><strong><%= student.sex || 'Not specified' %></strong></div>
       <div class="company-student-meta"><span>Qualification</span><strong><%= studentCard.qualification || (student.highestQualification && student.highestQualification.name) || 'Not specified' %></strong></div>
       <div class="company-student-meta"><span>Experience</span><strong><%= student.totalExperience ? student.totalExperience + ' years' : 'Fresher' %></strong></div>
+      <% if(studentCard.leadOwnerName) { %><div class="company-student-meta"><span>Lead owner</span><strong><%= studentCard.leadOwnerName %></strong></div><% } %>
       <% if(studentCard.branch) { %><div class="company-student-meta"><span>Stream</span><strong><%= studentCard.branch %></strong></div><% } %>
       <% if(studentCard.location) { %><div class="company-student-meta"><span>Location</span><strong><%= studentCard.location %></strong></div><% } %>
     </section>

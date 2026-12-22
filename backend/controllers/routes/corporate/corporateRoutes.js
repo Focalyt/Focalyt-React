@@ -32,8 +32,10 @@ const {
   CashBackLogic,
   CandidateCashBack,
   AppliedJobs,
-  Notification
+  Notification,
+  Source
 } = require("../../models");
+const XLSX = require("xlsx");
 const { candidateHiringStatusCashBack, checkCandidateCashBack } = require('../services/cashback')
 const candidateServices = require('../services/candidate')
 const users = require("../../models/users");
@@ -216,7 +218,23 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       isDeleted: false
     }).countDocuments();
 
-    let jobs = await Vacancy.find({ _company: company._id, status: true })
+    const activeJobs = await Vacancy.find({ _company: company._id, status: true })
+      .select('_id title displayCompanyName')
+      .sort({ createdAt: -1 })
+      .lean();
+    const activeJobIds = activeJobs.map((job) => job._id);
+    const movedJobIds = await AppliedJobs.distinct('_job', {
+      _company: company._id,
+      isDeleted: false,
+      movedToCompany: true,
+    });
+    let jobs = await Vacancy.find({
+      _company: company._id,
+      $or: [
+        { status: true },
+        { _id: { $in: movedJobIds } },
+      ],
+    })
       .select('_id title displayCompanyName')
       .sort({ createdAt: -1 })
       .lean();
@@ -224,7 +242,15 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       ...job,
       label: `${job.title || 'Job requirement'}${job.displayCompanyName || company.name ? ` (${job.displayCompanyName || company.name})` : ''}`,
     }));
-    const applicationCount = await AppliedJobs.countDocuments({ _company: company._id, isDeleted: false });
+    const visibleApplicationMatch = {
+      _company: company._id,
+      isDeleted: false,
+      $or: [
+        { _job: { $in: activeJobIds } },
+        { movedToCompany: true },
+      ],
+    };
+    const applicationCount = await AppliedJobs.countDocuments(visibleApplicationMatch);
 
     const allowedExperience = ['0', '1', '3', '5'];
     const allowedDates = ['today', 'yesterday', 'prev3days', 'thisMonth', 'custom'];
@@ -238,9 +264,19 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       status: mongoose.Types.ObjectId.isValid(req.query.status) ? String(req.query.status) : '',
     };
 
-    const applicationQuery = { _company: company._id, isDeleted: false };
+    const applicationQuery = {
+      ...visibleApplicationMatch,
+    };
     // Aggregate $match does not cast strings → ObjectIds (unlike Model.find).
-    if (filters.job) applicationQuery._job = new mongoose.Types.ObjectId(filters.job);
+    if (filters.job) {
+      const selectedJobId = new mongoose.Types.ObjectId(filters.job);
+      const selectedJobIsVisible = jobs.some((job) => String(job._id) === String(selectedJobId));
+      if (selectedJobIsVisible) {
+        applicationQuery._job = selectedJobId;
+      } else {
+        filters.job = '';
+      }
+    }
 
     const nowIst = moment().utcOffset('+05:30');
     let appliedFrom = null;
@@ -278,7 +314,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       } else if (filters.experience) {
         candidateQuery.totalExperience = { $gte: Number(filters.experience) };
       }
-      const appliedCandidateIds = await AppliedJobs.distinct('_candidate', { _company: company._id, isDeleted: false });
+      const appliedCandidateIds = await AppliedJobs.distinct('_candidate', visibleApplicationMatch);
       candidateQuery._id = { $in: appliedCandidateIds };
       const matchingCandidates = await Candidate.find(candidateQuery).select('_id');
       applicationQuery._candidate = { $in: matchingCandidates.map((candidate) => candidate._id) };
@@ -326,7 +362,15 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
         select: 'title milestone substatuses',
         model: 'CompanyStatus',
         populate: { path: 'milestone', select: 'title', model: 'CompanyMilestone' },
-      }
+      },
+      {
+        path: 'leadOwner',
+        select: 'name email',
+      },
+      {
+        path: 'assignedTo',
+        select: 'name email',
+      },
     ];
 
 
@@ -421,6 +465,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
           subStatus: subStatus ? subStatus.title : 'N/A',
           milestone: statusDoc && statusDoc.milestone && statusDoc.milestone.title ? statusDoc.milestone.title : '',
         },
+        leadOwnerName: plain.leadOwner?.name || plain.assignedTo?.name || '',
       };
     });
     appliedCandidates = groupApplicationsByCandidate(appliedCandidates, {
@@ -3146,6 +3191,337 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
 //   return res.status(200).send({ status: true, msg: data.type });
 // });
 
+
+const COMPANY_BULK_MOBILE_RE = /^[6-9]\d{9}$/;
+const COMPANY_BULK_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const COMPANY_BULK_HEADER_MAP = {
+  name: "name",
+  fullname: "name",
+  candidatename: "name",
+  mobile: "mobile",
+  mobilenumber: "mobile",
+  phone: "mobile",
+  phonenumber: "mobile",
+  email: "email",
+  emailid: "email",
+  whatsapp: "whatsapp",
+  whatsappnumber: "whatsapp",
+  address: "address",
+  dateofbirth: "dob",
+  dob: "dob",
+  gender: "gender",
+  sex: "gender",
+};
+
+const companyBulkHeaderKey = (value) => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const normalizeCompanyBulkMobile = (value) => {
+  let mobile = String(value || "").trim().replace(/[\s\-()]/g, "");
+  if (mobile.startsWith("+91")) mobile = mobile.slice(3);
+  else if (mobile.startsWith("0091")) mobile = mobile.slice(4);
+  else if (mobile.startsWith("91") && mobile.length === 12) mobile = mobile.slice(2);
+  else if (mobile.startsWith("0") && mobile.length === 11) mobile = mobile.slice(1);
+  return mobile;
+};
+
+const normalizeCompanyBulkGender = (value) => {
+  const raw = String(value || "").trim().toLowerCase();
+  if (["male", "m"].includes(raw)) return "male";
+  if (["female", "f"].includes(raw)) return "female";
+  if (["other", "o"].includes(raw)) return "other";
+  return "";
+};
+
+const companyBulkMobileLookup = (mobile) => {
+  const values = [mobile, String(mobile)];
+  const asNumber = Number(mobile);
+  if (!Number.isNaN(asNumber)) values.push(asNumber);
+  return [...new Set(values)];
+};
+
+const capitalizeCompanyBulkName = (value) => String(value || "")
+  .trim()
+  .split(/\s+/)
+  .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+  .join(" ");
+
+const mapCompanyBulkExcelRows = (sheetRows) => {
+  const headers = sheetRows[0] || [];
+  return sheetRows.slice(1).map((row) => {
+    const obj = {};
+    headers.forEach((header, index) => {
+      const mapped = COMPANY_BULK_HEADER_MAP[companyBulkHeaderKey(header)];
+      if (!mapped) return;
+      const value = row[index];
+      if (value === null || value === undefined || value === "") return;
+      if (mapped === "mobile" || mapped === "whatsapp") {
+        const phone = normalizeCompanyBulkMobile(value);
+        if (phone) obj[mapped] = phone;
+        return;
+      }
+      if (mapped === "gender") {
+        const gender = normalizeCompanyBulkGender(value);
+        if (gender) obj[mapped] = gender;
+        return;
+      }
+      if (mapped === "dob" && value instanceof Date && !Number.isNaN(value.getTime())) {
+        obj[mapped] = value;
+        return;
+      }
+      const text = String(value).trim();
+      if (text && text !== "undefined" && text !== "null") obj[mapped] = text;
+    });
+    return obj;
+  });
+};
+
+router.get("/candidates/bulk-upload-options", isCompany, async (req, res) => {
+  try {
+    const company = req.company;
+    const [jobs, qualifications, statuses, sources] = await Promise.all([
+      Vacancy.find({ _company: company._id, status: true }).select("_id title displayCompanyName").sort({ createdAt: -1 }).lean(),
+      Qualification.find({ status: true }).select("_id name").sort({ level: 1, name: 1 }).lean(),
+      CompanyStatus.find(CompanyStatus.visibleToCompany(company._id)).select("title substatuses company").sort({ index: 1, createdAt: 1 }).lean(),
+      Source.find({ status: { $ne: false } }).select("_id name").sort({ name: 1 }).lean(),
+    ]);
+    return res.json({
+      status: true,
+      jobs: jobs.map((job) => ({
+        _id: String(job._id),
+        title: `${job.title || "Job"}${job.displayCompanyName ? ` (${job.displayCompanyName})` : ""}`,
+      })),
+      qualifications: qualifications.map((item) => ({ _id: String(item._id), name: item.name })),
+      statuses: CompanyStatus.collapseByTitle(statuses).map((status) => ({
+        _id: String(status._id),
+        title: status.title,
+        substatuses: (status.substatuses || []).map((item) => ({ _id: String(item._id), title: item.title })),
+      })),
+      sources: sources.map((item) => ({ _id: String(item._id), name: item.name })),
+    });
+  } catch (error) {
+    console.error("[company bulk] options error:", error);
+    return res.status(500).json({ status: false, message: "Unable to load bulk upload options" });
+  }
+});
+
+router.get("/candidates/bulk-upload-sample", isCompany, async (req, res) => {
+  try {
+    const rows = [
+      ["Name", "Mobile", "Email", "WhatsApp", "Address", "Date of Birth", "Gender"],
+      ["Rahul Sharma", "9876543210", "rahul@example.com", "9876543210", "123 MG Road, Mumbai", "1998-05-12", "Male"],
+      ["Priya Singh", "9876543211", "priya@example.com", "9876543211", "45 Park Street, Delhi", "1999-08-21", "Female"],
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), "Candidates");
+    const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+    res.setHeader("Content-Disposition", "attachment; filename=company_candidates_sample.xlsx");
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    return res.send(buffer);
+  } catch (error) {
+    console.error("[company bulk] sample error:", error);
+    return res.status(500).json({ status: false, message: "Unable to download sample file" });
+  }
+});
+
+router.post("/candidates/import", isCompany, async (req, res) => {
+  try {
+    const company = req.company;
+    const jobId = String(req.body.jobId || "");
+    const qualificationId = String(req.body.highestQualification || "");
+    const statusId = String(req.body.statusId || "");
+    const subStatusId = String(req.body.subStatusId || "");
+    const sourceId = String(req.body.sourceId || "");
+
+    if (!mongoose.Types.ObjectId.isValid(jobId)) {
+      return res.status(400).json({ status: false, message: "Please select a job" });
+    }
+    if (!mongoose.Types.ObjectId.isValid(qualificationId)) {
+      return res.status(400).json({ status: false, message: "Please select highest qualification" });
+    }
+    if (!mongoose.Types.ObjectId.isValid(statusId)) {
+      return res.status(400).json({ status: false, message: "Please select a status" });
+    }
+    if (!mongoose.Types.ObjectId.isValid(sourceId)) {
+      return res.status(400).json({ status: false, message: "Please select a source" });
+    }
+
+    const [job, qualification, statusDoc, sourceDoc] = await Promise.all([
+      Vacancy.findOne({ _id: jobId, _company: company._id }).select("_id title").lean(),
+      Qualification.findOne({ _id: qualificationId, status: true }).select("_id name").lean(),
+      CompanyStatus.findOne({ _id: statusId, ...CompanyStatus.visibleToCompany(company._id) }).lean(),
+      Source.findOne({ _id: sourceId, status: { $ne: false } }).select("_id name").lean(),
+    ]);
+    if (!job) return res.status(400).json({ status: false, message: "Selected job was not found" });
+    if (!qualification) return res.status(400).json({ status: false, message: "Selected qualification was not found" });
+    if (!statusDoc) return res.status(400).json({ status: false, message: "Selected status was not found" });
+    if (!sourceDoc) return res.status(400).json({ status: false, message: "Selected source was not found" });
+
+    const substatuses = statusDoc.substatuses || [];
+    const subStatusDoc = subStatusId ? substatuses.find((item) => String(item._id) === subStatusId) : null;
+    if (substatuses.length && !subStatusDoc) {
+      return res.status(400).json({ status: false, message: "Please select a sub status" });
+    }
+
+    const uploadedFile = req.files?.file
+      ? (Array.isArray(req.files.file) ? req.files.file[0] : req.files.file)
+      : null;
+    if (!uploadedFile) {
+      return res.status(400).json({ status: false, message: "Please upload a file" });
+    }
+    const fileName = uploadedFile.name || uploadedFile.originalname || "";
+    const fileExtension = path.extname(fileName).toLowerCase();
+    if (fileExtension !== ".xlsx" && fileExtension !== ".xls") {
+      return res.status(400).json({ status: false, message: "Please upload an Excel file (.xlsx or .xls)" });
+    }
+
+    let buffer = uploadedFile.data;
+    if ((!buffer || !buffer.length) && uploadedFile.tempFilePath) {
+      buffer = fs.readFileSync(uploadedFile.tempFilePath);
+    }
+    const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true });
+    const sheetName = workbook.SheetNames[0];
+    if (!sheetName) {
+      return res.status(400).json({ status: false, message: "Excel file has no sheet" });
+    }
+    const sheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false });
+    const rows = mapCompanyBulkExcelRows(sheetRows).filter((row) => row.name || row.mobile);
+    if (!rows.length) {
+      return res.status(400).json({
+        status: false,
+        message: "No valid rows found. Required Excel columns: Name, Mobile, Email.",
+      });
+    }
+
+    const errors = [];
+    const seenMobiles = new Set();
+    let inserted = 0;
+    const sourceName = sourceDoc.name || "bulk_upload";
+
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
+      const excelRow = index + 2;
+      const fullName = capitalizeCompanyBulkName(row.name);
+      const mobile = normalizeCompanyBulkMobile(row.mobile);
+      const email = String(row.email || "").trim().toLowerCase();
+      const whatsapp = normalizeCompanyBulkMobile(row.whatsapp) || mobile;
+      const gender = normalizeCompanyBulkGender(row.gender);
+
+      if (!fullName || fullName.length < 2) {
+        errors.push(`Row ${excelRow}: Name is required`);
+        continue;
+      }
+      if (!mobile || !COMPANY_BULK_MOBILE_RE.test(mobile)) {
+        errors.push(`Row ${excelRow}: Valid 10-digit mobile is required`);
+        continue;
+      }
+      if (seenMobiles.has(mobile)) {
+        errors.push(`Row ${excelRow}: Duplicate mobile in this file`);
+        continue;
+      }
+      seenMobiles.add(mobile);
+      if (!email || !COMPANY_BULK_EMAIL_RE.test(email)) {
+        errors.push(`Row ${excelRow}: Valid email is required`);
+        continue;
+      }
+
+      try {
+        const mobileValues = companyBulkMobileLookup(mobile);
+        const mobileNumber = parseInt(mobile, 10);
+        const existingUser = await User.findOne({
+          mobile: { $in: mobileValues },
+          role: 3,
+          isDeleted: { $ne: true },
+        }).select("_id").lean();
+        if (!existingUser) {
+          await User.create({
+            name: fullName,
+            email,
+            mobile: mobileNumber,
+            whatsapp: parseInt(whatsapp, 10),
+            role: 3,
+            status: true,
+            source: sourceName,
+            isImported: true,
+            userAddedby: req.user?._id,
+          });
+        }
+
+        let candidate = await CandidateProfile.findOne({
+          mobile: { $in: mobileValues },
+          isDeleted: { $ne: true },
+        });
+        const dob = row.dob ? new Date(row.dob) : null;
+        if (!candidate) {
+          candidate = await CandidateProfile.create({
+            name: fullName,
+            email,
+            mobile: mobileNumber,
+            whatsapp: parseInt(whatsapp, 10),
+            sex: gender || undefined,
+            source: sourceName,
+            dob: dob && !Number.isNaN(dob.getTime()) ? dob : undefined,
+            isImported: true,
+            highestQualification: qualification._id,
+            personalInfo: {
+              currentAddress: { fullAddress: row.address || "" },
+            },
+            appliedJobs: [{ jobId: job._id }],
+          });
+        } else {
+          const alreadyApplied = await AppliedJobs.findOne({
+            _candidate: candidate._id,
+            _job: job._id,
+            _company: company._id,
+            isDeleted: { $ne: true },
+          }).select("_id").lean();
+          if (alreadyApplied) {
+            errors.push(`Row ${excelRow}: Candidate already applied for this job`);
+            continue;
+          }
+          const alreadyLinked = (candidate.appliedJobs || []).some((item) => String(item.jobId || item) === String(job._id));
+          if (!alreadyLinked) {
+            candidate.appliedJobs = candidate.appliedJobs || [];
+            candidate.appliedJobs.push({ jobId: job._id });
+          }
+          if (!candidate.highestQualification) candidate.highestQualification = qualification._id;
+          if (!candidate.source) candidate.source = sourceName;
+          await candidate.save();
+        }
+
+        await AppliedJobs.create({
+          _candidate: candidate._id,
+          _job: job._id,
+          _company: company._id,
+          source: sourceName,
+          leadStatus: statusDoc._id,
+          leadSubstatus: subStatusDoc ? subStatusDoc._id : undefined,
+          logs: [{
+            user: req.user?._id,
+            action: "Candidate imported",
+            remarks: "Added from company bulk upload",
+          }],
+        });
+        inserted += 1;
+      } catch (rowError) {
+        console.error("[company bulk] row error:", rowError);
+        errors.push(`Row ${excelRow}: Failed to save candidate`);
+      }
+    }
+
+    return res.json({
+      status: true,
+      message: `${inserted} candidates imported`,
+      data: {
+        inserted,
+        errors: errors.length,
+        errorDetails: errors,
+      },
+    });
+  } catch (error) {
+    console.error("[company bulk] import error:", error);
+    return res.status(500).json({ status: false, message: "Failed to import candidates" });
+  }
+});
 
 router.use(require('./companyCatalog'));
 router.use('/users', require('./companyUsers'));

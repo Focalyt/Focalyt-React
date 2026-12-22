@@ -25,6 +25,8 @@ const T = {
 };
 
 const TOT_PASS_PERCENT_DEFAULT = 40;
+const TOT_MAX_ATTEMPTS_DEFAULT = 3;
+const TOT_MAX_ATTEMPTS_CAP = 20;
 const TOT_MARKS_MAX = 100;
 
 const toPositiveMarks = (value, emptyValue = 0) => {
@@ -38,6 +40,13 @@ const toPassPercentage = (value, emptyValue = TOT_PASS_PERCENT_DEFAULT) => {
   const n = Number(value);
   if (!Number.isFinite(n)) return emptyValue;
   return Math.min(100, Math.max(1, Math.round(n)));
+};
+
+const toMaxAttempts = (value, emptyValue = TOT_MAX_ATTEMPTS_DEFAULT) => {
+  if (value === "" || value == null) return emptyValue;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return emptyValue;
+  return Math.min(TOT_MAX_ATTEMPTS_CAP, Math.max(1, Math.round(n)));
 };
 
 const sumTotMarks = (questions = []) =>
@@ -204,6 +213,7 @@ const saveCourseTotApi = async (token, courseId, tot) => {
     name: tot.name,
     totTrainingMethod: tot.totTrainingMethod || "",
     totPassPercentage: tot.totPassPercentage,
+    totMaxAttempts: tot.totMaxAttempts,
     totQuestionBank: tot.totQuestionBank || [],
   };
   const res = tot?.id
@@ -303,6 +313,7 @@ const mapApiSessionToUi = (api = {}) => {
     totMethod: api.totTrainingMethod || "",
     totUseSameTopic: api.totUseSameTopics !== false,
     totPassPercentage: toPassPercentage(api.totPassPercentage, TOT_PASS_PERCENT_DEFAULT),
+    totMaxAttempts: toMaxAttempts(api.totMaxAttempts, 0),
     sourceTotId: api.sourceTotId ? String(api.sourceTotId) : "",
     sourceTotName: api.sourceTotName || "",
     totQuestions: Array.isArray(api.totQuestionBank)
@@ -507,6 +518,7 @@ const buildSessionPayload = (session, activityTypes = []) => {
           }))
       : [],
     totPassPercentage: hasTot ? toPassPercentage(session.totPassPercentage, TOT_PASS_PERCENT_DEFAULT) : undefined,
+    totMaxAttempts: hasTot ? toMaxAttempts(session.totMaxAttempts, 0) : undefined,
     notes: session.notes || "",
     workflowStatus: session.status || "Scheduled",
   };
@@ -2214,6 +2226,7 @@ const DetailPanel = ({ display, session, onEdit, onDelete, onRefer, onReferPicke
   const eligibilityTotal = sumTotMarks(session.totQuestions);
   const eligibilityPassPercent = toPassPercentage(session.totPassPercentage, TOT_PASS_PERCENT_DEFAULT);
   const eligibilityPass = eligibilityTotal > 0 ? Math.ceil((eligibilityTotal * eligibilityPassPercent) / 100) : 0;
+  const eligibilityAttempts = toMaxAttempts(session.totMaxAttempts, 0);
   const studentCount = namedItems(session.studentMaterial).length;
   const standardCount = namedItems(session.standardTlm).length;
   const trainerCount = namedItems(session.trainerTlm).length;
@@ -2302,7 +2315,7 @@ const DetailPanel = ({ display, session, onEdit, onDelete, onRefer, onReferPicke
                 {!session.tot
                   ? "Not added yet"
                   : (session.totQuestions || []).length > 0
-                    ? `${session.totQuestions.length} question${session.totQuestions.length === 1 ? "" : "s"} · ${eligibilityTotal} mark${eligibilityTotal === 1 ? "" : "s"} · pass ${eligibilityPass} (${eligibilityPassPercent}%)`
+                    ? `${session.totQuestions.length} question${session.totQuestions.length === 1 ? "" : "s"} · ${eligibilityTotal} mark${eligibilityTotal === 1 ? "" : "s"} · pass ${eligibilityPass} (${eligibilityPassPercent}%)${eligibilityAttempts > 0 ? ` · ${eligibilityAttempts} attempt${eligibilityAttempts === 1 ? "" : "s"}` : ""}`
                     : "Added, no MCQ yet"}
               </div>
               {session.sourceTotName ? (
@@ -2606,6 +2619,9 @@ const TotModal = ({ display, session, onClose, onSave, saving }) => {
   const [totPassPercentage, setTotPassPercentage] = useState(
     toPassPercentage(session?.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)
   );
+  const [totMaxAttempts, setTotMaxAttempts] = useState(
+    toMaxAttempts(session?.totMaxAttempts, TOT_MAX_ATTEMPTS_DEFAULT)
+  );
   const [totCompletionProofs, setTotCompletionProofs] = useState(session?.totCompletionProofs || []);
 
   const createTotQuestion = () => ({
@@ -2708,6 +2724,7 @@ const TotModal = ({ display, session, onClose, onSave, saving }) => {
             }))
         : [],
       totPassPercentage: includeTot ? toPassPercentage(totPassPercentage, TOT_PASS_PERCENT_DEFAULT) : undefined,
+      totMaxAttempts: includeTot ? toMaxAttempts(totMaxAttempts, TOT_MAX_ATTEMPTS_DEFAULT) : undefined,
       detachSourceTot: true,
     });
   };
@@ -2823,7 +2840,7 @@ const TotModal = ({ display, session, onClose, onSave, saving }) => {
                     <div>
                       <div style={{ fontSize: 12, fontWeight: 700, color: T.mute }}>Trainer eligibility MCQ</div>
                       <div style={{ fontSize: 11, color: T.mute, marginTop: 3, lineHeight: 1.45 }}>
-                        Set marks on each question and the pass percentage. Trainer must score this % or more to pass.
+                        Set marks on each question, the pass percentage, and how many times the trainer can attempt this TOT.
                       </div>
                     </div>
                     <button
@@ -2876,6 +2893,44 @@ const TotModal = ({ display, session, onClose, onSave, saving }) => {
                         Pass {totPassMarks}+ ({totPassPercentValue}%)
                       </span>
                     )}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: T.mute }}>Attempts</span>
+                      <div style={{ display: "flex", alignItems: "center", border: `1px solid ${T.line}`, borderRadius: 10, overflow: "hidden", background: "#fff" }}>
+                        <button
+                          type="button"
+                          onClick={() => setTotMaxAttempts((prev) => Math.max(1, toMaxAttempts(prev, TOT_MAX_ATTEMPTS_DEFAULT) - 1))}
+                          aria-label="Decrease TOT attempts"
+                          style={{ width: 28, height: 32, border: "none", background: T.page, color: T.ink, fontWeight: 700, cursor: "pointer" }}
+                        >
+                          −
+                        </button>
+                        <input
+                          className="ac-marks-input"
+                          type="number"
+                          min={1}
+                          max={TOT_MAX_ATTEMPTS_CAP}
+                          value={totMaxAttempts === "" ? "" : toMaxAttempts(totMaxAttempts, TOT_MAX_ATTEMPTS_DEFAULT)}
+                          onChange={(e) => {
+                            if (e.target.value === "") {
+                              setTotMaxAttempts("");
+                              return;
+                            }
+                            const parsed = parseInt(e.target.value, 10);
+                            if (!Number.isFinite(parsed)) return;
+                            setTotMaxAttempts(Math.min(TOT_MAX_ATTEMPTS_CAP, Math.max(1, parsed)));
+                          }}
+                          style={{ width: 44, height: 32, border: "none", textAlign: "center", fontWeight: 700, fontSize: 13, outline: "none", color: T.ink }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setTotMaxAttempts((prev) => Math.min(TOT_MAX_ATTEMPTS_CAP, toMaxAttempts(prev, TOT_MAX_ATTEMPTS_DEFAULT) + 1))}
+                          aria-label="Increase TOT attempts"
+                          style={{ width: 28, height: 32, border: "none", background: T.page, color: T.ink, fontWeight: 700, cursor: "pointer" }}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -3015,6 +3070,9 @@ const TotEditorForm = ({ display, tot, saving, onCancel, onSave }) => {
   const [passPercentage, setPassPercentage] = useState(
     toPassPercentage(tot?.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)
   );
+  const [maxAttempts, setMaxAttempts] = useState(
+    toMaxAttempts(tot?.totMaxAttempts, TOT_MAX_ATTEMPTS_DEFAULT)
+  );
   const [questions, setQuestions] = useState(() => questionsFromTot(tot));
   const [error, setError] = useState("");
   const marksTotal = sumTotMarks(questions);
@@ -3058,6 +3116,7 @@ const TotEditorForm = ({ display, tot, saving, onCancel, onSave }) => {
       name: name.trim(),
       totTrainingMethod: method.trim(),
       totPassPercentage: toPassPercentage(passPercentage, TOT_PASS_PERCENT_DEFAULT),
+      totMaxAttempts: toMaxAttempts(maxAttempts, TOT_MAX_ATTEMPTS_DEFAULT),
       totQuestionBank: bank,
     });
   };
@@ -3070,7 +3129,7 @@ const TotEditorForm = ({ display, tot, saving, onCancel, onSave }) => {
           <span onClick={onCancel} style={{ cursor: "pointer", color: T.mute, fontSize: 18 }}>×</span>
         </div>
         <div style={{ fontSize: 12, color: T.mute, marginTop: 4 }}>
-          One TOT can be assigned to as many sessions as you choose.
+          One TOT can be assigned to as many sessions as you choose. Set how many times a trainer can attempt to pass.
         </div>
       </div>
       <div style={{ padding: "16px 22px 20px", overflow: "auto", flex: 1 }} className="ac-scroll">
@@ -3098,9 +3157,24 @@ const TotEditorForm = ({ display, tot, saving, onCancel, onSave }) => {
               }}
               style={{ width: 88 }}
             />
+            <span style={{ fontSize: 11, fontWeight: 700, color: T.mute }}>Attempts</span>
+            <input
+              className="ac-marks-input ac-input"
+              type="number"
+              min={1}
+              max={TOT_MAX_ATTEMPTS_CAP}
+              value={maxAttempts}
+              onChange={(e) => {
+                const parsed = parseInt(e.target.value, 10);
+                if (e.target.value === "") setMaxAttempts("");
+                else if (Number.isFinite(parsed)) setMaxAttempts(Math.min(TOT_MAX_ATTEMPTS_CAP, Math.max(1, parsed)));
+              }}
+              style={{ width: 88 }}
+            />
             <span style={{ fontSize: 11, fontWeight: 700, background: T.page, borderRadius: 999, padding: "5px 10px" }}>
               {questions.length} question{questions.length === 1 ? "" : "s"} · {marksTotal} marks
               {passMarks > 0 ? ` · pass ${passMarks}+` : ""}
+              {toMaxAttempts(maxAttempts, 0) > 0 ? ` · ${toMaxAttempts(maxAttempts)} attempt${toMaxAttempts(maxAttempts) === 1 ? "" : "s"}` : ""}
             </span>
           </div>
           {questions.map((question, questionIndex) => (
@@ -3288,7 +3362,7 @@ const TotLibraryModal = ({ display, library, tots, sessions, saving, onClose, on
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 700 }}>{tot.name}</div>
                   <div style={{ fontSize: 12, color: T.mute, marginTop: 2 }}>
-                    {(tot.totQuestionBank || []).length} questions · pass {toPassPercentage(tot.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)}%
+                    {(tot.totQuestionBank || []).length} questions · pass {toPassPercentage(tot.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)}%{toMaxAttempts(tot.totMaxAttempts, 0) > 0 ? ` · ${toMaxAttempts(tot.totMaxAttempts)} attempt${toMaxAttempts(tot.totMaxAttempts) === 1 ? "" : "s"}` : ""}
                   </div>
                 </div>
                 <button type="button" disabled={saving} onClick={() => onApply(tot, library.sessionIds || [], "add")} style={{ height: 32, padding: "0 12px", borderRadius: 999, border: "none", background: T.coral, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
@@ -3323,7 +3397,7 @@ const TotLibraryModal = ({ display, library, tots, sessions, saving, onClose, on
               <div key={tot.id} style={{ border: `1px solid ${T.line}`, borderRadius: 12, padding: "12px 14px", marginBottom: 8 }}>
                 <div style={{ fontSize: 14, fontWeight: 700 }}>{tot.name}</div>
                 <div style={{ fontSize: 12, color: T.mute, marginTop: 2 }}>
-                  {(tot.totQuestionBank || []).length} questions · pass {toPassPercentage(tot.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)}% · {tot.sessionCount || 0} session{(tot.sessionCount || 0) === 1 ? "" : "s"}
+                  {(tot.totQuestionBank || []).length} questions · pass {toPassPercentage(tot.totPassPercentage, TOT_PASS_PERCENT_DEFAULT)}%{toMaxAttempts(tot.totMaxAttempts, 0) > 0 ? ` · ${toMaxAttempts(tot.totMaxAttempts)} attempt${toMaxAttempts(tot.totMaxAttempts) === 1 ? "" : "s"}` : ""} · {tot.sessionCount || 0} session{(tot.sessionCount || 0) === 1 ? "" : "s"}
                 </div>
                 <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                   <button type="button" onClick={() => onChangeView({ view: "assign", tot })} style={{ height: 30, padding: "0 12px", borderRadius: 999, border: "none", background: T.coral, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Assign</button>

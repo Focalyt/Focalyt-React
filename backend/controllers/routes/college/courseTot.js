@@ -8,6 +8,8 @@ const router = express.Router();
 const { ObjectId } = mongoose.Types;
 
 const TOT_PASS_PERCENT_DEFAULT = 40;
+const TOT_MAX_ATTEMPTS_DEFAULT = 3;
+const TOT_MAX_ATTEMPTS_CAP = 20;
 
 const toObjectId = (value) => {
   if (!value) return null;
@@ -20,6 +22,13 @@ const normalizePassPercentage = (value, fallback = TOT_PASS_PERCENT_DEFAULT) => 
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(100, Math.max(1, Math.round(n)));
+};
+
+const normalizeMaxAttempts = (value, fallback = TOT_MAX_ATTEMPTS_DEFAULT) => {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return fallback === 0 ? 0 : fallback;
+  return Math.min(TOT_MAX_ATTEMPTS_CAP, Math.max(1, Math.round(n)));
 };
 
 const copyQuestions = (items = []) => (Array.isArray(items) ? items : [])
@@ -82,6 +91,7 @@ const mapTot = (doc, sessionCount = 0) => {
     name: item.name || '',
     totTrainingMethod: item.totTrainingMethod || '',
     totPassPercentage: normalizePassPercentage(item.totPassPercentage),
+    totMaxAttempts: normalizeMaxAttempts(item.totMaxAttempts, 0),
     totQuestionBank: item.totQuestionBank || [],
     sessionCount,
   };
@@ -95,6 +105,7 @@ const applyTemplate = (session, tot) => {
   session.totQuestionBank = copyQuestions(tot.totQuestionBank);
   session.totQuestionBankLastUpdated = new Date();
   session.totPassPercentage = normalizePassPercentage(tot.totPassPercentage);
+  session.totMaxAttempts = normalizeMaxAttempts(tot.totMaxAttempts, 0);
   session.sourceTot = tot._id;
   session.sourceTotName = tot.name || '';
   session.markModified('totQuestionBank');
@@ -176,6 +187,7 @@ router.post('/', async (req, res) => {
       name,
       totTrainingMethod: String(req.body.totTrainingMethod || '').trim(),
       totPassPercentage: normalizePassPercentage(req.body.totPassPercentage),
+      totMaxAttempts: normalizeMaxAttempts(req.body.totMaxAttempts, TOT_MAX_ATTEMPTS_DEFAULT),
       totQuestionBank: questions,
       createdBy: req.user._id,
     });
@@ -216,6 +228,9 @@ router.put('/:id', async (req, res) => {
     }
     if (req.body.totPassPercentage !== undefined) {
       tot.totPassPercentage = normalizePassPercentage(req.body.totPassPercentage);
+    }
+    if (req.body.totMaxAttempts !== undefined) {
+      tot.totMaxAttempts = normalizeMaxAttempts(req.body.totMaxAttempts, TOT_MAX_ATTEMPTS_DEFAULT);
     }
     if (req.body.totQuestionBank !== undefined) {
       const questions = copyQuestions(req.body.totQuestionBank);

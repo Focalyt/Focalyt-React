@@ -108,6 +108,8 @@ const appliedJobsSchema = new Schema(
       rejectionReason: { type: String, trim: true, default: "" },
     },
     isDeleted: { type: Boolean, default: false },
+    // Institute job leads released to the company portal keep their owner assignment.
+    movedToCompany: { type: Boolean, default: false, index: true },
   },
   {
     timestamps: true,

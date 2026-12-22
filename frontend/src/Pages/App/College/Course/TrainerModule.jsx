@@ -3175,9 +3175,15 @@ const getTotQuestionMarks = (question) => {
   return Number.isFinite(marks) && marks > 0 ? marks : 1;
 };
 const TOT_PASS_PERCENT_DEFAULT = 40;
+const TOT_MAX_ATTEMPTS_CAP = 20;
 const getTotPassPercentage = (session) => {
   const n = Number(session?.totPassPercentage);
   return Number.isFinite(n) && n > 0 && n <= 100 ? n : TOT_PASS_PERCENT_DEFAULT;
+};
+const getTotMaxAttempts = (session) => {
+  const n = Number(session?.totMaxAttempts);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(TOT_MAX_ATTEMPTS_CAP, Math.max(1, Math.round(n)));
 };
 
 const mapTotSubmissionToResult = (submission, session) => {
@@ -3210,6 +3216,36 @@ const getTotSubmissionHistory = (session = {}) => {
   (session.totAssignmentSubmissions || []).forEach(push);
   push(session.totAssignmentSubmission);
   return list.sort((a, b) => new Date(a.submittedAt || 0) - new Date(b.submittedAt || 0));
+};
+
+const getTotRoundAttemptsUsed = (session = {}, peers = []) => {
+  const sourceId = String(session?.sourceTotId || '');
+  const related = sourceId
+    ? [session, ...(peers || []).filter((item) => (
+      item
+      && String(item.id || item._id) !== String(session.id || session._id)
+      && String(item.sourceTotId || '') === sourceId
+    ))]
+    : [session];
+  const seen = new Set();
+  const submissions = [];
+  related.forEach((item) => {
+    getTotSubmissionHistory(item).forEach((submission) => {
+      const key = submission.submittedAt
+        ? new Date(submission.submittedAt).toISOString()
+        : `${submission.percentage}:${submission.score}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      submissions.push(submission);
+    });
+  });
+  submissions.sort((a, b) => new Date(a.submittedAt || 0) - new Date(b.submittedAt || 0));
+  let lastPassAt = 0;
+  submissions.forEach((item) => {
+    if (item.pass) lastPassAt = Math.max(lastPassAt, new Date(item.submittedAt || 0).getTime());
+  });
+  if (!lastPassAt) return submissions.length;
+  return submissions.filter((item) => new Date(item.submittedAt || 0).getTime() > lastPassAt).length;
 };
 
 const getPendingTotQuestions = (session = {}) => {
@@ -3250,20 +3286,27 @@ const sessionTotCleared = (session, peers = []) => {
 
 const TOT_GATE_MESSAGE = 'Clear this TOT first. You can open this session after you pass.';
 
-const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted, onClose, blocking = false }) => {
+const TotMcqAssignmentModal = ({ session, totPeers = [], notify, token, backendUrl, onSubmitted, onClose, blocking = false }) => {
   const history = getTotSubmissionHistory(session);
   const questions = getPendingTotQuestions(session);
   const [selected, setSelected] = useState({});
   const [result, setResult] = useState(() => history[history.length - 1] || null);
   const [submitting, setSubmitting] = useState(false);
-  const showQuiz = questions.length > 0;
+  const maxAttempts = getTotMaxAttempts(session);
+  const attemptsUsed = getTotRoundAttemptsUsed(session, totPeers);
+  const attemptsLeft = maxAttempts > 0 ? Math.max(maxAttempts - attemptsUsed, 0) : null;
+  const attemptsExhausted = maxAttempts > 0 && questions.length > 0 && attemptsUsed >= maxAttempts;
+  const showQuiz = questions.length > 0 && !attemptsExhausted;
   const submitted = Boolean(result) && !showQuiz;
   const totalMarks = questions.reduce((sum, question) => sum + getTotQuestionMarks(question), 0);
   const passPercent = getTotPassPercentage(session);
   const attempted = questions.filter((question, index) => selected[getTotQuestionId(question, index)] !== undefined).length;
+  const attemptLabel = maxAttempts > 0
+    ? `Attempt ${Math.min(attemptsUsed + (showQuiz ? 1 : 0), maxAttempts)} of ${maxAttempts}`
+    : '';
 
   const handleSubmit = async () => {
-    if (!questions.length || submitting || submitted) return;
+    if (!questions.length || submitting || submitted || attemptsExhausted) return;
     if (!attempted) {
       notify('Select at least one answer before submitting');
       return;
@@ -3304,6 +3347,9 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
         return;
       }
       notify(err.response?.data?.message || 'Failed to submit assignment');
+      if (err.response?.status === 403 && err.response?.data?.data && typeof onSubmitted === 'function') {
+        onSubmitted(err.response.data.data);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -3318,7 +3364,7 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
             <span>
               {session?.title || 'Session'}
               {questions.length
-                ? ` · ${questions.length} question${questions.length === 1 ? '' : 's'} · ${totalMarks} mark${totalMarks === 1 ? '' : 's'} · pass ${passPercent}%`
+                ? ` · ${questions.length} question${questions.length === 1 ? '' : 's'} · ${totalMarks} mark${totalMarks === 1 ? '' : 's'} · pass ${passPercent}%${attemptLabel ? ` · ${attemptLabel}` : ''}`
                 : ''}
             </span>
           </div>
@@ -3353,6 +3399,15 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
               <i className="fas fa-question-circle" />
               <p>No TOT MCQ questions are attached to this session yet.</p>
             </div>
+          ) : attemptsExhausted ? (
+            <div className="tot-assign__outcome tot-assign__outcome--fail">
+              <span className="tot-assign__status tot-assign__status--fail">Fail</span>
+              {result ? <em>{result.percentage}%</em> : null}
+              <strong>You have used all {maxAttempts} attempt{maxAttempts === 1 ? '' : 's'}</strong>
+              <p>
+                Passing score is {passPercent}%. Ask your coordinator or senior trainer if you need another chance.
+              </p>
+            </div>
           ) : submitted ? (
             <div className={`tot-assign__outcome tot-assign__outcome--${result.pass ? 'pass' : 'fail'}`}>
               <span className={`tot-assign__status tot-assign__status--${result.pass ? 'pass' : 'fail'}`}>
@@ -3372,6 +3427,8 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
                 <span className="tot-assign__status tot-assign__status--pending">
                   {history.length ? `${questions.length} new question${questions.length === 1 ? '' : 's'} · ` : ''}
                   {attempted}/{questions.length} answered · pass {passPercent}%
+                  {attemptLabel ? ` · ${attemptLabel}` : ''}
+                  {attemptsLeft != null ? ` · ${attemptsLeft} left` : ''}
                 </span>
               </div>
 
@@ -3416,7 +3473,7 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
 
         <div className="session-modal__foot">
           <button type="button" className="sc-btn" onClick={onClose}>Close</button>
-          {questions.length > 0 && !submitted && (
+          {showQuiz && (
             <button
               type="button"
               className="sc-btn sc-btn--primary"
@@ -3432,41 +3489,109 @@ const TotMcqAssignmentModal = ({ session, notify, token, backendUrl, onSubmitted
   );
 };
 
-const MarkSessionDoneModal = ({ session, remark, submitting, onRemarkChange, onClose, onSubmit }) => (
-  <div className="session-modal-backdrop">
-    <div className="session-modal session-modal--done" role="dialog" aria-modal="true" aria-labelledby="mark-session-done-title">
-      <div className="session-modal__head">
-        <div>
-          <h5 id="mark-session-done-title">Mark Session Done</h5>
-          <span>{session?.title || 'Session'}</span>
+const isSessionMarkedDone = (session) => (
+  session?.status === 'Completed' || session?.workflowStatus === 'Completed'
+);
+
+const MarkSessionDoneModal = ({
+  session,
+  sessions = [],
+  selectedIds = [],
+  remark,
+  submitting,
+  onRemarkChange,
+  onToggleSession,
+  onToggleAll,
+  onClose,
+  onSubmit,
+}) => {
+  const list = sessions.length ? sessions : (session ? [session] : []);
+  const pending = list.filter((item) => !isSessionMarkedDone(item));
+  const selectedSet = new Set((selectedIds || []).map(String));
+  const selectedCount = pending.filter((item) => selectedSet.has(String(item.id))).length;
+  const allPendingSelected = pending.length > 0 && selectedCount === pending.length;
+  const dateLabel = session?.sessionDate || session?.date || '';
+
+  return (
+    <div className="session-modal-backdrop">
+      <div className="session-modal session-modal--done" role="dialog" aria-modal="true" aria-labelledby="mark-session-done-title">
+        <div className="session-modal__head">
+          <div>
+            <h5 id="mark-session-done-title">Mark Session Done</h5>
+            <span>{list.length > 1 ? `${list.length} sessions` : (session?.title || 'Session')}{dateLabel ? ` · ${dateLabel}` : ''}</span>
+          </div>
+          <button type="button" className="session-modal__close" onClick={onClose} aria-label="Close">
+            <i className="fas fa-times" />
+          </button>
         </div>
-        <button type="button" className="session-modal__close" onClick={onClose} aria-label="Close">
-          <i className="fas fa-times" />
-        </button>
-      </div>
-      <div className="session-modal__body">
-        <label className="sc-done-label" htmlFor="session-done-remark">
-          Remark <span className="sc-done-required">*</span>
-        </label>
-        <textarea
-          id="session-done-remark"
-          className="sc-done-remark"
-          rows={3}
-          value={remark}
-          onChange={(e) => onRemarkChange(e.target.value)}
-          placeholder="Write a remark..."
-        />
-      </div>
-      <div className="session-modal__foot">
-        <button type="button" className="sc-btn" onClick={onClose} disabled={submitting}>Cancel</button>
-        <button type="button" className="sc-btn sc-btn--primary" onClick={onSubmit} disabled={submitting}>
-          <i className={`fas ${submitting ? 'fa-spinner fa-spin' : 'fa-check'}`} />
-          {submitting ? 'Submitting...' : 'Submit'}
-        </button>
+        <div className="session-modal__body">
+          {list.length > 0 && (
+            <div className="sc-done-sessions">
+              <div className="sc-done-sessions__head">
+                <label className="sc-done-sessions__all">
+                  <input
+                    type="checkbox"
+                    checked={allPendingSelected}
+                    disabled={!pending.length || submitting}
+                    onChange={onToggleAll}
+                  />
+                  Select sessions
+                </label>
+                <span>{selectedCount} selected</span>
+              </div>
+              <ul className="sc-done-sessions__list">
+                {list.map((item, index) => {
+                  const done = isSessionMarkedDone(item);
+                  const checked = done || selectedSet.has(String(item.id));
+                  return (
+                    <li key={item.id || index}>
+                      <label className={`sc-done-session${done ? ' is-done' : ''}${checked && !done ? ' is-checked' : ''}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={done || submitting}
+                          onChange={() => onToggleSession?.(item.id)}
+                        />
+                        <span className="sc-done-session__meta">
+                          <strong>{item.title || `Session ${index + 1}`}</strong>
+                          <em>{formatSessionTimeRange(item)}</em>
+                        </span>
+                        {done ? <b>Done</b> : null}
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          <label className="sc-done-label" htmlFor="session-done-remark">
+            Remark <span className="sc-done-required">*</span>
+          </label>
+          <textarea
+            id="session-done-remark"
+            className="sc-done-remark"
+            rows={3}
+            value={remark}
+            onChange={(e) => onRemarkChange(e.target.value)}
+            placeholder="Write a remark..."
+          />
+        </div>
+        <div className="session-modal__foot">
+          <button type="button" className="sc-btn" onClick={onClose} disabled={submitting}>Cancel</button>
+          <button
+            type="button"
+            className="sc-btn sc-btn--primary"
+            onClick={onSubmit}
+            disabled={submitting || selectedCount === 0}
+          >
+            <i className={`fas ${submitting ? 'fa-spinner fa-spin' : 'fa-check'}`} />
+            {submitting ? 'Submitting...' : 'Submit'}
+          </button>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const SessionCard = ({
   basicDetails,
@@ -3823,6 +3948,7 @@ const SessionCard = ({
       {totModalOpen && (
         <TotMcqAssignmentModal
           session={activeSession}
+          totPeers={totPeers}
           notify={notify}
           token={token}
           backendUrl={backendUrl}
@@ -4860,6 +4986,7 @@ const TrainerModule = () => {
   const [attendancePeriodId, setAttendancePeriodId] = useState('');
   const [dayDoneModalOpen, setDayDoneModalOpen] = useState(false);
   const [dayDoneRemark, setDayDoneRemark] = useState('');
+  const [dayDoneSelectedIds, setDayDoneSelectedIds] = useState([]);
   const [dayDoneSubmitting, setDayDoneSubmitting] = useState(false);
   const attendanceDateSessions = useMemo(() => {
     if (!selectedDate) return [];
@@ -5135,7 +5262,7 @@ const TrainerModule = () => {
     notify(`Session marked ${status}`);
   };
 
-  const markSessionDone = async (targetSession, remark) => {
+  const markSessionDone = async (targetSession, remark, selectedIds = null) => {
     if (!targetSession?.id) return;
     const trimmed = String(remark || '').trim();
     if (!trimmed) {
@@ -5163,10 +5290,20 @@ const TrainerModule = () => {
       return;
     }
 
-    // Full Day: one "done" for the day closes every session card of that date.
-    const targets = batchConfig?.mode === 'fullDay'
+    const dayTargets = batchConfig?.mode === 'fullDay'
       ? getBatchDaySessions(displaySessions, targetSession)
       : [targetSession];
+    const selectedSet = Array.isArray(selectedIds)
+      ? new Set(selectedIds.map(String))
+      : null;
+    const targets = (selectedSet
+      ? dayTargets.filter((item) => selectedSet.has(String(item.id)))
+      : dayTargets
+    ).filter((item) => !isSessionMarkedDone(item));
+    if (!targets.length) {
+      notify('Select at least one session to mark done.');
+      return;
+    }
 
     const applyLocal = (sessionList, extra = {}) => {
       const completedAt = extra.completedAt || new Date().toISOString();
@@ -5175,19 +5312,20 @@ const TrainerModule = () => {
       sessionList.forEach((item) => {
         persistTrainerSessionDone(item, trimmed, { completedAt, completedByName });
       });
+      const markDone = (item) => (
+        idSet.has(String(item.id))
+          ? {
+            ...item,
+            status: 'Completed',
+            workflowStatus: item.workflowStatus ? 'Completed' : item.workflowStatus,
+            completionRemark: trimmed,
+            completedAt,
+            completedByName,
+          }
+          : item
+      );
       setSessions((prev) => {
-        const next = prev.map((item) => (
-          idSet.has(String(item.id))
-            ? {
-              ...item,
-              status: 'Completed',
-              workflowStatus: item.workflowStatus ? 'Completed' : item.workflowStatus,
-              completionRemark: trimmed,
-              completedAt,
-              completedByName,
-            }
-            : item
-        ));
+        const next = prev.map(markDone);
         const first = sessionList[0];
         if (first && !isCoordinatorPlanSession(first)) {
           persistSessions(
@@ -5197,12 +5335,13 @@ const TrainerModule = () => {
         }
         return next;
       });
+      setFilterPlanSessions((prev) => prev.map(markDone));
     };
 
     const dbTargets = targets.filter((item) => /^[a-f\d]{24}$/i.test(String(item.id)));
     if (!dbTargets.length) {
       applyLocal(targets);
-      notify(batchConfig?.mode === 'fullDay' ? 'Day sessions marked done' : 'Session marked done');
+      notify(targets.length > 1 ? `${targets.length} sessions marked done` : 'Session marked done');
       return;
     }
 
@@ -5219,7 +5358,7 @@ const TrainerModule = () => {
       lastPayload = response.data.data || {};
     }
     applyLocal(targets, lastPayload);
-    notify(batchConfig?.mode === 'fullDay' ? 'Day sessions marked done' : 'Session marked done');
+    notify(targets.length > 1 ? `${targets.length} sessions marked done` : 'Session marked done');
   };
   const uploadEvidenceFile = async (sessionId, docId, file) => {
     if (!file) return;
@@ -5748,7 +5887,7 @@ const TrainerModule = () => {
                         : !dayAttendanceDone && !daySessionsAlreadyDone
                           ? 'Save attendance before marking session done'
                           : dateAttendanceConfig?.mode === 'fullDay'
-                            ? 'Mark all sessions of this date done'
+                            ? 'Select sessions of this date to mark done'
                             : 'Mark this session done'}
                     onClick={() => {
                       if (attendanceTargetSession && !sessionTotCleared(attendanceTargetSession, sessions)) {
@@ -5761,6 +5900,13 @@ const TrainerModule = () => {
                         notify('Save attendance before marking this session done.');
                         return;
                       }
+                      const sessionsForDone = dateAttendanceConfig?.mode === 'fullDay'
+                        ? attendanceDateSessions
+                        : (attendanceTargetSession ? [attendanceTargetSession] : []);
+                      const pendingIds = sessionsForDone
+                        .filter((item) => !isSessionMarkedDone(item))
+                        .map((item) => String(item.id));
+                      setDayDoneSelectedIds(pendingIds);
                       setDayDoneRemark(
                         attendanceTargetSession?.completionRemark
                         || attendanceTargetSession?.doneRemark
@@ -5949,21 +6095,55 @@ const TrainerModule = () => {
         <MarkSessionDoneModal
           session={{
             ...attendanceTargetSession,
-            title: dateAttendanceConfig?.mode === 'fullDay'
-              ? `All ${attendanceDateSessions.length} sessions · ${selectedDate || attendanceTargetSession.date || ''}`
-              : attendanceTargetSession.title,
+            sessionDate: selectedDate || attendanceTargetSession.sessionDate || attendanceTargetSession.date || '',
           }}
+          sessions={dateAttendanceConfig?.mode === 'fullDay' ? attendanceDateSessions : [attendanceTargetSession]}
+          selectedIds={dayDoneSelectedIds}
           remark={dayDoneRemark}
           submitting={dayDoneSubmitting}
           onRemarkChange={setDayDoneRemark}
+          onToggleSession={(sessionId) => {
+            const id = String(sessionId);
+            setDayDoneSelectedIds((prev) => (
+              prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+            ));
+          }}
+          onToggleAll={() => {
+            const sessionsForDone = dateAttendanceConfig?.mode === 'fullDay'
+              ? attendanceDateSessions
+              : [attendanceTargetSession];
+            const pendingIds = sessionsForDone
+              .filter((item) => !isSessionMarkedDone(item))
+              .map((item) => String(item.id));
+            setDayDoneSelectedIds((prev) => (
+              pendingIds.length && pendingIds.every((id) => prev.includes(id)) ? [] : pendingIds
+            ));
+          }}
           onClose={() => {
             setDayDoneModalOpen(false);
             setDayDoneSubmitting(false);
+            setDayDoneSelectedIds([]);
           }}
           onSubmit={async () => {
             const remark = dayDoneRemark.trim();
             if (!remark) {
               notify('Please enter a remark before submitting.');
+              return;
+            }
+            if (!dayDoneSelectedIds.length) {
+              notify('Select at least one session to mark done.');
+              return;
+            }
+            const sessionsForDone = dateAttendanceConfig?.mode === 'fullDay'
+              ? attendanceDateSessions
+              : [attendanceTargetSession];
+            const blocked = sessionsForDone.find((item) => (
+              dayDoneSelectedIds.includes(String(item.id)) && !sessionTotCleared(item, sessions)
+            ));
+            if (blocked) {
+              setTotPrompt({ id: String(blocked.id), nonce: Date.now() });
+              setSelectedSessionId(String(blocked.id));
+              notify(TOT_GATE_MESSAGE);
               return;
             }
             if (!canMarkDaySessionDone) {
@@ -5972,8 +6152,9 @@ const TrainerModule = () => {
             }
             try {
               setDayDoneSubmitting(true);
-              await markSessionDone(attendanceTargetSession, remark);
+              await markSessionDone(attendanceTargetSession, remark, dayDoneSelectedIds);
               setDayDoneModalOpen(false);
+              setDayDoneSelectedIds([]);
             } catch (error) {
               notify(error?.response?.data?.message || error?.message || 'Failed to mark session done');
             } finally {
@@ -7991,8 +8172,8 @@ const PORTAL_CSS = `
     display: flex; flex-direction: column;
   }
   .session-modal.session-modal--done {
-    width: min(360px, calc(100% - 24px));
-    max-height: none;
+    width: min(440px, calc(100% - 24px));
+    max-height: min(92vh, 640px);
     border-radius: 14px;
   }
   .session-modal--done .session-modal__head,
@@ -8007,7 +8188,86 @@ const PORTAL_CSS = `
     height: 28px;
     border-radius: 8px;
   }
-  .session-modal--done .session-modal__body { padding: 12px; }
+  .session-modal--done .session-modal__body { padding: 12px; overflow: auto; }
+  .sc-done-sessions { margin-bottom: 12px; }
+  .sc-done-sessions__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .sc-done-sessions__all {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #334155;
+    cursor: pointer;
+  }
+  .sc-done-sessions__head span {
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+  }
+  .sc-done-sessions__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 240px;
+    overflow: auto;
+  }
+  .sc-done-session {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 10px;
+    background: #f8fafc;
+    cursor: pointer;
+  }
+  .sc-done-session.is-checked {
+    border-color: #86efac;
+    background: #f0fdf4;
+  }
+  .sc-done-session.is-done {
+    cursor: default;
+    opacity: 0.78;
+  }
+  .sc-done-session input { margin: 0; }
+  .sc-done-session__meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+  .sc-done-session__meta strong {
+    font-size: 12px;
+    font-weight: 800;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sc-done-session__meta em {
+    font-style: normal;
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+  }
+  .sc-done-session b {
+    font-size: 10px;
+    font-weight: 800;
+    color: #15803d;
+    background: #dcfce7;
+    border-radius: 999px;
+    padding: 2px 7px;
+  }
   .session-modal--done .sc-btn {
     padding: 7px 12px;
     font-size: 11px;

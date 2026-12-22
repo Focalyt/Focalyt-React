@@ -6215,17 +6215,55 @@ console.log('API Response:', response.data);
     });
   }, [allProfiles]);
 
-  const downloadLeads = async (filters = filterData, page = currentPage) => {
-
-
+  const downloadLeads = async () => {
     if (!token) {
       console.warn('No token found in session storage.');
       return;
     }
 
+    const filters = filterData;
+    const cycle = cycleFilters;
+
+    if (isJobLeadDepartment(cycle, verticalOptions)) {
+      try {
+        const hrParams = buildHrRequestParams({
+          filters,
+          cycle,
+          extra: { leadViewTab },
+          verticalOptions,
+          crmFilters,
+          listParts: buildListFilterQueryParts(formDataRef.current || formData, cycle),
+        });
+        if (leadViewTab === 'noFollowup') {
+          hrParams.hasFollowUpCall = 'false';
+          hrParams.hasFollowUpVisit = 'false';
+        }
+        delete hrParams.page;
+        delete hrParams.limit;
+
+        const res = await axios.get(`${backendUrl}/college/hr/leads/download`, {
+          headers: { 'x-auth': token },
+          params: hrParams,
+        });
+        const rows = res.data?.data || [];
+        if (!rows.length) {
+          toast.info('No leads to download');
+          return;
+        }
+        const sheet = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, sheet, 'Job Leads');
+        XLSX.writeFile(wb, `job-leads-${moment().format('YYYYMMDD')}.xlsx`);
+      } catch (error) {
+        console.error('Error downloading job leads:', error);
+        toast.error(error.response?.data?.message || 'Failed to download leads');
+      }
+      return;
+    }
+
     // Prepare query parameters
     const queryParams = new URLSearchParams({
-      page: page.toString(),
+      page: currentPage.toString(),
       leadStatus: crmFilters[activeCrmFilter]._id,
       ...(filters.aiLeadStatus && { aiLeadStatus: filters.aiLeadStatus }),
       ...(filters.name && { name: filters.name }),
@@ -18595,7 +18633,7 @@ useEffect(() => {
                               alignItems: "center",
                               gap: "4px"
                             }}
-                              onClick={downloadLeads}
+                              onClick={() => downloadLeads()}
                             >
                               <i className="fas fa-download" style={{ fontSize: "10px" }}></i>
                               Download Leads

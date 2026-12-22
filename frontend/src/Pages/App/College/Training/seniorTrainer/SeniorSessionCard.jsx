@@ -401,6 +401,7 @@ const SeniorSessionCard = ({ session, token, backendUrl, onSessionUpdated }) => 
                     <strong>{mcqReview.score}/{mcqReview.totalMarks} marks · {mcqReview.percentage}%</strong>
                     <span>
                       {mcqReview.pass === false ? 'Needs improvement' : 'Pass'} · need {mcqReview.passPercent}%
+                      {mcqReview.maxAttempts > 0 ? ` · ${mcqReview.attemptsUsed}/${mcqReview.maxAttempts} attempts` : ''}
                       {mcqReview.trainerName ? ` · ${mcqReview.trainerName}` : ''}
                       {mcqReview.submittedAt ? ` · ${new Date(mcqReview.submittedAt).toLocaleDateString('en-IN')}` : ''}
                     </span>

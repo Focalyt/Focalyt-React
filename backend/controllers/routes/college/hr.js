@@ -920,6 +920,7 @@ const queryAppliedLeads = async (query, collegeId, viewer = null) => {
   }
   const applyMatch = {
     isDeleted: { $ne: true },
+    movedToCompany: { $ne: true },
     ...(q
       ? { _candidate: { $in: candidateIds } }
       : {
@@ -1027,6 +1028,7 @@ const loadAppliedLead = async (id, collegeId) => {
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
   const apply = await AppliedJobs.findById(id).populate(APPLY_LEAD_POPULATE);
   if (!apply?._candidate) return null;
+  if (apply.movedToCompany === true) return null;
   const college = toCollegeObjectId(collegeId);
   const applyCollege = toCollegeObjectId(apply.college);
   const candidateCollege = toCollegeObjectId(apply._candidate.college);
@@ -1379,7 +1381,7 @@ router.get('/statuses', isCollege, async (req, res) => {
 
 router.get('/leads/download', isCollege, async (req, res) => {
   try {
-    const { leads } = await queryAppliedLeads(req.query, req.user?.college?._id);
+    const { leads } = await queryAppliedLeads(req.query, req.user?.college?._id, req.user);
 
     const rows = leads.map((lead) => ({
       Date: moment(lead.createdAt).utcOffset('+05:30').format('DD/MM/YYYY hh:mm A'),
