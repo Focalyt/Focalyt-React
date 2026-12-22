@@ -49,7 +49,15 @@ export default function FrontLoader() {
 
           <div className="foc-front-loader-logo-shell">
             <span className="foc-front-loader-logo-shine" aria-hidden="true" />
-            <img src={FOCALYT_LOGO} alt="Focalyt" className="foc-front-loader-logo" />
+            <img
+              src={FOCALYT_LOGO}
+              alt="Focalyt"
+              className="foc-front-loader-logo"
+              width={160}
+              height={70}
+              decoding="async"
+              fetchPriority="high"
+            />
           </div>
         </div>
 

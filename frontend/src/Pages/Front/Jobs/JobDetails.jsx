@@ -6,7 +6,7 @@ import FrontLayout from '../../../Component/Layouts/Front';
 import { buildJobApplyTarget, usePublicApply } from '../../../Component/PublicApplyModal/PublicApplyModal';
 import publicDetailTheme from '../publicDetailTheme';
 import SimilarStrip from '../SimilarStrip';
-import { JobCard } from '../Jobs/Jobs';
+import { JobCard } from '../Components/JobCard';
 import { resolveMediaUrl } from '../../../utils/resolveMediaUrl';
 
 function JobDetails() {

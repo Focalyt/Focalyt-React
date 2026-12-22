@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import moment from "moment";
 import { useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronUp, MapPin, Search, SlidersHorizontal } from "lucide-react";
 import FrontLayout from "../../../Component/Layouts/Front";
 import { resolveMediaUrl } from "../../../utils/resolveMediaUrl";
-import { JobCard } from "../Jobs/Jobs";
-import JobDetailsModal from "../Jobs/JobDetailsModal";
-import { CourseCard } from "../Courses/Course";
-import CourseDetailsModal from "../Courses/CourseDetailsModal";
-import { EventCard } from "../Event/Event";
+import { JobCard } from "../Components/JobCard";
+import LazyJobDetailsModal from "../Components/LazyJobDetailsModal";
+import { CourseCard } from "../Components/CourseCard";
+import LazyCourseDetailsModal from "../Components/LazyCourseDetailsModal";
+import { EventCard } from "../Components/EventCard";
+import DeferredVideo from "../Components/DeferredVideo";
 import "./Opportunities.css";
+import { fetchCourses, fetchEvents, fetchJobListing } from "../../../services/publicListingsApi";
 
 const TYPES = [
   { id: "jobs", label: "Jobs" },
@@ -196,23 +198,32 @@ function Opportunities() {
     };
   }, [filtersOpen]);
 
+  // Fetch only the active listing type; cache/inflight in publicListingsApi
+  // dedupes revisits and tab switches. Other types load on demand.
+  const loadedTypesRef = useRef(new Set());
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      setLoading(true);
+      const alreadyLoaded = loadedTypesRef.current.has(type);
+      if (!alreadyLoaded) setLoading(true);
       setError("");
       try {
-        const [jobRes, courseRes, eventRes] = await Promise.all([
-          axios.get(`${backendUrl}/joblisting`),
-          axios.get(`${backendUrl}/courses`),
-          axios.get(`${backendUrl}/event`),
-        ]);
-        if (cancelled) return;
-        setJobs(Array.isArray(jobRes.data?.recentJobs) ? jobRes.data.recentJobs : []);
-        setJobSectors(Array.isArray(jobRes.data?.uniqueSectors) ? jobRes.data.uniqueSectors : []);
-        setCourses(Array.isArray(courseRes.data?.courses) ? courseRes.data.courses : []);
-        setCourseSectors(Array.isArray(courseRes.data?.uniqueSectors) ? courseRes.data.uniqueSectors : []);
-        setEvents(Array.isArray(eventRes.data?.events) ? eventRes.data.events : []);
+        if (type === "jobs") {
+          const jobData = await fetchJobListing({ page: 1 });
+          if (cancelled) return;
+          setJobs(jobData.recentJobs);
+          setJobSectors(jobData.uniqueSectors);
+        } else if (type === "courses") {
+          const courseData = await fetchCourses({ page: 1 });
+          if (cancelled) return;
+          setCourses(courseData.courses);
+          setCourseSectors(courseData.uniqueSectors);
+        } else {
+          const eventData = await fetchEvents({ page: 1 });
+          if (cancelled) return;
+          setEvents(eventData.events);
+        }
+        if (!cancelled) loadedTypesRef.current.add(type);
       } catch (err) {
         if (!cancelled) setError("Could not load listings. Please try again.");
       } finally {
@@ -221,7 +232,7 @@ function Opportunities() {
     };
     load();
     return () => { cancelled = true; };
-  }, [backendUrl]);
+  }, [type]);
 
   useEffect(() => {
     const videoModal = document.getElementById("videoModal");
@@ -711,9 +722,7 @@ function Opportunities() {
                 <span aria-hidden="true">&times;</span>
               </button>
               <div className="modal-body p-0">
-                <video key={videoSrc} controls className="w-100">
-                  <source src={videoSrc} type="video/mp4" />
-                </video>
+                <DeferredVideo src={videoSrc} className="w-100" preload="none" />
               </div>
             </div>
           </div>
@@ -757,7 +766,7 @@ function Opportunities() {
         </div>
 
         {linkedJobId ? (
-          <JobDetailsModal
+          <LazyJobDetailsModal
             jobId={linkedJobId}
             previewJob={jobs.find((item) => String(item._id) === String(linkedJobId)) || null}
             bucketUrl={bucketUrl}
@@ -770,7 +779,7 @@ function Opportunities() {
         ) : null}
 
         {linkedCourseId ? (
-          <CourseDetailsModal
+          <LazyCourseDetailsModal
             courseId={linkedCourseId}
             previewCourse={courses.find((item) => String(item._id) === String(linkedCourseId)) || null}
             bucketUrl={bucketUrl}

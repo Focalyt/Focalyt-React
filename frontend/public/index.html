@@ -16,6 +16,8 @@
   <meta property="og:image:height" content="630">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap" rel="stylesheet">
 
   <script
@@ -23,8 +25,8 @@
   async
   defer
 ></script>
-<!-- Razorpay Script -->
-<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<!-- Razorpay Script: deferred so homepage first paint is not blocked. Payment pages still see window.Razorpay after load. -->
+<script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
 
 
 
@@ -96,26 +98,24 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   rel="stylesheet"
   href="https://cdnjs.cloudflare.com/ajax/libs/line-awesome/1.3.0/line-awesome/css/line-awesome.min.css"
 />
-<link href="https://fonts.googleapis.com/css?family=Montserrat:300,400,500,600" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css?family=Montserrat:300,400,500,600&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
-
+  <!-- One Font Awesome stylesheet. Duplicate FA 5 / 6.0 / second 6.5 copies removed in Phase 7. -->
   <link
   rel="stylesheet"
   href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"
-  integrity="sha512-papNn4L+58FyxzM2FtvJxHfpLRFkz1NpPfz8qk8l0URdc9ppWlU+UYoXp6n0H4rHY/T8QGRf3tA9CfPS7p3cfw=="
+  integrity="sha512-Avb2QiuDEEvB4bZJYdft2mNjVShBftLdPG8FJ0V7irTLQ8Uo0qcPxh4Plq7G5tGm0rU+1SPhVotteLpBERwTkw=="
   crossorigin="anonymous"
   referrerpolicy="no-referrer"
 />
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
 
-                   <!-- Feather Icons -->
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
-<link href="https://unpkg.com/feather-icons" rel="stylesheet">
-<script src="https://unpkg.com/feather-icons"></script>
+                   <!-- Feather Icons: one deferred script. Invalid CSS link and duplicate script removed. -->
+<script src="https://unpkg.com/feather-icons" defer></script>
 <script>
-  feather.replace();
+  document.addEventListener("DOMContentLoaded", function () {
+    if (window.feather) feather.replace();
+  });
 </script>
 
   <!--
@@ -128,10 +128,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       Learn how to configure a non-root public URL by running `npm run build`.
     -->
   <title>Focalyt</title>
-  <script src="https://unpkg.com/feather-icons"></script>
-<script>
-    feather.replace();
-</script>
 <style>
   .fa-angle-right:before {
     content: "\00BB";

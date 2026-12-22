@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 import moment from 'moment';
 import axios from 'axios';
@@ -10,154 +10,11 @@ import CompanyPartners from '../CompanyPartners/CompanyPartners';
 import ChatbotWidget from '../../../Component/ChatbotWidget/ChatbotWidget';
 import { useSearchParams } from 'react-router-dom';
 import { resolveMediaUrl } from '../../../utils/resolveMediaUrl';
-import JobDetailsModal from './JobDetailsModal';
+import LazyJobDetailsModal from '../Components/LazyJobDetailsModal';
 import { buildJobApplyTarget, usePublicApply } from '../../../Component/PublicApplyModal/PublicApplyModal';
-
-const THUMB_FALLBACK = "/Assets/public_assets/images/newjoblisting/course_img.jpg";
-
-function formatJobExperience(job) {
-  if ((job.experience === 0 && job.experienceMonths === 0) || (job.experience === 0 && !job.experienceMonths)) {
-    return "Fresher";
-  }
-  const parts = [];
-  if (job.experience > 0) parts.push(`${job.experience} ${job.experience === 1 ? "Year" : "Years"}`);
-  if (job.experienceMonths > 0) parts.push(`${job.experienceMonths} ${job.experienceMonths === 1 ? "Month" : "Months"}`);
-  return parts.join(" ") || "N/A";
-}
-
-function formatJobSalary(job) {
-  if (job.isFixed && job.amount) return `₹ ${job.amount}`;
-  if (!job.isFixed && job.min && job.max) return `₹ ${job.min} - ${job.max}`;
-  return null;
-}
-
-function resolveJobVideoUrl(bucketUrl, job) {
-  if (!job?.jobVideo) return "";
-  const v = String(job.jobVideo);
-  if (v.startsWith("http://") || v.startsWith("https://")) return v;
-  return resolveMediaUrl(bucketUrl, job.jobVideo) || v;
-}
-
-export function JobCard({ job, thumbUrl, bucketUrl, onPlayVideo, onShare, onLearnMore, onRequestCallback, callbackLabel = "Call" }) {
-  const { openApply } = usePublicApply();
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const loc = job?.city ? `(${job.city.name}, ${job.state?.name || "NA"})` : "NA";
-  const lastDate = job?.validity
-    ? moment(job.validity).utcOffset("+05:30").format("DD MMM YYYY")
-    : "NA";
-  const videoUrl = resolveJobVideoUrl(bucketUrl, job);
-  const expLabel = formatJobExperience(job);
-
-  return (
-    <div className="course-card">
-      <div className="course-thumb">
-        {videoUrl ? (
-          <button
-            type="button"
-            className="course-thumb-media"
-            data-bs-toggle="modal"
-            data-bs-target="#videoModal"
-            onClick={() => onPlayVideo(videoUrl)}
-            aria-label={`Play video for ${job.title || "job"}`}
-          >
-            <img src={thumbUrl || THUMB_FALLBACK} alt={job.title || "Job"} />
-            <img src="/Assets/public_assets/images/newjoblisting/play.svg" alt="" className="course-thumb-play" />
-          </button>
-        ) : (
-          <img src={thumbUrl || THUMB_FALLBACK} alt={job.title || "Job"} />
-        )}
-        <div className="verified-badge-container">
-          <span className="wave-ring wave-1" />
-          <span className="wave-ring wave-2" />
-          <span className="wave-ring wave-3" />
-          <img src="/Assets/public_assets/images/verified.png" alt="" className="verified-badge" />
-        </div>
-      </div>
-
-      <div className="job-card-body">
-        {job.displayCompanyName ? (
-          <div className="job-card-title" title={job.displayCompanyName}>
-            {job.displayCompanyName}
-          </div>
-        ) : null}
-        <div className="job-card-company" title={job.title || "Job"}>
-          ({job.title || "Job"})
-        </div>
-
-        <div className="job-card-details">
-          <div className="job-detail-cell">
-            <img src="/Assets/public_assets/images/newjoblisting/qualification.png" alt="" className="job-detail-icon" />
-            <span title={job._qualification?.name || "N/A"}>{job._qualification?.name || "N/A"}</span>
-          </div>
-          <div className="job-detail-cell">
-            <img src="/Assets/public_assets/images/newjoblisting/fresher.png" alt="" className="job-detail-icon" />
-            <span title={expLabel}>{expLabel}</span>
-          </div>
-          <div className="job-detail-cell">
-            <img src="/Assets/public_assets/images/icons/location-pin.png" alt="" className="job-detail-icon" />
-            <span title={loc}>{loc}</span>
-          </div>
-          <div className="job-detail-cell">
-            <img src="/Assets/public_assets/images/newjoblisting/onsite.png" alt="" className="job-detail-icon" />
-            <span title={job.work || "N/A"}>{job.work || "N/A"}</span>
-          </div>
-        </div>
-
-        <div className="job-card-deadline">
-          <span className="job-card-deadline__label">Last Date for apply</span>
-          <span className="job-card-deadline__date">{lastDate}</span>
-        </div>
-
-        <div className="course-action-btns">
-          <button
-            type="button"
-            className="btn cta-callnow btn-bg-color shr--width"
-            onClick={() => openApply(buildJobApplyTarget(job, bucketUrl))}
-          >
-            Apply Now
-          </button>
-          <button
-            type="button"
-            className="btn cta-callnow shr--width"
-            onClick={() => onShare(job._id, job.title || job.name, job.jobVideoThumbnail)}
-          >
-            Share
-          </button>
-          {onRequestCallback ? (
-            <button
-              type="button"
-              className="btn cta-callnow course-callback-btn"
-              data-bs-toggle="modal"
-              data-bs-target="#callbackModal"
-              onClick={() => onRequestCallback(job)}
-            >
-              {callbackLabel}
-            </button>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="course_card_footer">
-        <button
-          type="button"
-          className="course-learn-more"
-          onClick={() => (onLearnMore ? onLearnMore(job) : setDetailsOpen(true))}
-        >
-          <span className="learnn">Learn More</span>
-          <img src="/Assets/public_assets/images/link.png" alt="" className="course-learn-more__icon" />
-        </button>
-      </div>
-      {detailsOpen ? (
-        <JobDetailsModal
-          jobId={job._id}
-          previewJob={job}
-          bucketUrl={bucketUrl}
-          onClose={() => setDetailsOpen(false)}
-        />
-      ) : null}
-    </div>
-  );
-}
+import { JobCard } from '../Components/JobCard';
+import DeferredVideo from '../Components/DeferredVideo';
+import { fetchJobListing } from '../../../services/publicListingsApi';
 
 function Jobs() {
   const { openApply } = usePublicApply();
@@ -558,19 +415,21 @@ function Jobs() {
   }, [aiLoading, aiMessages]);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchData = async () => {
       try {
-        const response = await axios.get(`${backendUrl}/joblisting`);
-        setCourses(response.data.recentJobs,
-        );
-        setUniqueSectors(response.data.uniqueSectors);
-
-        console.log("Response", response.data.recentJobs)
+        const data = await fetchJobListing({ page: 1 });
+        if (cancelled) return;
+        setCourses(data.recentJobs);
+        setUniqueSectors(data.uniqueSectors);
       } catch (error) {
-        console.error("Error fetching course data:", error);
+        if (!cancelled) console.error("Error fetching course data:", error);
       }
     };
     fetchData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Apply saved sector preference to UI (only if user hasn't chosen a sector explicitly yet)
@@ -1822,16 +1681,14 @@ Provide analysis in clear format.`;
                 <span aria-hidden="true">&times;</span>
               </button>
               <div className="modal-body p-0">
-                <video key={videoSrc} id="courseVid" controls className="w-100">
-                  <source src={videoSrc} type="video/mp4" />
-                </video>
+                <DeferredVideo id="courseVid" src={videoSrc} className="w-100" preload="none" />
               </div>
             </div>
           </div>
         </div>
 
         {linkedJobId ? (
-          <JobDetailsModal
+          <LazyJobDetailsModal
             jobId={linkedJobId}
             previewJob={courses.find((item) => String(item._id) === String(linkedJobId)) || null}
             bucketUrl={bucketUrl}
@@ -2132,7 +1989,7 @@ Provide analysis in clear format.`;
 .foc-jobs-page .course-compare-pill { position: absolute; top: 10px; left: 56px; z-index: 4; background: var(--cyan); color: #fff; font-size: 10px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
 .foc-courses-page .course-thumb { height: 160px; background: var(--surface2); position: relative; overflow: hidden; }
 .foc-jobs-page .course-thumb { overflow: visible; }
-.foc-courses-page .course-thumb > img, .foc-courses-page .course-thumb-media img:first-child { width: 100%; height: 100%; object-fit: cover; display: block; }
+.foc-courses-page .course-thumb > img, .foc-courses-page .course-thumb > picture, .foc-courses-page .course-thumb > picture > img, .foc-courses-page .course-thumb-media img:first-child, .foc-courses-page .course-thumb-media > picture, .foc-courses-page .course-thumb-media > picture > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .foc-courses-page .course-thumb-media { display: block; width: 100%; height: 100%; padding: 0; border: none; background: transparent; cursor: pointer; position: relative; }
 .foc-courses-page .course-thumb-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 52px; height: 52px; z-index: 1; pointer-events: none; }
 .foc-courses-page .course-thumb::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(11,18,32,.35)); pointer-events: none; }

@@ -103,3 +103,19 @@ input.star:checked~.rev-box {
   height: 125px;
   overflow: visible;
 }
+
+.foc-route-fallback {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+}
+
+.foc-route-fallback__logo {
+  display: block;
+  width: min(180px, 52vw);
+  height: auto;
+  object-fit: contain;
+}

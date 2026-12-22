@@ -307,7 +307,11 @@ body:has(.foc-public-detail) .header {
 }
 .similar-live.foc-jobs-page .course-thumb { overflow: visible; }
 .similar-live .course-thumb > img,
-.similar-live .course-thumb-media img:first-child {
+.similar-live .course-thumb > picture,
+.similar-live .course-thumb > picture > img,
+.similar-live .course-thumb-media img:first-child,
+.similar-live .course-thumb-media > picture,
+.similar-live .course-thumb-media > picture > img {
   width: 100%;
   height: 100%;
   object-fit: cover;

@@ -1,21 +1,16 @@
-﻿import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import FrontLayout from "../../../Component/Layouts/Front/index";
 import { PillarProjectLogo } from "./PillarProjectLogos";
-import ZenithXSection from "./ZenithXSection";
-import PartnersMediaSection, { ACADEMIC_PARTNERS, CSR_PARTNERS, GOVT_PARTNERS, getPartnerLabel } from "./PartnersMediaSection";
-import OurApproachSection from "./OurApproachSection";
-import IndustryAutomationSection from "./IndustryAutomationSection";
-import { EventCard } from "../Event/Event";
-import { CourseCard } from "../Courses/Course";
-import CourseDetailsModal from "../Courses/CourseDetailsModal";
-import { JobCard } from "../Jobs/Jobs";
-import JobDetailsModal from "../Jobs/JobDetailsModal";
+import LazyCourseDetailsModal from "../Components/LazyCourseDetailsModal";
+import LazyJobDetailsModal from "../Components/LazyJobDetailsModal";
+import DeferredSection from "./Components/DeferredSection";
+import OptimizedImage from "../Components/OptimizedImage";
+import DeferredVideo from "../Components/DeferredVideo";
+import { fetchCourses, fetchEvents, fetchJobListing } from "../../../services/publicListingsApi";
 import { resolveMediaUrl } from "../../../utils/resolveMediaUrl";
 import axios from "axios";
 import moment from "moment";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
 import {
   Award,
   BarChart3,
@@ -34,13 +29,11 @@ import {
   Glasses,
   Globe,
   Handshake,
-  Mail,
   Image as ImageIcon,
   Laptop,
   Leaf,
   Lightbulb,
   LineChart,
-  MapPin,
   Plane,
   Radio,
   Recycle,
@@ -49,7 +42,6 @@ import {
   Shield,
   Smartphone,
   Sparkles,
-  MessageCircle,
   Sprout,
   Star,
   Sun,
@@ -62,6 +54,16 @@ import {
   Wifi,
   Zap,
 } from "lucide-react";
+
+const ZenithXSection = lazy(() => import("./ZenithXSection"));
+const OurApproachSection = lazy(() => import("./OurApproachSection"));
+const IndustryAutomationSection = lazy(() => import("./IndustryAutomationSection"));
+const FTLaaSSection = lazy(() => import("./Components/FTLaaSSection"));
+const GeographicCoverageSection = lazy(() => import("./Components/GeographicCoverageSection"));
+const LazyPartnersMediaSection = lazy(() => import("./PartnersMediaSection"));
+const EventCard = lazy(() => import("../Components/EventCard"));
+const CourseCard = lazy(() => import("../Components/CourseCard"));
+const JobCard = lazy(() => import("../Components/JobCard"));
 
 const IP_ICON_MAP = {
   award: Award,
@@ -1907,7 +1909,9 @@ const STYLES = `
   cursor: pointer;
 }
 .event-thumb--static { cursor: default; }
-.event-thumb img {
+.event-thumb img,
+.event-thumb picture,
+.event-thumb picture > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -2114,12 +2118,20 @@ const STYLES = `
   flex: 0 0 auto;
 }
 #future-courses .course-thumb > img,
-#future-courses .course-thumb-media img:first-child {
+#future-courses .course-thumb > picture,
+#future-courses .course-thumb > picture > img,
+#future-courses .course-thumb-media img:first-child,
+#future-courses .course-thumb-media > picture,
+#future-courses .course-thumb-media > picture > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
   filter: saturate(1.03) contrast(1.03);
+}
+#future-courses .course-thumb > picture,
+#future-courses .course-thumb-media > picture {
+  filter: none;
 }
 #future-courses .course-thumb-media {
   display: block;
@@ -2378,12 +2390,20 @@ const STYLES = `
   flex: 0 0 auto;
 }
 #future-jobs .course-thumb > img,
-#future-jobs .course-thumb-media img:first-child {
+#future-jobs .course-thumb > picture,
+#future-jobs .course-thumb > picture > img,
+#future-jobs .course-thumb-media img:first-child,
+#future-jobs .course-thumb-media > picture,
+#future-jobs .course-thumb-media > picture > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
   filter: saturate(1.03) contrast(1.03);
+}
+#future-jobs .course-thumb > picture,
+#future-jobs .course-thumb-media > picture {
+  filter: none;
 }
 #future-jobs .course-thumb-media {
   display: block;
@@ -3638,7 +3658,9 @@ const STYLES = `
   width: 38%; min-width: 200px; max-width: 280px; background: var(--foc-panel-bg);
   position: relative; overflow: hidden; flex-shrink: 0;
 }
-.foc-cyber-home .ip-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.foc-cyber-home .ip-photo img,
+.foc-cyber-home .ip-photo picture,
+.foc-cyber-home .ip-photo picture > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .foc-cyber-home .ip-photo-ph {
   width: 100%; height: 100%; min-height: 148px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px;
@@ -5166,735 +5188,6 @@ const HERO_TILES = [
   { key: "env", icon: "🌿", title: "Future Ready Environment", line1: "Future Ready", line2: "Environment" },
 ];
 
-const FTLAAS_STYLES = `
-.ftl{
-  font-family:var(--foc-font-display);
-  background:var(--foc-color-surface);
-  color:var(--foc-slate-900);
-  overflow-x:hidden;
-  position:relative;
-  z-index:1;
-  border-radius:20px;
-  border:1px solid var(--foc-color-border-light);
-  box-shadow:0 8px 32px rgba(15,23,42,.1),0 2px 8px rgba(15,23,42,.06);
-  padding:1.75rem 2rem 2rem;
-}
-.ftl *{box-sizing:border-box;margin:0;}
-.ftl-hero,.ftl-card,.ftl-card-sm,.ftl-snap,.ftl-prog,.ftl-pchip{background:var(--foc-color-surface);border:1px solid var(--foc-color-border-light);}
-.ftl-hero{
-  border-radius:16px;
-  padding:1.5rem;
-  margin-bottom:1.25rem;
-  background:var(--foc-color-surface);
-  box-shadow:0 2px 12px rgba(15,23,42,.05);
-}
-.ftl-badge{display:inline-flex;align-items:center;gap:5px;background:var(--foc-green-50);color:var(--foc-green-800);font-size:11px;font-weight:600;padding:3px 10px;border-radius:999px;margin-bottom:.75rem;}
-.ftl-badge.college{background:var(--foc-purple-100);color:var(--foc-purple-900);}
-.ftl-hero-grid{display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:center;}
-.ftl-h1{font-size:22px;font-weight:700;line-height:1.2;margin-bottom:.4rem;color:var(--foc-slate-900);}
-.ftl-h1 span{color:var(--foc-brand-deep);}
-.ftl-sub{font-size:13px;color:var(--foc-slate-500);line-height:1.65;margin-bottom:.9rem;max-width:620px;}
-.ftl-row{display:flex;gap:8px;flex-wrap:wrap;}
-.ftl-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;background:var(--foc-color-bg-section);border:1px solid var(--foc-color-border-light);border-radius:8px;font-size:12px;font-weight:500;color:var(--foc-slate-800);}
-.ftl-btn,.ftl-btn-lite{display:inline-flex;align-items:center;gap:5px;padding:9px 14px;border-radius:8px;font-family:var(--foc-font-display);font-size:13px;cursor:pointer;transition:.2s;white-space:nowrap;}
-.ftl-btn{background:linear-gradient(90deg,var(--foc-cyan),var(--foc-magenta));color:var(--foc-color-text-inverse);border:none;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.35);box-shadow:0 14px 34px rgba(27,167,255,.18);}
-.ftl-btn:hover{transform:translateY(-2px);box-shadow:0 18px 46px rgba(255,45,170,.16);}
-.ftl-btn-lite{background:transparent;color:var(--foc-color-text-body);border:1px solid var(--foc-color-border-light);font-weight:500;}
-.ftl-btn-lite:hover{border-color:var(--foc-brand-deep);color:var(--foc-brand-deep);}
-.ftl-hex-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;}
-.ftl-hex{aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid var(--foc-color-border-light);border-radius:12px;padding:8px 6px;text-align:center;}
-.ftl-hex-lbl{font-size:10px;font-weight:600;color:var(--foc-slate-500);margin-top:4px;line-height:1.2;}
-.ftl-inst-tabs{display:flex;gap:8px;margin-bottom:1.25rem;}
-.ftl-inst-tab{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px;border:1px solid var(--foc-color-border-light);border-radius:12px;font-family:var(--foc-font-sans);font-size:13px;font-weight:600;color:var(--foc-color-text-subtle);cursor:pointer;background:var(--foc-color-surface);transition:all .15s;}
-.ftl-inst-tab.on{border-color:var(--foc-brand-deep);color:var(--foc-brand-deep);background:var(--foc-purple-50);}
-.ftl-sub-tabs{display:flex;border-bottom:1px solid var(--foc-color-border-light);margin-bottom:1.25rem;overflow-x:auto;scrollbar-width:none;}
-.ftl-sub-tabs::-webkit-scrollbar{display:none;}
-.ftl-sub-tab{flex-shrink:0;padding:10px 18px;border:none;background:transparent;font-family:var(--foc-font-sans);font-size:12px;font-weight:600;color:var(--foc-color-text-subtle);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;}
-.ftl-sub-tab.on{color:var(--foc-brand-deep);border-bottom-color:var(--foc-brand-deep);}
-.ftl-inst-head{display:flex;align-items:center;justify-content:space-between;gap:1.25rem;margin-bottom:1rem;}
-.ftl-inst-head-main{flex:1;min-width:0;}
-.ftl-inst-head-main h2{font-size:18px;font-weight:700;margin-bottom:.3rem;color:var(--foc-slate-900);line-height:1.25;}
-.ftl-inst-head-main .ftl-sub{margin-bottom:0;}
-.ftl-inst-head-cta{flex-shrink:0;align-self:center;}
-.ftl-inst-head-cta .btn-primary{white-space:nowrap;}
-@media (max-width:768px){
-  .ftl-inst-head{flex-direction:column;align-items:stretch;}
-  .ftl-inst-head-cta{align-self:flex-start;}
-}
-.ftl-main-layout{display:grid;grid-template-columns:1fr 230px;gap:1.25rem;align-items:start;}
-.ftl-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
-.ftl-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
-.ftl-grid-6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;}
-.ftl-card{border-radius:12px;padding:1rem;}
-.ftl-card-sm,.ftl-prog,.ftl-pchip{border-radius:8px;padding:.75rem;}
-.ftl-ico{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
-.ftl-card-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
-.ftl-card-h3{font-size:13px;font-weight:600;color:var(--foc-slate-900);}
-.ftl-card-p,.ftl-list-item{font-size:12px;color:var(--foc-slate-500);line-height:1.55;}
-.ftl-list{display:flex;flex-direction:column;gap:5px;}
-.ftl-list-item{display:flex;align-items:flex-start;gap:8px;}
-.ftl-dot{width:5px;height:5px;border-radius:50%;background:var(--foc-brand-deep);flex-shrink:0;margin-top:7px;}
-.ftl-check{color:var(--foc-green);font-weight:700;flex-shrink:0;}
-.ftl-snap{border-radius:12px;padding:1rem;position:sticky;top:8px;}
-.ftl-snap-title,.ftl-sec-head{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--foc-slate-400);margin-bottom:.75rem;}
-.ftl-sec-head{font-size:11px;display:flex;align-items:center;gap:8px;}
-.ftl-sec-head::after{content:'';flex:1;height:1px;background:var(--foc-color-bg-section);}
-.ftl-snap-row{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--foc-color-bg-section);}
-.ftl-snap-row:last-child{border-bottom:none;}
-.ftl-snap-num{font-size:17px;font-weight:700;line-height:1;}
-.ftl-snap-lbl{font-size:11px;color:var(--foc-color-text-subtle);line-height:1.3;}
-.ftl-process{display:grid;background:var(--foc-color-surface);border:1px solid var(--foc-color-border-light);border-radius:12px;overflow:hidden;margin-bottom:1.25rem;}
-.ftl-step{padding:.9rem .75rem;text-align:center;border-right:1px solid var(--foc-color-bg-section);}
-.ftl-step:last-child{border-right:none;}
-.ftl-step-top{display:flex;align-items:center;justify-content:center;gap:5px;margin-bottom:6px;}
-.ftl-step-num{font-size:10px;color:var(--foc-slate-400);font-weight:600;}
-.ftl-step h4{font-size:11px;font-weight:600;color:var(--foc-slate-900);margin-bottom:3px;}
-.ftl-step p{font-size:10px;color:var(--foc-color-text-subtle);line-height:1.4;}
-.ftl-prog{text-align:center;}
-.ftl-prog-label{font-size:11px;font-weight:600;color:var(--foc-slate-900);margin-bottom:2px;}
-.ftl-prog-sub{font-size:10px;color:var(--foc-color-text-subtle);line-height:1.3;}
-.ftl-ticker{display:flex;background:var(--foc-color-bg-muted);border:1px solid var(--foc-color-border-light);border-radius:10px;overflow:hidden;margin-bottom:1.25rem;}
-.ftl-ticker-item{display:flex;align-items:center;gap:6px;padding:9px 12px;border-right:1px solid var(--foc-color-border-light);font-size:11px;color:var(--foc-slate-500);flex:1;justify-content:center;white-space:nowrap;}
-.ftl-partner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px;margin-bottom:1.25rem;}
-.ftl-pchip{display:flex;align-items:center;gap:8px;padding:8px 10px;}
-.ftl-pi{width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;}
-.ftl-pn{font-size:11px;font-weight:500;color:var(--foc-color-text-body);line-height:1.3;}
-.ftl-cta{background:#3C3489;border-radius:12px;padding:1.25rem 1.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-top:1.25rem;}
-.ftl-cta-badge{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.12);color:#e0d9ff;font-size:10px;padding:3px 9px;border-radius:999px;margin-bottom:6px;}
-.ftl-cta-h{font-size:16px;font-weight:700;color:var(--foc-color-text-inverse);margin-bottom:3px;}
-.ftl-cta-sub{font-size:12px;color:#a8a0e8;}
-@media(max-width:1100px){.ftl-main-layout{grid-template-columns:1fr;}.ftl-snap{position:static;}.ftl-grid-6{grid-template-columns:repeat(3,1fr);}.ftl-hex-grid{grid-template-columns:repeat(3,1fr);}}
-@media(max-width:768px){.ftl{padding:0.25rem 1rem 1.5rem;border-radius:16px;}.ftl-hero-grid{grid-template-columns:1fr;}.ftl-hex-grid{grid-template-columns:repeat(3,1fr);max-width:100%;}.ftl-grid-2{grid-template-columns:1fr;}.ftl-grid-3{grid-template-columns:1fr 1fr;}.ftl-grid-6{grid-template-columns:repeat(2,1fr);}.ftl-inst-tabs{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#cbd5e1 transparent;padding-bottom:8px;margin-left:-4px;margin-right:-4px;padding-left:4px;padding-right:4px;}.ftl-inst-tabs::-webkit-scrollbar{height:4px;}.ftl-inst-tabs::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px;}.ftl-inst-tab{flex:0 0 auto;white-space:nowrap;scroll-snap-align:start;padding:11px 14px;font-size:12px;}.ftl-ticker{flex-wrap:wrap;}.ftl-ticker-item{flex:1 1 45%;border:none;border-bottom:1px solid var(--foc-color-border-light);}}
-@media(max-width:480px){.ftl-grid-3{grid-template-columns:1fr;}.ftl-grid-6{grid-template-columns:1fr 1fr;}.ftl-process{grid-template-columns:1fr !important;}.ftl-step{border-right:none;border-bottom:1px solid var(--foc-color-bg-section);}}
-`;
-
-const FTLAAS_DATA = {
-  school: {
-    badge: "FTLaaS for Schools",
-    title: "for Schools",
-    accent: "var(--foc-green)",
-    intro: "Transform your school into a future ready learning hub with our subscription-based model that brings advanced technology education to every student.",
-    stats: [["5,000+", "Students impacted"], ["100+", "Schools connected"]],
-    ticker: [["🖐️", "Hands-on learning"], ["💡", "Innovation exposure"], ["🔗", "Industry connect"], ["🎓", "Certified programs"], ["📈", "Scalable & affordable"]],
-    overview: [
-      ["💡", "var(--foc-purple-100)", "Access to emerging technologies", "AI, Robotics & IoT learning exposure for every student across all grades."],
-      ["🖐️", "var(--foc-green-50)", "Hands-on practical learning", "Project-based experiential learning ecosystem aligned to real-world skills."],
-      ["👩‍🏫", "var(--foc-blue-50)", "Teacher empowerment", "Quarterly Training of Trainers support with resources and manuals."],
-      ["📖", "var(--foc-green-50)", "Curriculum integration", "Integrated with school academic structure and NEP 2020 framework."],
-      ["🏅", "var(--foc-amber-50)", "Certifications & competitions", "Student and teacher certification pathways with inter-school competitions."],
-      ["💰", "var(--foc-purple-100)", "Flexible subscription model", "Affordable and scalable implementation options for all school types."],
-    ],
-    labs: [
-      ["🧠", "var(--foc-purple-100)", "AI Labs", ["AI Fundamentals", "Machine Learning Basics", "AI Projects & Applications"]],
-      ["🤖", "var(--foc-green-50)", "Robotics Labs", ["Sensor-based Robotics", "Automation Kits", "Coding & Hardware Integration"]],
-      ["📡", "var(--foc-blue-50)", "IoT Labs", ["Smart Devices", "IoT Systems", "Connected Technology Learning"]],
-      ["🔬", "var(--foc-green-50)", "STEM Innovation Labs", ["Innovation-based Experimentation", "Practical Science-Tech Ecosystem"]],
-      ["🚁", "var(--foc-amber-50)", "Drone Technology", ["Drone Assembly", "Flying Concepts", "Future Mobility Exposure"]],
-      ["👩‍🏫", "var(--foc-purple-100)", "Teacher Empowerment", ["Quarterly TTT support", "Certification & competitions", "Innovation exposure"]],
-    ],
-    snap: [
-      ["👩‍🎓", "var(--foc-purple-100)", "var(--foc-brand-deep)", "5,000+", "Students impacted"],
-      ["🔬", "var(--foc-green-50)", "var(--foc-green)", "25+", "Future tech labs deployed"],
-      ["🏫", "var(--foc-blue-50)", "var(--foc-blue-700)", "100+", "Schools connected"],
-      ["📍", "var(--foc-amber-50)", "var(--foc-orange-800)", "Multiple", "Punjab · Haryana · Chandigarh · UP & more"],
-      ["🤝", "var(--foc-green-50)", "var(--foc-green-800)", "Strong", "Industry · Academic · CSR partnerships"],
-    ],
-    process: [
-      ["01", "📋", "var(--foc-purple-100)", "Select your plan", "Choose the right plan as per your school strength & needs."],
-      ["02", "📅", "var(--foc-blue-50)", "Academic alignment", "We align the program with your academic calendar."],
-      ["03", "👩‍🏫", "var(--foc-green-50)", "Teacher training", "Quarterly training for teachers to stay future-tech ready."],
-      ["04", "📦", "var(--foc-amber-50)", "Project kit delivery", "Provision of project kits & learning resources to students."],
-      ["05", "🎧", "var(--foc-purple-100)", "Continuous support", "Ongoing support, mentoring, audits & innovation opportunities."],
-    ],
-    program: [
-      ["📚", "24 sessions annually", "Structured across 4 quarters"],
-      ["🖥️", "Theory + demonstration", "Concept learning made easy"],
-      ["🔧", "Practical sessions", "Hands-on activities & experiments"],
-      ["📢", "Show & tell", "Quarterly student presentations"],
-      ["🏆", "Project exhibitions", "At PTM & inter-school events"],
-      ["🎓", "Assessments & certification", "Evaluate. Certify. Recognize."],
-    ],
-    approach: ["Experiential & project-based learning", "Industry exposure & real-world applications", "Innovation challenges & hackathons", "Quarterly teacher enablement (TTT)", "Integrated LMS & digital support", "Subscription-based scalable model"],
-    outcomes: ["Build curiosity & innovative thinking in students", "Future-ready skills from an early age", "Improved STEM participation & results", "School recognized as Future Ready institution", "Teacher confidence with emerging technologies", "Parent & community engagement through exhibitions"],
-    partners: [["DP", "var(--foc-blue-50)", "var(--foc-blue-700)", "Delhi Public School"], ["DA", "var(--foc-purple-100)", "var(--foc-brand-deep)", "DAV Group of Schools"], ["RI", "var(--foc-green-50)", "var(--foc-green)", "Ryan International School"], ["30+", "var(--foc-amber-50)", "var(--foc-orange-800)", "Leading schools across Punjab & Haryana"], ["++", "var(--foc-green-50)", "var(--foc-green-800)", "And many more..."]],
-    geo: ["Punjab", "Haryana", "Chandigarh", "Rajasthan", "Delhi & NCR · Uttar Pradesh & more"],
-    types: ["Government schools (Classes 2-12)", "Private CBSE & ICSE schools", "International & IB schools", "CSR-backed educational institutions"],
-    cta: "Become a future ready school",
-  },
-  college: {
-    badge: "FTLaaS for Colleges & Universities",
-    title: "for Colleges & Universities",
-    accent: "var(--foc-brand-deep)",
-    intro: "Empower your campus with next-generation technology labs, industry-aligned training and innovation-driven learning through our flexible subscription model.",
-    stats: [["10,000+", "Students impacted"], ["75+", "Colleges & universities connected"]],
-    ticker: [["🏭", "Industry-aligned curriculum"], ["🖐️", "Hands-on & experiential"], ["🔭", "Innovation & research"], ["🎓", "Certifications & internships"], ["💰", "Scalable & cost effective"]],
-    overview: [
-      ["🏭", "var(--foc-purple-100)", "Industry aligned curriculum", "Curriculum designed with industry experts and sector skill councils."],
-      ["🔭", "var(--foc-green-50)", "Research & innovation", "Promote innovation, projects & startups through hands-on learning."],
-      ["🎓", "var(--foc-blue-50)", "Certification & placement", "Enhance employability with industry-recognized certifications & skills."],
-      ["🖐️", "var(--foc-green-50)", "Hands-on & experiential", "Advanced lab kits, project resources & real-world tech exposure."],
-      ["🤝", "var(--foc-amber-50)", "Industry connect & expert talks", "Guest lectures, industry visits and employer engagement activities."],
-      ["💰", "var(--foc-purple-100)", "Scalable & cost effective", "Flexible subscription plans for institutions of all sizes."],
-    ],
-    labs: [
-      ["🧠", "var(--foc-purple-100)", "AI & ML Labs", ["Deep Learning Concepts", "Data Science Projects", "AI Application Development"]],
-      ["🤖", "var(--foc-green-50)", "Advanced Robotics", ["Industrial Automation", "Robotic Programming", "Manufacturing Simulation"]],
-      ["📡", "var(--foc-blue-50)", "IoT Systems", ["Smart Connected Devices", "Industrial IoT", "Edge Computing Basics"]],
-      ["🔭", "var(--foc-green-50)", "Innovation Labs", ["Research & Innovation", "Startup Incubation", "Industry Projects"]],
-      ["🚁", "var(--foc-amber-50)", "Drone Technology", ["Advanced Drone Systems", "Aerial Data Collection", "Agriculture & Surveillance"]],
-      ["🏭", "var(--foc-purple-100)", "Industry Alignment", ["Curriculum by industry experts", "Certifications & internships", "Placement support"]],
-    ],
-    snap: [
-      ["👩‍🎓", "var(--foc-purple-100)", "var(--foc-brand-deep)", "10,000+", "Students impacted"],
-      ["🔬", "var(--foc-green-50)", "var(--foc-green)", "50+", "Future tech labs deployed"],
-      ["🏛️", "var(--foc-blue-50)", "var(--foc-blue-700)", "75+", "Colleges & universities"],
-      ["📍", "var(--foc-amber-50)", "var(--foc-orange-800)", "Multiple", "Punjab · Haryana · Delhi · Rajasthan · UP & more"],
-      ["🏭", "var(--foc-green-50)", "var(--foc-green-800)", "Industry", "Collaborations with leading industries & orgs"],
-    ],
-    process: [
-      ["01", "📋", "var(--foc-purple-100)", "Select your plan", "Choose the plan that suits your institution's needs."],
-      ["02", "📅", "var(--foc-blue-50)", "Academic alignment", "We align the program with your academic structure."],
-      ["03", "👩‍🏫", "var(--foc-green-50)", "Faculty training", "Quarterly training for faculty & resource support."],
-      ["04", "📦", "var(--foc-amber-50)", "Project kit delivery", "Delivery of advanced kits & lab resources to campus."],
-      ["05", "🎧", "var(--foc-purple-100)", "Continuous support", "Ongoing mentoring, technical support & innovation ecosystem."],
-    ],
-    program: [
-      ["📚", "Industry-aligned sessions", "Designed with sector experts"],
-      ["🖥️", "Theory + case studies", "Industry-oriented concepts"],
-      ["🔧", "Lab & practical sessions", "Hands-on advanced lab time"],
-      ["🔭", "Research & innovation", "Projects, hackathons & startups"],
-      ["🏆", "Tech exhibitions", "Showcase to industry & judges"],
-      ["🎓", "Certifications & internships", "Evaluate. Certify. Place."],
-    ],
-    approach: ["Industry-aligned curriculum design", "Research & innovation support", "Certification & placement pathways", "Hackathons, projects & startup exposure", "Faculty resource & training support", "Advanced lab kits & resources"],
-    outcomes: ["Industry-ready graduates with practical skills", "Improved placement rates & career outcomes", "Student innovation & startup culture", "College ranked as innovation hub", "Faculty upskilled with emerging technologies", "Strong industry & CSR partnerships"],
-    partners: [["CU", "var(--foc-amber-50)", "var(--foc-orange-800)", "Chitkara University"], ["PC", "var(--foc-green-50)", "var(--foc-green-800)", "PCTE Group of Institutes"], ["II", "var(--foc-purple-100)", "var(--foc-brand-deep)", "IIT Ropar (Partner)"], ["75+", "var(--foc-blue-50)", "var(--foc-blue-700)", "Colleges & universities connected"], ["++", "var(--foc-green-50)", "var(--foc-green)", "And many more..."]],
-    geo: ["Punjab", "Haryana", "Chandigarh", "Delhi & NCR", "Rajasthan · Uttar Pradesh & more"],
-    types: ["Engineering & technical colleges", "Universities - Arts, Science, Commerce", "Polytechnics & ITIs", "Deemed & autonomous institutions"],
-    cta: "Partner with Focalyt",
-  },
-};
-
-function FTLaaSSection() {
-  const [inst, setInst] = useState("school");
-  const [subTab, setSubTab] = useState("overview");
-  const data = FTLAAS_DATA[inst];
-  const isSchool = inst === "school";
-  const subTabs = [
-    ["overview", "Overview"],
-    ["labs", "What We Offer"],
-    ["process", "Our Process"],
-    ["program", "Program Structure"],
-    ["approach", "Our Approach"],
-    // ["partners", "Partner Institutions"],
-  ];
-
-  return (
-    <>
-      <style>{FTLAAS_STYLES}</style>
-      <div className="ftl">
-      <div className="section-head">
-              <div className="sh2">
-                Future Technology Lab
-                <br />
-                <span className="red">As a Service (FTLaaS)</span>
-              </div>
-              </div>
-        <div className="ftl-hero">
-          <div className="ftl-badge">✓ Integrated with NEP 2020</div>
-          <div className="ftl-hero-grid">
-            <div>
-              <h1 className="ftl-h1"></h1>
-              <p className="ftl-sub">Focalyt&apos;s FTLaaS enables schools and colleges to implement immersive AI, Robotics, IoT, and STEM learning ecosystems through a scalable subscription-based model.</p>
-              <div className="ftl-row" style={{ marginBottom: "1rem" }}>
-                {[["🧠", "AI"], ["🤖", "Robotics"], ["📡", "IoT"], ["🚁", "Drones"], ["🔬", "STEM Labs"]].map(([ico, label]) => <div key={label} className="ftl-pill"><span>{ico}</span>{label}</div>)}
-              </div>
-              <div className="ftl-row">
-                {/* <button type="button" className="ftl-btn">→ Explore Programs</button> */}
-                {/* <button type="button" className="ftl-btn-lite" data-bs-toggle="modal" data-bs-target="#partnerModal">📅 Book a Demo</button> */}
-              </div>
-            </div>
-            <div className="ftl-hex-grid">
-              {[["🧠", "AI", "var(--foc-purple-100)"], ["🤖", "Robotics", "var(--foc-green-50)"], ["📡", "IoT", "var(--foc-blue-50)"], ["🚁", "Drones", "var(--foc-amber-50)"], ["🔬", "STEM", "#fce7f3"], ["💡", "Innovation", "var(--foc-purple-100)"]].map(([ico, label, bg]) => (
-                <div key={label} className="ftl-hex" style={{ background: bg }}><div style={{ fontSize: 20 }}>{ico}</div><div className="ftl-hex-lbl">{label}</div></div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="ftl-inst-tabs">
-          <button type="button" className={`ftl-inst-tab${inst === "school" ? " on" : ""}`} onClick={() => { setInst("school"); setSubTab("overview"); }}>🏫 FTLaaS for Schools</button>
-          <button type="button" className={`ftl-inst-tab${inst === "college" ? " on" : ""}`} onClick={() => { setInst("college"); setSubTab("overview"); }}>🏛️ FTLaaS for Colleges & Universities</button>
-        </div>
-
-        <div className="ftl-inst-head">
-          <div className="ftl-inst-head-main">
-            <div className={`ftl-badge${isSchool ? "" : " college"}`}>✓ {data.badge}</div>
-            <h2>
-              Future Technology Lab as a Service — <span style={{ color: data.accent }}>{data.title}</span>
-            </h2>
-            <p className="ftl-sub">{data.intro}</p>
-          </div>
-          <div className="ftl-inst-head-cta">
-            <button type="button" className="btn-primary" data-bs-toggle="modal" data-bs-target="#partnerModal">
-              🤝 Partner With Us
-            </button>
-          </div>
-        </div>
-
-        <div className="ftl-sub-tabs">
-          {subTabs.map(([id, label]) => <button key={id} type="button" className={`ftl-sub-tab${subTab === id ? " on" : ""}`} onClick={() => setSubTab(id)}>{label}</button>)}
-        </div>
-
-        {subTab === "overview" && (
-          <>
-            <div className="ftl-ticker">{data.ticker.map(([ico, label]) => <div key={label} className="ftl-ticker-item"><span>{ico}</span>{label}</div>)}</div>
-            <div className="ftl-grid-3" style={{ marginBottom: "1rem" }}>
-              {data.overview.map(([ico, bg, title, desc]) => (
-                <div key={title} className="ftl-card">
-                  <div className="ftl-card-head"><div className="ftl-ico" style={{ background: bg }}><span style={{ fontSize: 16 }}>{ico}</span></div><span className="ftl-card-h3">{title}</span></div>
-                  <p className="ftl-card-p">{desc}</p>
-                </div>
-              ))}
-            </div>
-            <div className="ftl-grid-2">
-              {data.stats.map(([value, label], idx) => (
-                <div key={label} className="ftl-card" style={{ textAlign: "center" }}>
-                  <div style={{ fontSize: 28, fontWeight: 700, color: idx === 0 ? "var(--foc-brand-deep)" : "var(--foc-green)", marginBottom: 4 }}>{value}</div>
-                  <div style={{ fontSize: 12, color: "var(--foc-color-text-subtle)" }}>{label}</div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {subTab === "labs" && (
-          <div className="ftl-main-layout">
-            <div>
-              <div className="ftl-sec-head">Lab types we offer</div>
-              <div className="ftl-grid-2">
-                {data.labs.map(([ico, bg, title, items]) => (
-                  <div key={title} className="ftl-card">
-                    <div className="ftl-card-head"><div className="ftl-ico" style={{ background: bg }}><span style={{ fontSize: 16 }}>{ico}</span></div><span className="ftl-card-h3">{title}</span></div>
-                    <div className="ftl-list">{items.map((item) => <div key={item} className="ftl-list-item"><span className="ftl-dot" />{item}</div>)}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="ftl-snap">
-              <div className="ftl-snap-title">Impact Snapshot</div>
-              {data.snap.map(([ico, bg, col, num, lbl]) => (
-                <div key={lbl} className="ftl-snap-row">
-                  <div className="ftl-ico" style={{ background: bg }}><span style={{ fontSize: 15 }}>{ico}</span></div>
-                  <div><div className="ftl-snap-num" style={{ color: col }}>{num}</div><div className="ftl-snap-lbl">{lbl}</div></div>
-                </div>
-              ))}
-              <button type="button" className="ftl-btn" style={{ width: "100%", justifyContent: "center", fontSize: 12, marginTop: ".75rem" }}>{data.cta} →</button>
-            </div>
-          </div>
-        )}
-
-        {subTab === "process" && (
-          <>
-            <div className="ftl-sec-head">Our simple process</div>
-            <div className="ftl-process" style={{ gridTemplateColumns: `repeat(${data.process.length},1fr)` }}>
-              {data.process.map(([num, ico, bg, title, desc]) => (
-                <div key={num} className="ftl-step">
-                  <div className="ftl-step-top"><span className="ftl-step-num">{num}</span><div className="ftl-ico" style={{ width: 28, height: 28, borderRadius: "50%", background: bg }}><span style={{ fontSize: 13 }}>{ico}</span></div></div>
-                  <h4>{title}</h4><p>{desc}</p>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {subTab === "program" && (
-          <>
-            <div className="ftl-sec-head">Annual program structure</div>
-            <div className="ftl-grid-6" style={{ marginBottom: "1.25rem" }}>
-              {data.program.map(([ico, label, sub]) => <div key={label} className="ftl-prog"><div style={{ fontSize: 20, marginBottom: 4 }}>{ico}</div><div className="ftl-prog-label">{label}</div><div className="ftl-prog-sub">{sub}</div></div>)}
-            </div>
-            <div className="ftl-grid-3">
-              {[
-                ["📦", "var(--foc-purple-100)", isSchool ? "Project kits & resources" : "Advanced lab kits & resources", isSchool ? ["Quarterly project kits for students", "Lab tools & equipment", "Digital learning materials"] : ["Advanced project kits for students", "Industry-grade lab equipment", "Research & innovation materials"]],
-                ["👩‍🏫", "var(--foc-green-50)", isSchool ? "Teacher enablement" : "Faculty enablement", isSchool ? ["Quarterly TTT workshops", "Master trainer support", "Curriculum alignment sessions"] : ["Quarterly faculty TTT workshops", "Master trainer support", "Industry collaboration sessions"]],
-                ["💻", "var(--foc-blue-50)", "LMS & digital access", isSchool ? ["Integrated LMS platform", "Student & teacher login", "Progress tracking dashboard"] : ["Advanced LMS platform", "Student & faculty login", "Research & project tracking"]],
-              ].map(([ico, bg, title, items]) => (
-                <div key={title} className="ftl-card">
-                  <div className="ftl-card-head"><div className="ftl-ico" style={{ background: bg }}><span>{ico}</span></div><span className="ftl-card-h3">{title}</span></div>
-                  <div className="ftl-list">{items.map((item) => <div key={item} className="ftl-list-item"><span className="ftl-check">✓</span>{item}</div>)}</div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {subTab === "approach" && (
-          <>
-            <div className="ftl-grid-2" style={{ marginBottom: "1rem" }}>
-              {[["Our approach", data.approach], ["Outcomes & impact", data.outcomes]].map(([title, items]) => (
-                <div key={title} className="ftl-card"><div className="ftl-sec-head">{title}</div><div className="ftl-list">{items.map((item) => <div key={item} className="ftl-list-item"><span className="ftl-check">✓</span>{item}</div>)}</div></div>
-              ))}
-            </div>
-            <div className="ftl-grid-3">
-              {(isSchool
-                ? [["🖐️", "Hands-on learning", "Project-based, experiential learning with real tech kits."], ["👩‍🏫", "Teacher empowerment", "Quarterly training, TTT support & resources."], ["🎓", "Certified & future ready", "Certification, competitions & innovation exposure."]]
-                : [["🏭", "Industry aligned", "Curriculum designed with industry experts & sector skill councils."], ["🔭", "Research & innovation", "Promote innovation, projects & startup readiness."], ["🎓", "Certification & placement", "Enhance employability with industry-recognized certifications."]]
-              ).map(([ico, title, desc]) => <div key={title} className="ftl-card-sm"><div className="ftl-card-head"><span>{ico}</span><span className="ftl-card-h3">{title}</span></div><p className="ftl-card-p">{desc}</p></div>)}
-            </div>
-          </>
-        )}
-
-        {/* Partner Institutions — hidden for Schools & Colleges FTLaaS
-        {subTab === "partners" && (
-          <>
-            <div className="ftl-sec-head">Partner institutions</div>
-            <div className="ftl-partner-grid">
-              {data.partners.map(([init, bg, col, name]) => <div key={name} className="ftl-pchip"><div className="ftl-pi" style={{ background: bg, color: col }}>{init}</div><div className="ftl-pn">{name}</div></div>)}
-            </div>
-            <div className="ftl-grid-2">
-              {[["Geographies covered", data.geo], ["Institution types supported", data.types]].map(([title, items]) => (
-                <div key={title} className="ftl-card"><div className="ftl-sec-head">{title}</div><div className="ftl-list">{items.map((item) => <div key={item} className="ftl-list-item"><span className="ftl-check">✓</span>{item}</div>)}</div></div>
-              ))}
-            </div>
-            <div className="ftl-cta">
-              <div><div className="ftl-cta-badge">✓ NEP 2020 Integrated · Scalable · 21st Century Skills</div><div className="ftl-cta-h">Create your future ready campus</div><div className="ftl-cta-sub">Empower your students with AI, Robotics, IoT, STEM and innovation-driven learning.</div></div>
-              <div className="ftl-row"><button type="button" className="ftl-btn" data-bs-toggle="modal" data-bs-target="#partnerModal">📅 Schedule consultation</button><button type="button" className="ftl-btn-lite" style={{ color: "var(--foc-color-surface)", borderColor: "rgba(255,255,255,.3)" }}>⬇ Download brochure</button><button type="button" className="ftl-btn-lite" data-bs-toggle="modal" data-bs-target="#partnerModal" style={{ color: "var(--foc-color-surface)", borderColor: "rgba(255,255,255,.3)" }}>🏫 {data.cta}</button></div>
-            </div>
-          </>
-        )}
-        */}
-      </div>
-    </>
-  );
-}
-
-const GEOGRAPHIC_COVERAGE_STYLES = `
-.gc{--navy:var(--foc-navy-mid);--teal:var(--foc-teal);--green:var(--foc-green);--bg:var(--foc-panel-bg-alt);--surface:#fff;--brd:#d1e0ef;--t1:var(--foc-navy-mid);--t2:#2d4a6e;--t3:var(--foc-color-text-subtle);font-family:var(--foc-font-sans);background:var(--bg);color:var(--t1);overflow-x:hidden;border-radius:16px;}
-.gc *{box-sizing:border-box;margin:0;padding:0;}
-.gc-hero{background:linear-gradient(135deg,var(--foc-panel-bg-alt) 0%,#e8f4f0 50%,var(--foc-panel-bg-alt) 100%);border:1px solid var(--brd);border-radius:16px;padding:15px 0 0;position:relative;overflow:hidden;}
-.gc-hero::before{content:'';position:absolute;inset:0;background-image:radial-gradient(circle at 20% 30%,rgba(14,124,107,.06) 0%,transparent 50%),radial-gradient(circle at 80% 70%,rgba(10,34,64,.05) 0%,transparent 50%),radial-gradient(var(--brd) 1px,transparent 1px);background-size:100%,100%,32px 32px;pointer-events:none;}
-.gc-cont{max-width:1240px;margin:0 auto;padding:0 48px;position:relative;z-index:1;}
-.gc-eyebrow{display:flex;align-items:center;gap:12px;margin-bottom:20px;}
-.gc-eyebrow-line{width:48px;height:2px;background:var(--teal);}
-.gc-eyebrow-text{font-size:11px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:var(--teal);}
-.gc-h1{font-family:var(--foc-font-display);font-size:clamp(32px,4.5vw,58px);font-weight:900;line-height:1.05;color:var(--navy);margin-bottom:6px;}
-.gc-h1-sub{font-family:var(--foc-font-display);font-size:clamp(28px,3.8vw,48px);font-weight:900;color:var(--green);margin-bottom:20px;}
-.gc-desc{font-family:var(--foc-font-sans);font-size:15px;color:var(--t2);line-height:1.75;max-width:440px;margin-bottom:28px;}
-.gc-reach-badge{display:flex;align-items:flex-start;gap:14px;background:rgba(14,124,107,.07);border:1px solid rgba(14,124,107,.18);border-radius:12px;padding:16px 20px;max-width:440px;}
-.gc-reach-ico{width:44px;height:44px;border-radius:50%;background:var(--teal);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;}
-.gc-reach-text{font-size:13px;font-weight:700;color:var(--teal);line-height:1.4;}
-.gc-hero-grid{display:grid;grid-template-columns:1fr 1.1fr;align-items:start;gap:24px;}
-.gc-hero-left{padding-bottom:0;}
-.gc-map-wrap{position:relative;width:100%;max-width:580px;margin:0 auto;}
-.gc-map-leaflet-wrap{position:relative;border-radius:16px;overflow:hidden;border:1px solid var(--brd);background:#e8f4ff;box-shadow:0 24px 48px rgba(10,34,64,.15);}
-.gc-map-leaflet{width:100%;height:min(52vh,480px);min-height:320px;z-index:0;}
-.gc-leaflet-pin-wrap{background:transparent!important;border:none!important;}
-.gc-leaflet-pin{position:relative;width:36px;height:36px;display:flex;align-items:center;justify-content:center;}
-.gc-leaflet-pin-dot{width:14px;height:14px;border-radius:50%;background:var(--foc-teal);border:2px solid #fff;box-shadow:0 2px 12px rgba(10,34,64,.35);position:relative;z-index:2;transition:transform .2s,background .2s;}
-.gc-leaflet-pin-ring{position:absolute;inset:0;margin:auto;width:28px;height:28px;border-radius:50%;border:2px solid rgba(14,124,107,.45);animation:gcMapRing 2.5s ease-out infinite;}
-.gc-leaflet-pin-active .gc-leaflet-pin-dot{background:var(--foc-green);transform:scale(1.15);}
-.gc-leaflet-pin-active .gc-leaflet-pin-ring{border-color:rgba(22,163,74,.55);}
-@keyframes gcMapRing{0%{transform:scale(.55);opacity:.75;}100%{transform:scale(2.1);opacity:0;}}
-.leaflet-container.gc-map-leaflet{font-family:var(--foc-font-sans);}
-.leaflet-container.gc-map-leaflet .leaflet-control-container{display:none;}
-.leaflet-popup-content-wrapper{border-radius:12px!important;border:1px solid var(--brd)!important;box-shadow:0 12px 32px rgba(10,34,64,.12)!important;}
-.gc-state-row-interactive{cursor:pointer;border-radius:6px;padding:4px 6px;margin:-4px -6px;transition:background .2s;}
-.gc-state-row-interactive:hover,.gc-state-row-active{background:rgba(14,124,107,.08);}
-.gc-inline-card{background:var(--foc-color-surface);border:1px solid var(--brd);border-radius:12px;padding:20px 24px;max-width:480px;}
-.gc-inline-title{font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--teal);margin-bottom:14px;display:flex;align-items:center;gap:8px;}
-.gc-state-list{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;}
-.gc-state-row{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:500;color:var(--t1);}
-.gc-state-dot{width:7px;height:7px;border-radius:50%;background:var(--teal);flex-shrink:0;}
-.gc-commit{margin-top:14px;padding:10px 14px;background:rgba(14,124,107,.06);border:1px solid rgba(14,124,107,.14);border-radius:8px;display:flex;gap:10px;align-items:flex-start;}
-.gc-commit span:last-child{font-size:12px;color:var(--t2);line-height:1.5;}
-.gc-section{padding:48px 0 0;}
-.gc-reach-section{padding:20px 0 28px;}
-.gc-section-head{font-size:14px;font-weight:700;color:var(--navy);letter-spacing:1px;margin-bottom:16px;padding-bottom:10px;border-bottom:2px solid var(--teal);display:inline-block;}
-.gc-reach-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;}
-.gc-reach-card{background:var(--surface);border:1px solid var(--brd);border-radius:12px;padding:18px 12px;text-align:center;transition:.28s;}
-.gc-reach-card:hover{border-color:var(--teal);transform:translateY(-3px);box-shadow:0 8px 20px rgba(14,124,107,.12);}
-.gc-reach-card-ico{width:48px;height:48px;border-radius:50%;background:rgba(14,124,107,.08);border:1px solid rgba(14,124,107,.18);display:flex;align-items:center;justify-content:center;font-size:22px;margin:0 auto 12px;}
-.gc-reach-card-label{font-size:9.5px;font-weight:700;color:var(--navy);line-height:1.4;letter-spacing:.3px;}
-.gc-quote-banner{background:var(--navy);border-radius:16px;padding:36px 44px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:32px;align-items:center;margin-top:48px;position:relative;overflow:hidden;}
-.gc-quote-mark{font-family:Georgia,serif;font-size:64px;color:rgba(14,124,107,.4);line-height:.8;margin-bottom:8px;}
-.gc-quote-text{font-size:14px;font-weight:600;color:rgba(255,255,255,.85);line-height:1.55;}
-.gc-quote-accent{color:#22c55e;}
-.gc-quote-stat{text-align:center;padding:16px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);border-radius:12px;}
-.gc-quote-stat-ico{font-size:28px;margin-bottom:6px;}
-.gc-quote-stat-title{font-size:13px;font-weight:700;color:var(--foc-color-text-inverse);margin-bottom:4px;}
-.gc-quote-stat-sub{font-size:12px;color:rgba(255,255,255,.5);}
-.gc-enables-wrap{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:start;margin-bottom:24px;}
-.gc-enables-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
-.gc-enables-card{background:var(--surface);border:1px solid var(--brd);border-radius:14px;padding:22px 20px;display:flex;align-items:flex-start;gap:14px;transition:.25s;}
-.gc-enables-card:hover{border-color:var(--teal);box-shadow:0 8px 20px rgba(14,124,107,.10);transform:translateY(-2px);}
-.gc-enables-ico{width:48px;height:48px;border-radius:12px;background:rgba(14,124,107,.08);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;border:1px solid rgba(14,124,107,.15);}
-.gc-enables-title{font-family:var(--foc-font-display);font-size:12px;font-weight:700;color:var(--navy);margin-bottom:5px;line-height:1.3;}
-.gc-enables-desc{font-family:var(--foc-font-sans);font-size:12px;color:var(--t3);line-height:1.55;}
-.gc-presence-right{display:flex;flex-direction:column;gap:10px;min-width:200px;}
-.gc-pstat{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--surface);border:1px solid var(--brd);border-radius:10px;transition:.2s;}
-.gc-pstat:hover{border-color:var(--teal);box-shadow:0 4px 12px rgba(14,124,107,.10);}
-.gc-pstat-ico{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;}
-.gc-pstat-title{font-size:12px;font-weight:700;color:var(--navy);margin-bottom:2px;}
-.gc-pstat-sub{font-size:11px;color:var(--t3);}
-.gc-bottom-cta{background:linear-gradient(135deg,var(--teal) 0%,var(--navy) 100%);border-radius:16px;padding:32px 44px;display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;margin:0 0 48px;position:relative;overflow:hidden;}
-.gc-cta-left{display:flex;align-items:center;gap:16px;}
-.gc-cta-ico{font-size:36px;}
-.gc-cta-h{font-family:var(--foc-font-display);font-size:16px;font-weight:700;color:var(--foc-color-text-inverse);margin-bottom:4px;line-height:1.3;}
-.gc-cta-sub{font-family:var(--foc-font-sans);font-size:13px;color:rgba(255,255,255,.65);max-width:480px;line-height:1.6;}
-.gc-cta-btn{display:inline-flex;align-items:center;gap:8px;padding:13px 28px;border:none;border-radius:8px;font-size:12px;font-weight:700;letter-spacing:.5px;white-space:nowrap;text-decoration:none;transition:.2s;}
-.gc-cta-btn:hover{transform:translateY(-1px);}
-@media(max-width:1100px){.gc-hero-grid{grid-template-columns:1fr;gap:32px;}.gc-hero-left{padding-bottom:0;}.gc-map-wrap{max-width:100%;}.gc-reach-grid{grid-template-columns:repeat(4,1fr);}.gc-quote-banner{grid-template-columns:1fr;}.gc-state-list{grid-template-columns:repeat(3,1fr);}.gc-enables-wrap{grid-template-columns:1fr;}.gc-presence-right{display:grid;grid-template-columns:repeat(2,1fr);}}
-@media(max-width:768px){.gc-cont{padding:0 20px;}.gc-map-leaflet{height:min(48vh,400px);min-height:280px;}.gc-enables-grid{grid-template-columns:1fr 1fr;}.gc-reach-grid{grid-template-columns:repeat(2,1fr);}.gc-state-list{grid-template-columns:1fr 1fr;}.gc-h1{font-size:clamp(22px,6vw,36px);}.gc-h1-sub{font-size:clamp(20px,5.5vw,32px);}.gc-presence-right{grid-template-columns:1fr;}}
-@media(max-width:480px){.gc-enables-grid{grid-template-columns:1fr;}.gc-state-list{grid-template-columns:1fr;}.gc-bottom-cta,.gc-quote-banner{padding:24px 20px;}.gc-cta-left{align-items:flex-start;}}
-`;
-
-/** Focalyt presence — lat/lng at state hubs for Leaflet map */
-const GC_WORK_LOCATIONS = [
-  { id: "PB", label: "Punjab", sub: "Skilling & institutional outreach", lat: 31.1471, lng: 75.3412 },
-  { id: "HR", label: "Haryana", sub: "NCR-adjacent programmes", lat: 29.0588, lng: 76.0856 },
-  { id: "HP", label: "Himachal Pradesh", sub: "Hospitality & tourism skilling", lat: 31.1048, lng: 77.1734 },
-  { id: "UP", label: "Uttar Pradesh", sub: "Ghaziabad · NCR skilling & outreach", lat: 26.8467, lng: 80.9462 },
-  { id: "UK", label: "Uttarakhand", sub: "Rural & tribal development programmes", lat: 30.3165, lng: 78.0322 },
-  { id: "RJ", label: "Rajasthan", sub: "State-wide mobilisation & training", lat: 26.9124, lng: 75.7873 },
-  { id: "GJ", label: "Gujarat", sub: "Industry & campus partnerships", lat: 23.0225, lng: 72.5714 },
-  { id: "CG", label: "Chhattisgarh", sub: "CSR & community skilling", lat: 21.2514, lng: 81.6296 },
-  { id: "OD", label: "Odisha", sub: "Government & sector programmes", lat: 20.2961, lng: 85.8245 },
-  { id: "AP", label: "Andhra Pradesh", sub: "Future-tech & placement tracks", lat: 16.5062, lng: 80.648 },
-  { id: "TN", label: "Tamil Nadu", sub: "Manufacturing & services corridors", lat: 13.0827, lng: 80.2707 },
-];
-
-const GC_INDIA_BOUNDS = L.latLngBounds(L.latLng(5.8, 68.2), L.latLng(37.1, 97.4));
-
-function makeGcMapIcon(active) {
-  return L.divIcon({
-    className: "gc-leaflet-pin-wrap",
-    html: `<div class="gc-leaflet-pin${active ? " gc-leaflet-pin-active" : ""}"><span class="gc-leaflet-pin-dot"></span><span class="gc-leaflet-pin-ring"></span></div>`,
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
-  });
-}
-
-const GC_REACH_MODEL = [
-  { ico: "👥", label: "Local Mobilisation Teams" },
-  { ico: "🤝", label: "Academic & Institutional Partnerships" },
-  { ico: "🏭", label: "Industry-linked Training Centers" },
-  { ico: "🏘️", label: "Rural & Remote Training Hubs" },
-  { ico: "🚌", label: "Mobile Training Vans" },
-  { ico: "👨‍👩‍👧", label: "Community-based Delivery Models" },
-  { ico: "💻", label: "Digital & Blended Learning Support" },
-];
-
-const GC_ENABLES = [
-  { ico: "👥", title: "Wider Beneficiary Outreach", desc: "Reaching more lives across geographies with targeted, community-driven outreach." },
-  { ico: "🚀", title: "Faster Project Deployment", desc: "Agile execution, wherever it's needed - quick deployment with local teams." },
-  { ico: "🏛️", title: "Access to Underserved Communities", desc: "Bridging the gap for rural, tribal and aspirational district communities." },
-  { ico: "📍", title: "State-specific Implementation Models", desc: "Localized strategies, greater outcomes aligned to each state's requirements." },
-  { ico: "📈", title: "Scalable Government & CSR Interventions", desc: "Flexible models that scale across states with govt. and CSR partnerships." },
-  { ico: "🤝", title: "Stronger Local Partnerships & Community Impact", desc: "Building trust-based partnerships at local, district and state levels." },
-];
-
-const GC_PSTATS = [
-  { ico: "👥", bg: "rgba(14,124,107,.10)", title: "Multiple States", sub: "Wide Reach" },
-  { ico: "🎯", bg: "rgba(29,78,216,.10)", title: "Diverse Communities", sub: "Inclusive Impact" },
-  { ico: "🤝", bg: "rgba(22,163,74,.10)", title: "Strong Partnerships", sub: "Local to Global" },
-  { ico: "📈", bg: "rgba(249,115,22,.10)", title: "Scalable Solutions", sub: "Sustainable Change" },
-];
-
-function GeographicCoverageLeafletMap({ activeState, onStateHover }) {
-  const wrapRef = useRef(null);
-  const elRef = useRef(null);
-  const mapRef = useRef(null);
-  const markersRef = useRef([]);
-
-  useEffect(() => {
-    const wrap = wrapRef.current;
-    const el = elRef.current;
-    if (!wrap || !el) return undefined;
-
-    const destroyMap = () => {
-      if (mapRef.current) {
-        try {
-          mapRef.current.remove();
-        } catch {
-          /* already detached */
-        }
-        mapRef.current = null;
-      }
-      markersRef.current = [];
-    };
-
-    let io;
-    let started = false;
-    let resizeHandler;
-
-    const initMap = () => {
-      if (started || mapRef.current) return;
-      started = true;
-
-      const map = L.map(el, {
-        scrollWheelZoom: false,
-        zoomControl: false,
-        attributionControl: false,
-        worldCopyJump: false,
-        maxBounds: GC_INDIA_BOUNDS,
-        maxBoundsViscosity: 1.0,
-        center: [22.5, 80.0],
-        zoom: 5,
-      });
-
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        subdomains: "abcd",
-        maxZoom: 19,
-        noWrap: true,
-      }).addTo(map);
-
-      markersRef.current = GC_WORK_LOCATIONS.map((loc) => {
-        const marker = L.marker([loc.lat, loc.lng], { icon: makeGcMapIcon(activeState === loc.id) }).addTo(map);
-        marker.bindPopup(
-          `<strong style="font-family:var(--foc-font-display);font-size:13px;color:var(--foc-navy-mid)">${loc.label}</strong><br/><span style="font-size:12px;color:#2d4a6e">${loc.sub}</span>`
-        );
-        marker.on("mouseover", () => onStateHover?.(loc.id));
-        marker.on("mouseout", () => onStateHover?.(null));
-        marker.on("click", () => marker.openPopup());
-        return { marker, loc };
-      });
-
-      const fitFullIndia = () => {
-        const size = map.getSize();
-        const w = el.clientWidth || size.x || 800;
-        const h = el.clientHeight || size.y || 320;
-        const aspect = w / Math.max(h, 1);
-        const padCornerY = Math.min(120, Math.max(48, Math.round(h * 0.22)));
-        const padCornerX = Math.min(72, Math.max(24, Math.round(20 + aspect * 5)));
-        map.fitBounds(GC_INDIA_BOUNDS, {
-          paddingTopLeft: [padCornerX, padCornerY],
-          paddingBottomRight: [padCornerX, padCornerY],
-          animate: false,
-        });
-        const floor = 4;
-        if (map.getZoom() > floor) map.setZoom(floor);
-        map.setMinZoom(Math.max(map.getZoom() - 1, floor));
-        map.setMaxZoom(10);
-        map.panInsideBounds(GC_INDIA_BOUNDS, { animate: false });
-      };
-
-      fitFullIndia();
-      requestAnimationFrame(() => {
-        map.invalidateSize();
-        requestAnimationFrame(() => {
-          map.invalidateSize();
-          fitFullIndia();
-        });
-      });
-
-      mapRef.current = map;
-      resizeHandler = () => {
-        map.invalidateSize();
-        fitFullIndia();
-      };
-      window.addEventListener("resize", resizeHandler);
-    };
-
-    io = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          initMap();
-          io?.disconnect();
-        }
-      },
-      { rootMargin: "120px 0px", threshold: 0.05 }
-    );
-    io.observe(wrap);
-
-    return () => {
-      io?.disconnect();
-      if (resizeHandler) window.removeEventListener("resize", resizeHandler);
-      destroyMap();
-    };
-  }, [onStateHover]);
-
-  useEffect(() => {
-    markersRef.current.forEach(({ marker, loc }) => {
-      marker.setIcon(makeGcMapIcon(activeState === loc.id));
-    });
-  }, [activeState]);
-
-  return (
-    <div ref={wrapRef} className="gc-map-leaflet-wrap">
-      <div ref={elRef} className="gc-map-leaflet" aria-label="Map of India showing Focalyt presence locations" role="img" />
-    </div>
-  );
-}
-
-function GeographicCoverageSection() {
-  const [hoveredState, setHoveredState] = useState(null);
-
-  return (
-    <>
-      <style>{GEOGRAPHIC_COVERAGE_STYLES}</style>
-      <div className="gc">
-        <section className="gc-hero">
-          <div className="gc-cont">
-            <div className="gc-hero-grid">
-              <div className="gc-hero-left">
-                <div className="gc-eyebrow"><div className="gc-eyebrow-line" /><span className="gc-eyebrow-text">Geographic Coverage</span><div className="gc-eyebrow-line" /></div>
-                <h1 className="gc-h1">No Boundaries.</h1>
-                <div className="gc-h1-sub">Only Impact.</div>
-                <p className="gc-desc">Focalyt delivers skills, opportunities and sustainable impact across India - beyond boundaries.</p>
-                <div className="gc-reach-badge"><div className="gc-reach-ico">🌐</div><div className="gc-reach-text">We reach beyond boundaries to create skills, opportunities and sustainable impact.</div></div>
-                
-              </div>
-              <div className="gc-hero-right">
-                {/* <div className="gc-map-wrap">
-                  <GeographicCoverageLeafletMap activeState={hoveredState} onStateHover={setHoveredState} />
-                </div> */}
-                <div className="gc-inline-card">
-                  <div className="gc-inline-title"><span>📍</span> Our presence across states</div>
-                  <div className="gc-state-list">
-                    {GC_WORK_LOCATIONS.map((loc) => (
-                      <div
-                        key={loc.id}
-                        className={`gc-state-row gc-state-row-interactive${hoveredState === loc.id ? " gc-state-row-active" : ""}`}
-                        onMouseEnter={() => setHoveredState(loc.id)}
-                        onMouseLeave={() => setHoveredState(null)}
-                        onFocus={() => setHoveredState(loc.id)}
-                        onBlur={() => setHoveredState(null)}
-                        tabIndex={0}
-                        role="button"
-                        aria-label={`Highlight ${loc.label} on map`}
-                      >
-                        <span className="gc-state-dot" />
-                        {loc.label}
-                      </div>
-                    ))}
-                    <div className="gc-state-row"><span className="gc-state-dot" />…and more</div>
-                  </div>
-                  <div className="gc-commit"><span style={{ fontSize: 18 }}>🌐</span><span>We are committed to reaching every region, <strong style={{ color: "var(--navy)" }}>empowering communities everywhere.</strong></span></div>
-                </div>
-              </div>
-            </div>
-            <div className="gc-reach-section">
-            <div className="gc-section-head">Our Reach Model</div>
-            <div className="gc-reach-grid">
-              {GC_REACH_MODEL.map((item) => <div key={item.label} className="gc-reach-card"><div className="gc-reach-card-ico">{item.ico}</div><div className="gc-reach-card-label">{item.label}</div></div>)}
-            </div>
-            </div>
-          </div>
-        </section>
-
-
-        {/* <div className="gc-cont">
-          <div className="gc-bottom-cta">
-            <div className="gc-cta-left"><span className="gc-cta-ico">🌐</span><div><div className="gc-cta-h">No boundary limitations.<br />Limitless possibilities.</div><div className="gc-cta-sub">Focalyt is equipped to design, deploy and scale skill development, livelihood, entrepreneurship, education, MSME and community impact programs across India.</div></div></div>
-            <button type="button" className="btn-primary gc-cta-btn" data-bs-toggle="modal" data-bs-target="#partnerModal">Partner With Us →</button>
-          </div>
-        </div> */}
-      </div>
-    </>
-  );
-}
 
 const STATS = [
   { num: "10L+", label: "Students Community" },
@@ -5919,8 +5212,6 @@ const MARQUEE = [
   "EV",
   "Industry 4.0",
 ];
-
-const SIC_PARTNERS = ACADEMIC_PARTNERS.map(getPartnerLabel);
 
 /** Partner-with-us section — narrative aligned with company profile / pillars on site. */
 const PARTNER_PROFILE_HIGHLIGHTS = [
@@ -5951,10 +5242,6 @@ const IMPACT_PARTNERS = [
   "Patanjali",
 ];
 
-/** CSR / govt marquees — same lists as Our Partners section */
-const CSR_MARQUEE_PARTNERS = CSR_PARTNERS;
-const GOVT_MARQUEE_PARTNERS = GOVT_PARTNERS;
-
 const FOC_HOME_THEME_STORAGE_KEY = "foc-homepage-theme";
 
 const FOC_HOME_THEME = "sky-magenta";
@@ -5969,6 +5256,12 @@ function getInitialFocHomeTheme() { ... }
 
 
 const HOME_HASH_SCROLL_OFFSET = 130;
+
+const checkRegistrationStatus = (eventDate) => {
+  const today = moment();
+  const eventEndDate = moment(eventDate);
+  return eventEndDate.isBefore(today);
+};
 
 export default function HomePage() {
   const location = useLocation();
@@ -6181,28 +5474,56 @@ export default function HomePage() {
 
 
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setCoursesError("");
-        let response;
-        try {
-          response = await axios.get(`${backendUrl}/courses`);
-        } catch (error) {
-          response = await axios.get("/courses");
-        }
+  const coursesRequestId = useRef(0);
+  const jobsRequestId = useRef(0);
+  const eventsRequestId = useRef(0);
 
-        setCourses(Array.isArray(response.data.courses) ? response.data.courses : []);
-        setUniqueSectors(Array.isArray(response.data.uniqueSectors) ? response.data.uniqueSectors : []);
-      } catch (error) {
-        console.error("Error fetching course data:", error);
-        setCoursesError("Failed to load courses.");
-        setCourses([]);
-        setUniqueSectors([]);
-      }
-    };
-    fetchData();
-  }, [backendUrl]);
+  const loadCourses = useCallback(async () => {
+    const requestId = ++coursesRequestId.current;
+    try {
+      setCoursesError("");
+      const data = await fetchCourses({ page: 1 });
+      if (requestId !== coursesRequestId.current) return;
+      setCourses(data.courses);
+      setUniqueSectors(data.uniqueSectors);
+    } catch (error) {
+      if (requestId !== coursesRequestId.current) return;
+      console.error("Error fetching course data:", error);
+      setCoursesError("Failed to load courses.");
+      setCourses([]);
+      setUniqueSectors([]);
+    }
+  }, []);
+
+  const loadJobs = useCallback(async () => {
+    const requestId = ++jobsRequestId.current;
+    try {
+      setJobsError("");
+      const data = await fetchJobListing({ page: 1 });
+      if (requestId !== jobsRequestId.current) return;
+      setJobs(data.recentJobs);
+    } catch (error) {
+      if (requestId !== jobsRequestId.current) return;
+      console.error("Error fetching job listing:", error);
+      setJobsError("Failed to load jobs.");
+      setJobs([]);
+    }
+  }, []);
+
+  const loadEvents = useCallback(async () => {
+    const requestId = ++eventsRequestId.current;
+    try {
+      const data = await fetchEvents({ page: 1 });
+      if (requestId !== eventsRequestId.current) return;
+      const all = data.events;
+      setEvents(all.filter((e) => !checkRegistrationStatus(e.timing?.to)));
+      setExpiredEvents(all.filter((e) => checkRegistrationStatus(e.timing?.to)));
+    } catch (error) {
+      if (requestId !== eventsRequestId.current) return;
+      console.error("Error fetching events data:", error);
+    }
+  }, []);
+
   const getFilteredCourses = () => {
     if (!Array.isArray(courses)) return [];
     // Start with all courses
@@ -6262,27 +5583,6 @@ export default function HomePage() {
   console.log("filteredCourses",filteredCourses)
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setJobsError("");
-        let response;
-        try {
-          response = await axios.get(`${backendUrl}/joblisting`);
-        } catch (err) {
-          response = await axios.get("/joblisting");
-        }
-        setJobs(Array.isArray(response.data.recentJobs) ? response.data.recentJobs : []);
-        console.log("Response", response.data.recentJobs);
-      } catch (error) {
-        console.error("Error fetching job listing:", error);
-        setJobsError("Failed to load jobs.");
-        setJobs([]);
-      }
-    };
-    fetchData();
-  }, [backendUrl]);
-
-  useEffect(() => {
     const videoModal = document.getElementById("videoModal");
     if (videoModal) {
       videoModal.addEventListener("hidden.bs.modal", () => {
@@ -6296,30 +5596,9 @@ export default function HomePage() {
     };
   }, []);
 
-  const checkRegistrationStatus = (eventDate) => {
-    const today = moment();
-    const eventEndDate = moment(eventDate);
-    return eventEndDate.isBefore(today);
-  };
-
   const pillarUi = PILLAR_UI[activeArea];
   const hoveredGovtAreaItem = currentGovtArea?.items?.[hoveredGovtAreaItemIdx ?? -1] ?? null;
   const govtAreaVisual = hoveredGovtAreaItem?.img ?? hoveredGovtAreaItem?.icon ?? currentGovtArea?.emoji ?? "📣";
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const response = await axios.get(`${backendUrl}/event`);
-        const all = response.data.events ?? [];
-        setEvents(all.filter((e) => !checkRegistrationStatus(e.timing?.to)));
-        setExpiredEvents(all.filter((e) => checkRegistrationStatus(e.timing?.to)));
-
-      } catch (error) {
-        console.error("Error fetching events data:", error);
-      }
-    };
-    fetchData();
-  }, []);
 
 
   const scrollToCoreArea = (areaKey) => {
@@ -6328,6 +5607,9 @@ export default function HomePage() {
   };
 
   const scrollToSection = (sectionId) => {
+    if (sectionId && location.hash !== `#${sectionId}`) {
+      navigate({ pathname: location.pathname, search: location.search, hash: `#${sectionId}` }, { replace: true });
+    }
     const el = document.getElementById(sectionId);
     if (!el) return;
     const top = el.getBoundingClientRect().top + window.scrollY - HOME_HASH_SCROLL_OFFSET;
@@ -6622,14 +5904,21 @@ export default function HomePage() {
                         <div className="ip-photo">
                           <div className={`ip-proj-num ${pillarUi.pid}`}>{proj.num}</div>
                           {proj.img ? (
-                            <img
+                            <OptimizedImage
                               src={proj.img}
                               alt={proj.name}
+                              width={560}
+                              height={360}
+                              sizes="(max-width: 768px) 90vw, 280px"
                               loading="lazy"
+                              decoding="async"
+                              preferWebp
                               onError={(e) => {
+                                const target = e.currentTarget.closest(".ip-photo")?.querySelector(".ip-photo-ph");
                                 e.currentTarget.style.display = "none";
-                                const ph = e.currentTarget.nextElementSibling;
-                                if (ph) ph.style.display = "flex";
+                                const pic = e.currentTarget.parentElement;
+                                if (pic && pic.tagName === "PICTURE") pic.style.display = "none";
+                                if (target) target.style.display = "flex";
                               }}
                             />
                           ) : null}
@@ -6645,7 +5934,15 @@ export default function HomePage() {
                           <div className="ip-proj-top">
                             <div className={`ip-proj-logo${!proj.logoImg && proj.logoKey === "panasonic-harit" ? " ip-proj-logo--wide" : ""}`}>
                               {proj.logoImg ? (
-                                <img src={proj.logoImg} alt="" />
+                                <OptimizedImage
+                                  src={proj.logoImg}
+                                  alt=""
+                                  width={120}
+                                  height={40}
+                                  loading="lazy"
+                                  decoding="async"
+                                  preferWebp
+                                />
                               ) : (
                                 <PillarProjectLogo logoKey={proj.logoKey} />
                               )}
@@ -6772,17 +6069,29 @@ export default function HomePage() {
 
         <section className="section grid-bg" id="labsAsService">
           <div className="container">
-            <FTLaaSSection />
+            <DeferredSection minHeight={520} rootMargin="320px 0px">
+              <Suspense fallback={<div style={{ minHeight: 480 }} aria-hidden="true" />}>
+                <FTLaaSSection />
+              </Suspense>
+            </DeferredSection>
           </div>
         </section>
 
         <section className="section grid-bg" id="industry-automation">
           <div className="container">
-            <IndustryAutomationSection />
+            <DeferredSection minHeight={420} rootMargin="320px 0px">
+              <Suspense fallback={<div style={{ minHeight: 400 }} aria-hidden="true" />}>
+                <IndustryAutomationSection />
+              </Suspense>
+            </DeferredSection>
           </div>
         </section>
 
-        <ZenithXSection />
+        <DeferredSection minHeight={480} rootMargin="320px 0px">
+          <Suspense fallback={<div style={{ minHeight: 440 }} aria-hidden="true" />}>
+            <ZenithXSection />
+          </Suspense>
+        </DeferredSection>
 
      
 
@@ -7052,8 +6361,18 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="area-visual">
-                  {typeof govtAreaVisual === "string" && govtAreaVisual.startsWith("/Assets/images/futureready/") ? (
-                    <img className="area-visual-img" src={govtAreaVisual} alt={hoveredGovtAreaItem?.title ?? currentGovtArea?.title ?? "Govt initiative"} />
+                  {typeof govtAreaVisual === "string" && govtAreaVisual.startsWith("/Assets/") ? (
+                    <OptimizedImage
+                      className="area-visual-img"
+                      src={govtAreaVisual}
+                      alt={hoveredGovtAreaItem?.title ?? currentGovtArea?.title ?? "Govt initiative"}
+                      width={640}
+                      height={340}
+                      sizes="(max-width: 991px) 90vw, 420px"
+                      loading="lazy"
+                      decoding="async"
+                      preferWebp
+                    />
                   ) : (
                     <span key={String(govtAreaVisual)} className="area-visual-emoji">
                       {govtAreaVisual}
@@ -7086,6 +6405,13 @@ export default function HomePage() {
 
         <section className="section grid-bg" id="events">
           <div className="container">
+            <DeferredSection
+              minHeight={360}
+              rootMargin="320px 0px"
+              force={location.hash === "#events"}
+              onVisible={loadEvents}
+            >
+            <Suspense fallback={<div style={{ minHeight: 320 }} aria-hidden="true" />}>
             {/* <div className="section-head">
               <div className="stag">Latest Updates</div>
               <h2 className="sh2">
@@ -7180,6 +6506,8 @@ export default function HomePage() {
                 View all events →
               </Link>
             </div>
+            </Suspense>
+            </DeferredSection>
           </div>
         </section>
 
@@ -7217,6 +6545,13 @@ export default function HomePage() {
 
         <section className="section grid-bg" id="future-courses">
           <div className="container">
+            <DeferredSection
+              minHeight={420}
+              rootMargin="320px 0px"
+              force={Boolean(linkedCourseId) || location.hash === "#future-courses"}
+              onVisible={loadCourses}
+            >
+            <Suspense fallback={<div style={{ minHeight: 380 }} aria-hidden="true" />}>
             <div className="section-head">
               <div className="stag">Future Ready</div>
               <h2 className="sh2">
@@ -7276,9 +6611,11 @@ export default function HomePage() {
                 View all courses →
               </Link>
             </div>
+            </Suspense>
+            </DeferredSection>
           </div>
           {linkedCourseId ? (
-            <CourseDetailsModal
+            <LazyCourseDetailsModal
               courseId={linkedCourseId}
               previewCourse={courses.find((item) => String(item._id) === String(linkedCourseId)) || null}
               bucketUrl={bucketUrl}
@@ -7290,6 +6627,13 @@ export default function HomePage() {
 
         <section className="section grid-bg" id="future-jobs">
           <div className="container">
+            <DeferredSection
+              minHeight={420}
+              rootMargin="320px 0px"
+              force={Boolean(linkedJobId) || location.hash === "#future-jobs"}
+              onVisible={loadJobs}
+            >
+            <Suspense fallback={<div style={{ minHeight: 380 }} aria-hidden="true" />}>
             <div className="section-head">
               <div className="stag">Future Ready</div>
               <h2 className="sh2">
@@ -7354,9 +6698,11 @@ export default function HomePage() {
                 View all jobs →
               </Link>
             </div>
+            </Suspense>
+            </DeferredSection>
           </div>
           {linkedJobId ? (
-            <JobDetailsModal
+            <LazyJobDetailsModal
               jobId={linkedJobId}
               previewJob={jobs.find((item) => String(item._id) === String(linkedJobId)) || null}
               bucketUrl={bucketUrl}
@@ -7365,14 +6711,25 @@ export default function HomePage() {
           ) : null}
         </section>
 
-        <OurApproachSection />
+        <DeferredSection minHeight={400} rootMargin="320px 0px">
+          <Suspense fallback={<div style={{ minHeight: 360 }} aria-hidden="true" />}>
+            <OurApproachSection />
+          </Suspense>
+        </DeferredSection>
 
-
-        <PartnersMediaSection />
+        <DeferredSection minHeight={360} rootMargin="320px 0px">
+          <Suspense fallback={<div style={{ minHeight: 320 }} aria-hidden="true" />}>
+            <LazyPartnersMediaSection />
+          </Suspense>
+        </DeferredSection>
 
         <section className="section section-alt" id="geographic-reach">
           <div className="container">
-            <GeographicCoverageSection />
+            <DeferredSection minHeight={480} rootMargin="320px 0px">
+              <Suspense fallback={<div style={{ minHeight: 440 }} aria-hidden="true" />}>
+                <GeographicCoverageSection />
+              </Suspense>
+            </DeferredSection>
           </div>
         </section>
 
@@ -8942,10 +8299,12 @@ height:15rem;
               <span aria-hidden="true">&times;</span>
             </button>
             <div className="modal-body p-0 text-center embed-responsive">
-              <video key={videoSrc} id="eventVid" controls className="video-fluid text-center">
-                <source src={videoSrc} type="video/mp4" className="img-fluid video-fluid" />
-                Your browser does not support the video tag.
-              </video>
+              <DeferredVideo
+                id="eventVid"
+                src={videoSrc}
+                className="video-fluid text-center"
+                preload="none"
+              />
             </div>
           </div>
         </div>

@@ -1,140 +1,13 @@
 import React, { useEffect, useState } from "react";
-import moment from "moment";
 import axios from "axios";
 import { useSearchParams } from "react-router-dom";
-import CourseDetailsModal from "./CourseDetailsModal";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSearch } from "@fortawesome/free-solid-svg-icons";
 import FrontLayout from "../../../Component/Layouts/Front";
-import { resolveMediaUrl } from "../../../utils/resolveMediaUrl";
-import { buildCourseApplyTarget, usePublicApply } from "../../../Component/PublicApplyModal/PublicApplyModal";
-
-const THUMB_FALLBACK = "/Assets/public_assets/images/newjoblisting/course_img.jpg";
-
-export function CourseCard({ course, bucketUrl, onPlayVideo, onShare, onRequestCallback, onLearnMore, callbackLabel = "Call" }) {
-  const { openApply } = usePublicApply();
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const thumb = resolveMediaUrl(bucketUrl, course?.thumbnail) || THUMB_FALLBACK;
-  const videoUrl =
-    course?.videos?.[0] ? resolveMediaUrl(bucketUrl, course.videos[0]) : "";
-  const loc = course?.city ? `${course.city}, ${course.state}` : "NA";
-  const lastDate = course?.lastDateForApply
-    ? moment(course.lastDateForApply).utcOffset("+05:30").format("MMM DD, YYYY")
-    : "NA";
-  const sectorLabel = Array.isArray(course?.sectorNames)
-    ? course.sectorNames.join(", ")
-    : "";
-
-  return (
-    <div className="course-card">
-      <div className="course-thumb">
-        {videoUrl ? (
-          <button
-            type="button"
-            className="course-thumb-media"
-            data-bs-toggle="modal"
-            data-bs-target="#videoModal"
-            onClick={() => onPlayVideo(videoUrl)}
-            aria-label={`Play video for ${course?.name ?? "course"}`}
-          >
-            <img src={thumb} alt={course?.name ?? "Course"} />
-            <img
-              src="/Assets/public_assets/images/newjoblisting/play.svg"
-              alt=""
-              className="course-thumb-play"
-            />
-          </button>
-        ) : (
-          <img src={thumb} alt={course?.name ?? "Course"} />
-        )}
-        {course?.courseFeeType ? (
-          <div className={`course-fee course-fee--${course.courseFeeType.toLowerCase()}`}>
-            {course.courseFeeType}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="course-body">
-        <div className="course-title" title={course?.name}>
-          {course?.name ?? "Course"}
-        </div>
-        {sectorLabel ? (
-          <div className="course-sector" title={sectorLabel}>
-            {sectorLabel}
-          </div>
-        ) : null}
-
-        <div className="course-meta">
-          <div className="m">
-            <strong>Eligibility</strong>
-            <span title={course?.qualification || "N/A"}>{course?.qualification || "N/A"}</span>
-          </div>
-          <div className="m">
-            <strong>Duration</strong>
-            <span>{course?.duration || "N/A"}</span>
-          </div>
-          <div className="m">
-            <strong>Location</strong>
-            <span title={loc}>{loc}</span>
-          </div>
-          <div className="m">
-            <strong>Mode</strong>
-            <span>{course?.trainingMode || "N/A"}</span>
-          </div>
-          <div className="m m--wide">
-            <strong>Last Date to Apply</strong>
-            <span>{lastDate}</span>
-          </div>
-        </div>
-
-        <div className="course-action-btns">
-          <button
-            type="button"
-            className="btn cta-callnow btn-bg-color shr--width"
-            onClick={() => openApply(buildCourseApplyTarget(course, bucketUrl))}
-          >
-            Apply Now
-          </button>
-          <button
-            type="button"
-            className="btn cta-callnow shr--width"
-            onClick={() => onShare(course)}
-          >
-            Share
-          </button>
-          <button
-            type="button"
-            className="btn cta-callnow course-callback-btn"
-            data-bs-toggle="modal"
-            data-bs-target="#callbackModal"
-            onClick={() => onRequestCallback(course)}
-          >
-            {callbackLabel}
-          </button>
-        </div>
-      </div>
-
-      <div className="course_card_footer">
-        <button
-          type="button"
-          className="course-learn-more"
-          onClick={() => (onLearnMore ? onLearnMore(course) : setDetailsOpen(true))}
-        >
-          <span className="learnn">Learn More</span>
-          <img src="/Assets/public_assets/images/link.png" alt="" className="course-learn-more__icon" />
-        </button>
-      </div>
-      {detailsOpen ? (
-        <CourseDetailsModal
-          courseId={course._id}
-          previewCourse={course}
-          bucketUrl={bucketUrl}
-          onClose={() => setDetailsOpen(false)}
-        />
-      ) : null}
-    </div>
-  );
-}
+import { CourseCard } from "../Components/CourseCard";
+import LazyCourseDetailsModal from "../Components/LazyCourseDetailsModal";
+import DeferredVideo from "../Components/DeferredVideo";
+import { fetchCourses } from "../../../services/publicListingsApi";
 
 function Course() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -183,17 +56,22 @@ function Course() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchData = async () => {
       try {
-        const response = await axios.get(`${backendUrl}/courses`);
-        setCourses(response.data.courses ?? []);
-        setUniqueSectors(response.data.uniqueSectors ?? []);
+        const data = await fetchCourses({ page: 1 });
+        if (cancelled) return;
+        setCourses(data.courses);
+        setUniqueSectors(data.uniqueSectors);
       } catch (error) {
-        console.error("Error fetching course data:", error);
+        if (!cancelled) console.error("Error fetching course data:", error);
       }
     };
     fetchData();
-  }, [backendUrl]);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const videoModal = document.getElementById("videoModal");
@@ -437,7 +315,7 @@ function Course() {
         </section>
 
         {linkedCourseId ? (
-          <CourseDetailsModal
+          <LazyCourseDetailsModal
             courseId={linkedCourseId}
             previewCourse={courses.find((item) => String(item._id) === String(linkedCourseId)) || null}
             bucketUrl={bucketUrl}
@@ -461,9 +339,7 @@ function Course() {
                 <span aria-hidden="true">&times;</span>
               </button>
               <div className="modal-body p-0">
-                <video key={videoSrc} id="courseVid" controls className="w-100">
-                  <source src={videoSrc} type="video/mp4" />
-                </video>
+                <DeferredVideo id="courseVid" src={videoSrc} className="w-100" preload="none" />
               </div>
             </div>
           </div>
@@ -740,7 +616,11 @@ function Course() {
   height: 160px; background: var(--surface2); position: relative; overflow: hidden;
 }
 .foc-courses-page .course-thumb > img,
-.foc-courses-page .course-thumb-media img:first-child {
+.foc-courses-page .course-thumb > picture,
+.foc-courses-page .course-thumb > picture > img,
+.foc-courses-page .course-thumb-media img:first-child,
+.foc-courses-page .course-thumb-media > picture,
+.foc-courses-page .course-thumb-media > picture > img {
   width: 100%; height: 100%; object-fit: cover; display: block;
   filter: saturate(1.03) contrast(1.03);
 }

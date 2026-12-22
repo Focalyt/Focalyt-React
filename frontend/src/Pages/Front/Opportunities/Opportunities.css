@@ -494,7 +494,11 @@
 .nk-board .course-card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px rgba(16, 24, 40, .1); }
 .nk-board .course-thumb { height: 168px; background: #f3f4f8; position: relative; overflow: hidden; border-radius: 16px 16px 0 0; }
 .nk-board .course-thumb > img,
-.nk-board .course-thumb-media img:first-child { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nk-board .course-thumb > picture,
+.nk-board .course-thumb > picture > img,
+.nk-board .course-thumb-media img:first-child,
+.nk-board .course-thumb-media > picture,
+.nk-board .course-thumb-media > picture > img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .nk-board .course-thumb-media { display: block; width: 100%; height: 100%; padding: 0; border: none; background: transparent; cursor: pointer; position: relative; overflow: hidden; }
 .nk-board .course-thumb-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 52px; height: 52px; z-index: 1; pointer-events: none; }
 .nk-board .course-badge { display: none; }
@@ -581,7 +585,9 @@
 }
 .nk-board .event-thumb-wrap { position: relative; }
 .nk-board .event-thumb, .nk-board .event-thumb--static { display: block; width: 100%; height: 180px; padding: 0; border: none; background: var(--surface2); position: relative; overflow: hidden; }
-.nk-board .event-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.nk-board .event-thumb img,
+.nk-board .event-thumb picture,
+.nk-board .event-thumb picture > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .nk-board .event-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .nk-board .event-play img { width: 52px; height: 52px; }
 .nk-board .event-status {

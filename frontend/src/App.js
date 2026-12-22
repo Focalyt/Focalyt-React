@@ -1,6 +1,5 @@
 
-import React from 'react';  // This must be first
-import { useState,useEffect } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { HelmetProvider } from 'react-helmet-async';
 
 import Websocket from './utils/websocket'
@@ -10,207 +9,219 @@ import { PublicApplyProvider } from './Component/PublicApplyModal/PublicApplyMod
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import HomePage from '../src/Pages/Front/HomePage/HomePage';
-
-// import About from './Pages/Front/About/About';
-import About from './Pages/Front/About/About';
-import Labs from "./Pages/Front/Labs/Labs";
-import Result from "./Pages/Front/Result/Result";
-import Course from './Pages/Front/Courses/Course';
-import Jobs from './Pages/Front/Jobs/Jobs';
-import JobDetails from './Pages/Front/Jobs/JobDetails';
-import Contact from './Pages/Front/Contact/Contact';
-import Marketing from './Pages/Front/Marketing/Marketing';
-import LandingPage from './Pages/Front/Marketing/LandingPage';
-import CourseDetails from './Pages/Front/CourseDetails/CourseDetails';
-import EmployersTermsofService from './Pages/Front/EmpTerms/EmpTerms';
-import UserAgreement from './Pages/Front/UserAgreement/UserAgreement';
-import MyAchievement from './Pages/App/Candidate/Earning/MyAchievement';
-
-
 import "./App.css";
-// import CompanyLogin from './Component/Layouts/App/Company/CompanyLogin';
-import Whatsapp from './Pages/App/College/B2B/WhatsApp';
-import Community from './Pages/Front/Community/Community';
-import CandidateLayout from './Component/Layouts/App/Candidates';
-import CandidateProfile from './Pages/App/Candidate/Profile/CandidateProfile';
-import Resume from './Pages/App/Candidate/Profile/Resume';
-import CandidatesDocuments from "./Pages/App/Candidate/Documents/CandidateDocumets"
-import SearchCourses from "./Pages/App/Candidate/Courses/SearchCourses"
-import AppliedCourses from './Pages/App/Candidate/Courses/AppliedCourses';
-import CandidatesJobs from './Pages/App/Candidate/Jobs/CandidatesJobs';
-import NearbyJobs from './Pages/App/Candidate/Jobs/NearByJobs';
-import CandidateAppliedJobs from './Pages/App/Candidate/Jobs/CandidateAppliesJobs';
-import SearchCourseDetail from "./Pages/App/Candidate/Courses/SearchCourseDetail"
-import CandidateWallet from './Pages/App/Candidate/Wallet/CandidateWallet';
-import CandidateEarning from './Pages/App/Candidate/Earning/CandidateEarning';
-import ReferAndEarn from './Pages/App/Candidate/Earning/ReferAndEarn';
-import CoinsPage from './Pages/App/Candidate/Earning/CoinsPage';
-import LoanApplicationPage from "./Pages/App/Candidate/Earning/LoanApplicationPage";
-import WatchVideosPage from './Pages/App/Candidate/Video/WatchVideosPage';
-import CandidateShare from './Pages/App/Candidate/Share/CandidateShare';
-import CandidateNotification from './Pages/App/Candidate/Notification/CandidateNotification';
-import RegisterForInterview from './Pages/App/Candidate/Jobs/RegisterForInterview';
-import Shortlisting from './Pages/App/Candidate/Jobs/Shortlisting';
-import SocialImpact from './Pages/Front/SocialImpact/SocialImpact';
-import StuLabs from './Pages/Front/Labs/StuLabs';
-import Event from './Pages/Front/Event/Event';
-import Opportunities from './Pages/Front/Opportunities/Opportunities';
-import AdminLayout from './Component/Layouts/Admin';
-import CandidateLogin from './Pages/App/Candidate/Login/CandidateLogin';
-import CandidateViewJobs from './Pages/App/Candidate/Jobs/CandidateViewJobs';
-import RequiredDocuments from './Pages/App/Candidate/RequiredDocuments/RequiredDocuments';
-import JobRequiredDocuments from './Pages/App/Candidate/Jobs/JobRequiredDocuments';
-import PaymentDetails from './Pages/App/Candidate/PaymentsDetails/PaymentDetails';
-import CandidatesEvents from './Pages/App/Candidate/Events/CandidatesEvents';
-import EnrolledCourses from './Pages/App/Candidate/EnrolledCourses/EnrolledCourses';
-import NewEnrolledCourses from './Pages/App/Candidate/EnrolledCourses/NewEnrolledCourses';
-import Curriculums from './Pages/App/Candidate/EnrolledCourses/Curriculums';
-import Assignments from './Pages/App/Candidate/Assignment/Assignment';
-import JobOffer from './Pages/App/Candidate/JobOffer/jobOffer';
-import CompanyPartners from './Pages/Front/CompanyPartners/CompanyPartners';
-import CandidateReview from './Pages/Front/CandidateReview/CandidateReview';
-import Certificate from './Pages/Front/Certificate/certificate';
-import Certificates from './Pages/Front/Certificate/certificates';
-import Application from './Pages/Front/StudentRegistration/Application';
-import Registration from './Pages/Front/StudentRegistration/Registration';
-import LrpLead from './Pages/Front/LrpLead/LrpLead';
-import Regitrationsold from './Pages/App/College/Course/Registrationsold'
-import CollegeLayout from './Component/Layouts/App/College';
-import CollegeLogin from './Pages/App/College/Login/CollegeLogin';
-import CollegeRegister from './Pages/App/College/Register/CollegeRegister';
-import Dashboard from './Pages/App/College/Dashboard/Dashboard';
-import DashboardB2B from './Pages/App/College/B2B/DashboardB2B';
-import B2BFollowUp from './Pages/App/College/B2B/B2BFollowUp';
-import DashboardPlacements from './Pages/App/College/Placements/DashboardPlacements';
-import Placements from './Pages/App/College/Placements/Placements';
-import PlacementFollowUp from './Pages/App/College/Placements/PlacementFollowUp';
-import StatusPlacements from './Pages/App/College/Status/Placements';
-import Profile from './Pages/App/College/Profile/Profile';
-import UploadCandidates from './Pages/App/College/UploadCandidates/UploadCandidates';
-import UploadTemplates from './Pages/App/College/UploadTemplates/UploadTemplates';
-import MyStudents from './Pages/App/College/MyStudents/MyStudents';
-import AvailableJobs from './Pages/App/College/AvailableJobs/AvailableJobs';
-import AddJob from './Pages/App/College/Job/AddJob';
-import ViewJob from './Pages/App/College/Job/ViewJob';
-import EditJob from './Pages/App/College/Job/EditJob';
-import AppliedEvents from './Pages/App/Candidate/Events/AppliedEvents';
-import CandidateManagementPortal from './Pages/App/College/CandidateManagementPortal/CandidateManagementPortal';
-import NewTrainingCenters from './Pages/App/College/ProjectMangement/NewTrainingCenters';
-import NewTrainingCourses from './Pages/App/College/ProjectMangement/NewTrainingCourses';
-import NewTrainingBatches from './Pages/App/College/ProjectMangement/NewTrainingBatches';
-import AssignTeam from './Pages/App/College/Course/AssignTeam';
-import BatchMonitoring from './Pages/App/College/ProjectMangement/BatchMonitoring';
-import AttendanceConfiguration from './Pages/App/College/ProjectMangement/AttendanceConfiguration';
-import CandidateManagementPortal_old from './Pages/App/College/CandidateManagementPortal/CandidateManagementPortal_copy';
-import AddCoursecopy from './Pages/App/College/Course/AddCoursecopy';
-import Registrations from './Pages/App/College/Course/Registrations';
-import AdmissionPost from './Pages/App/College/Course/AdmissionPost'; 
-import AccessManagement from './Pages/App/College/Settings/AccessManagement';
-import ClgCourse from './Pages/App/College/Settings/Course';
-import ApprovalManagement from './Pages/App/College/ApprovalManagement/ApprovalManagement';
-import Status from './Pages/App/College/Status/status';
-import PreVerification from './Pages/App/College/PreVerification/PreVerification';
-import AICounsellor from './Pages/App/College/AICounsellor/AICounsellor';
-import LeadCompare from './Pages/App/College/Lead/Lead';
-import MyFollowup from './Pages/App/College/MyFollowupB2C/MyFollowupB2C';
-import MyFollowupB2B from './Pages/App/College/MyFollowupB2B/MyFollowupB2B';
-import MyFollowups from './Pages/App/College/HR/MyFollowups';
-import AddLeads from './Pages/App/College/Course/AddLeads';
-import TypeB2b from './Pages/App/College/Settings/TypeOfB2B/TypeB2b';
-import B2BProject from './Pages/App/College/Settings/B2BProject/B2BProject';
-import B2BDepartment from './Pages/App/College/Settings/B2BDepartment/B2BDepartment';
-import QualificationCourse from './Pages/App/College/qualificationSetting/course';
-import QualificationSetting from './Pages/App/College/qualificationSetting/qualification';
-import QualificationStream from './Pages/App/College/qualificationSetting/stream';
-import TypeCategory from './Pages/App/College/Settings/TypeOfCategory/TypeCategory';
-import Target from './Pages/App/College/Target/Target';
-import Lrp from './Pages/App/College/LRP/Lrp';
-import LrpView from './Pages/App/College/LRP/LrpView';
-import VideoTimestamp from './Pages/App/College/VideoTimestamp/VideoTimestamp';
-import AcademicCoordinator from './Pages/App/College/Training/AcademicCoordinatorModule';
-import HrLeads from './Pages/App/College/HR/HrLeads';
-import HrStatus from './Pages/App/College/Status/HrStatus';
-import CompanyLayout from './Component/Layouts/App/Company';
-import CompanyLogin from './Pages/App/Company/CompanyLogin/CompanyLogin';
-import CompanyRegister from './Pages/App/Company/CompanyRegister/CompanyRegister';
-import CompanyDashboard from './Pages/App/Company/CompanyDashboard/CompanyDashboard';
-import CompanyProfile from './Pages/App/Company/CompanyProfile/CompanyProfile';
-import Notification from './Pages/App/Company/Notification/Notification';
-import AllJd from './Pages/App/Company/Jobs/AllJd';
-import OngoingHiring from './Pages/App/Company/Hirings/OnGoingHiring';
-import ShortListedCandidate from './Pages/App/Company/Candidate/ShortListedCandidate';
-import AddJd from './Pages/App/Company/Jobs/AddJd';
-import Coins from './Pages/App/Company/Coins/MyPieCoins';
-import CompanyAccessManagement from './Pages/App/Company/AccessManagement/AccessManagement';
-import Ranking from './Pages/App/College/Settings/LeadRanking/Ranking';
-import JobsCard from './Pages/App/College/HR/jobs';
 
 
+const HomePage = lazy(() => import('./Pages/Front/HomePage/HomePage'));
+const About = lazy(() => import('./Pages/Front/About/About'));
+const Labs = lazy(() => import('./Pages/Front/Labs/Labs'));
+const Result = lazy(() => import('./Pages/Front/Result/Result'));
+const Course = lazy(() => import('./Pages/Front/Courses/Course'));
+const Jobs = lazy(() => import('./Pages/Front/Jobs/Jobs'));
+const JobDetails = lazy(() => import('./Pages/Front/Jobs/JobDetails'));
+const Contact = lazy(() => import('./Pages/Front/Contact/Contact'));
+const Marketing = lazy(() => import('./Pages/Front/Marketing/Marketing'));
+const LandingPage = lazy(() => import('./Pages/Front/Marketing/LandingPage'));
+const CourseDetails = lazy(() => import('./Pages/Front/CourseDetails/CourseDetails'));
+const EmployersTermsofService = lazy(() => import('./Pages/Front/EmpTerms/EmpTerms'));
+const UserAgreement = lazy(() => import('./Pages/Front/UserAgreement/UserAgreement'));
+const Community = lazy(() => import('./Pages/Front/Community/Community'));
+const SocialImpact = lazy(() => import('./Pages/Front/SocialImpact/SocialImpact'));
+const StuLabs = lazy(() => import('./Pages/Front/Labs/StuLabs'));
+const Event = lazy(() => import('./Pages/Front/Event/Event'));
+const Opportunities = lazy(() => import('./Pages/Front/Opportunities/Opportunities'));
+const CompanyPartners = lazy(() => import('./Pages/Front/CompanyPartners/CompanyPartners'));
+const CandidateReview = lazy(() => import('./Pages/Front/CandidateReview/CandidateReview'));
+const Certificate = lazy(() => import('./Pages/Front/Certificate/certificate'));
+const Certificates = lazy(() => import('./Pages/Front/Certificate/certificates'));
+const Application = lazy(() => import('./Pages/Front/StudentRegistration/Application'));
+const Registration = lazy(() => import('./Pages/Front/StudentRegistration/Registration'));
+const LrpLead = lazy(() => import('./Pages/Front/LrpLead/LrpLead'));
+const ResumeTest = lazy(() => import('./Pages/Front/Resume/Resume'));
 
-// import EditJob from './Pages/App/Company/Jobs/editJob';
-import ViewJd from './Pages/App/Company/Jobs/ViewJd';
-import IntCandiate from './Pages/App/Company/Candidate/IntrestedCandidates';
-import ListCandidate from './Pages/App/Company/Candidate/ListCandidate';
-import NearByCandidate from './Pages/App/Company/Candidate/NearByCandidate';
-import Batch from './Component/Layouts/App/College/ProjectManagement/Student';
-import RegistrationCards from './Component/Layouts/App/College/RegistrationCards/RegistrationCards';
-import ResumeTest from './Pages/Front/Resume/Resume';
-import AttendanceManagement from './Component/Layouts/App/College/ProjectManagement/AttendanceManagement';
-import Whatapp from './Pages/App/College/Whatapp/Whatapp';
-import WhatappTemplate from './Pages/App/College/Whatapp/WhatappTemplate';
-import B2BSales from './Pages/App/College/B2B/B2BSales';
-import B2BSalesCopy from './Pages/App/College/B2B/B2BSales_copy';
-import StatusB2C from './Pages/App/College/Status/statusB2C'
-import MilestoneB2C from './Pages/App/College/Status/milestoneB2C'
-import MilestoneB2B from './Pages/App/College/Status/milestoneB2B'
-import PrivacyPolicy from './Pages/App/College/Register/privacyPolicy';
-import PrivacyPolicyPage from './Pages/App/College/Register/privacyPolicyPage';
-import DataDeletion from './Pages/App/College/Register/dataDeletion';
-import TermsOfService from './Pages/App/College/Register/termsOfService';
-import Attendance from './Pages/App/College/Attendance/Attendance';
-import CalenderFolowupB2C from './Pages/App/College/Course/CalenderFolowupB2C';
-import Source from './Pages/App/College/Settings/Source/Source';
-import MetaLeadAds from './Pages/App/College/MetaLeadAds/MetaLeadAds';
-import Partners from './Pages/App/College/Settings/Partners/Partners';
-import MisReport from './Pages/App/College/MisReport/MisReport';
-import DripMarketing from './Pages/App/College/DripMarketing/Dripmarketing'
-import DripMarketingB2B from './Pages/App/College/DripMarketing/DripmarketingB2B'
-import ReEnquire from './Pages/App/College/Course/ReEnquire';
-import TrainerManagement from './Pages/App/College/Settings/TrainerManagement/TrainerManagement';
-import WhatsappChat from './Pages/App/College/Whatapp/WhatsappChat';
-import WhatsappWallet from './Pages/App/College/whatsappWallet/WhatsappWallet';
-import EmailTemplate from './Pages/App/College/Email/EmailTemplate';
-import TrainerModule from './Pages/App/College/Course/TrainerModule';
-import DtrSettings from './Pages/App/College/Course/DtrSettings';
-import DailyReportPage from './Pages/App/College/Course/DailyReportPage';
-import AcademicCoordinatorModule from './Pages/App/College/Training/AcademicCoordinatorModule';
-import SeniorTrainerModule from './Pages/App/College/Training/SeniorTrainerModule';
-import Editcoursecopy from './Pages/App/College/Course/EditCoursecopy';
-import Viewcoursecopy from './Pages/App/College/Course/ViewCoursecopy';
-import LeadRanking from './Pages/App/College/Settings/LeadRanking/LeadRanking';
-// Trainer module
-import TrainerLayout from './Component/Layouts/App/Trainer'
-import TrainerLogin from './Pages/App/Trainer/TrainerLogin/TrainerLogin'
-import TrainerHeader from './Component/Layouts/App/Trainer/TrainerHeader/TrainerHeader'
-import TrainerProfile from './Pages/App/Trainer/TrainerProfile/TrainerProfile';
-import MyCourses from './Pages/App/Trainer/CourseManagement/MyCourses';
-import AddCourseContent from './Pages/App/Trainer/CourseManagement/AddCourseContent';
-import StudyMaterial from './Pages/App/Trainer/CourseManagement/StudyMaterial';
-import ViewTrainerCourses from  './Pages/App/Trainer/CourseManagement/ViewCourses';
-import TrainerDashboard from './Pages/App/Trainer/Dashboard/Dashboard';
-import BatchMangement from './Pages/App/Trainer/BatchManagement/BatchMangement';
-import TimeTable from './Pages/App/Trainer/TimeTable/Timetable';
-import LiveClassRoom from './Pages/App/Trainer/LiveClassRoom/LiveClassRoom';
-import Students from './Pages/App/Trainer/Students/Students';
-import DailyDiary from './Pages/App/Trainer/DailyDiary/DailyDiary';
-import Center from './Pages/App/Trainer/Center/Center';
-import Assignment from './Pages/App/Trainer/Assignment/Assignment';
-import CreateAssignment from './Pages/App/Trainer/Assignment/CreateAssignment';
-import StartLiveClass from './Pages/App/Trainer/LiveClass/StartLiveClass';
 
-// Club module
-import ClubApp, { ClubPublicRedirect } from './Pages/App/Club/ClubApp';
+const MyAchievement = lazy(() => import('./Pages/App/Candidate/Earning/MyAchievement'));
+const Whatsapp = lazy(() => import('./Pages/App/College/B2B/WhatsApp'));
+const CandidateLayout = lazy(() => import('./Component/Layouts/App/Candidates'));
+const CandidateProfile = lazy(() => import('./Pages/App/Candidate/Profile/CandidateProfile'));
+const Resume = lazy(() => import('./Pages/App/Candidate/Profile/Resume'));
+const CandidatesDocuments = lazy(() => import('./Pages/App/Candidate/Documents/CandidateDocumets'));
+const SearchCourses = lazy(() => import('./Pages/App/Candidate/Courses/SearchCourses'));
+const AppliedCourses = lazy(() => import('./Pages/App/Candidate/Courses/AppliedCourses'));
+const CandidatesJobs = lazy(() => import('./Pages/App/Candidate/Jobs/CandidatesJobs'));
+const NearbyJobs = lazy(() => import('./Pages/App/Candidate/Jobs/NearByJobs'));
+const CandidateAppliedJobs = lazy(() => import('./Pages/App/Candidate/Jobs/CandidateAppliesJobs'));
+const SearchCourseDetail = lazy(() => import('./Pages/App/Candidate/Courses/SearchCourseDetail'));
+const CandidateWallet = lazy(() => import('./Pages/App/Candidate/Wallet/CandidateWallet'));
+const CandidateEarning = lazy(() => import('./Pages/App/Candidate/Earning/CandidateEarning'));
+const ReferAndEarn = lazy(() => import('./Pages/App/Candidate/Earning/ReferAndEarn'));
+const CoinsPage = lazy(() => import('./Pages/App/Candidate/Earning/CoinsPage'));
+const LoanApplicationPage = lazy(() => import('./Pages/App/Candidate/Earning/LoanApplicationPage'));
+const WatchVideosPage = lazy(() => import('./Pages/App/Candidate/Video/WatchVideosPage'));
+const CandidateShare = lazy(() => import('./Pages/App/Candidate/Share/CandidateShare'));
+const CandidateNotification = lazy(() => import('./Pages/App/Candidate/Notification/CandidateNotification'));
+const RegisterForInterview = lazy(() => import('./Pages/App/Candidate/Jobs/RegisterForInterview'));
+const Shortlisting = lazy(() => import('./Pages/App/Candidate/Jobs/Shortlisting'));
+const CandidateLogin = lazy(() => import('./Pages/App/Candidate/Login/CandidateLogin'));
+const CandidateViewJobs = lazy(() => import('./Pages/App/Candidate/Jobs/CandidateViewJobs'));
+const RequiredDocuments = lazy(() => import('./Pages/App/Candidate/RequiredDocuments/RequiredDocuments'));
+const JobRequiredDocuments = lazy(() => import('./Pages/App/Candidate/Jobs/JobRequiredDocuments'));
+const PaymentDetails = lazy(() => import('./Pages/App/Candidate/PaymentsDetails/PaymentDetails'));
+const CandidatesEvents = lazy(() => import('./Pages/App/Candidate/Events/CandidatesEvents'));
+const EnrolledCourses = lazy(() => import('./Pages/App/Candidate/EnrolledCourses/EnrolledCourses'));
+const NewEnrolledCourses = lazy(() => import('./Pages/App/Candidate/EnrolledCourses/NewEnrolledCourses'));
+const Curriculums = lazy(() => import('./Pages/App/Candidate/EnrolledCourses/Curriculums'));
+const Assignments = lazy(() => import('./Pages/App/Candidate/Assignment/Assignment'));
+const JobOffer = lazy(() => import('./Pages/App/Candidate/JobOffer/jobOffer'));
+const AppliedEvents = lazy(() => import('./Pages/App/Candidate/Events/AppliedEvents'));
+
+const Regitrationsold = lazy(() => import('./Pages/App/College/Course/Registrationsold'));
+const CollegeLayout = lazy(() => import('./Component/Layouts/App/College'));
+const CollegeLogin = lazy(() => import('./Pages/App/College/Login/CollegeLogin'));
+const CollegeRegister = lazy(() => import('./Pages/App/College/Register/CollegeRegister'));
+const Dashboard = lazy(() => import('./Pages/App/College/Dashboard/Dashboard'));
+const DashboardB2B = lazy(() => import('./Pages/App/College/B2B/DashboardB2B'));
+const B2BFollowUp = lazy(() => import('./Pages/App/College/B2B/B2BFollowUp'));
+const DashboardPlacements = lazy(() => import('./Pages/App/College/Placements/DashboardPlacements'));
+const Placements = lazy(() => import('./Pages/App/College/Placements/Placements'));
+const PlacementFollowUp = lazy(() => import('./Pages/App/College/Placements/PlacementFollowUp'));
+const StatusPlacements = lazy(() => import('./Pages/App/College/Status/Placements'));
+const Profile = lazy(() => import('./Pages/App/College/Profile/Profile'));
+const UploadCandidates = lazy(() => import('./Pages/App/College/UploadCandidates/UploadCandidates'));
+const UploadTemplates = lazy(() => import('./Pages/App/College/UploadTemplates/UploadTemplates'));
+const MyStudents = lazy(() => import('./Pages/App/College/MyStudents/MyStudents'));
+const AvailableJobs = lazy(() => import('./Pages/App/College/AvailableJobs/AvailableJobs'));
+const AddJob = lazy(() => import('./Pages/App/College/Job/AddJob'));
+const ViewJob = lazy(() => import('./Pages/App/College/Job/ViewJob'));
+const EditJob = lazy(() => import('./Pages/App/College/Job/EditJob'));
+const CandidateManagementPortal = lazy(() => import('./Pages/App/College/CandidateManagementPortal/CandidateManagementPortal'));
+const NewTrainingCenters = lazy(() => import('./Pages/App/College/ProjectMangement/NewTrainingCenters'));
+const NewTrainingCourses = lazy(() => import('./Pages/App/College/ProjectMangement/NewTrainingCourses'));
+const NewTrainingBatches = lazy(() => import('./Pages/App/College/ProjectMangement/NewTrainingBatches'));
+const AssignTeam = lazy(() => import('./Pages/App/College/Course/AssignTeam'));
+const BatchMonitoring = lazy(() => import('./Pages/App/College/ProjectMangement/BatchMonitoring'));
+const AttendanceConfiguration = lazy(() => import('./Pages/App/College/ProjectMangement/AttendanceConfiguration'));
+const CandidateManagementPortal_old = lazy(() => import('./Pages/App/College/CandidateManagementPortal/CandidateManagementPortal_copy'));
+const AddCoursecopy = lazy(() => import('./Pages/App/College/Course/AddCoursecopy'));
+const Registrations = lazy(() => import('./Pages/App/College/Course/Registrations'));
+const AdmissionPost = lazy(() => import('./Pages/App/College/Course/AdmissionPost'));
+const AccessManagement = lazy(() => import('./Pages/App/College/Settings/AccessManagement'));
+const ApprovalManagement = lazy(() => import('./Pages/App/College/ApprovalManagement/ApprovalManagement'));
+const Status = lazy(() => import('./Pages/App/College/Status/status'));
+const PreVerification = lazy(() => import('./Pages/App/College/PreVerification/PreVerification'));
+const AICounsellor = lazy(() => import('./Pages/App/College/AICounsellor/AICounsellor'));
+const LeadCompare = lazy(() => import('./Pages/App/College/Lead/Lead'));
+const MyFollowup = lazy(() => import('./Pages/App/College/MyFollowupB2C/MyFollowupB2C'));
+const MyFollowupB2B = lazy(() => import('./Pages/App/College/MyFollowupB2B/MyFollowupB2B'));
+const MyFollowups = lazy(() => import('./Pages/App/College/HR/MyFollowups'));
+const AddLeads = lazy(() => import('./Pages/App/College/Course/AddLeads'));
+const TypeB2b = lazy(() => import('./Pages/App/College/Settings/TypeOfB2B/TypeB2b'));
+const B2BProject = lazy(() => import('./Pages/App/College/Settings/B2BProject/B2BProject'));
+const B2BDepartment = lazy(() => import('./Pages/App/College/Settings/B2BDepartment/B2BDepartment'));
+const QualificationCourse = lazy(() => import('./Pages/App/College/qualificationSetting/course'));
+const QualificationSetting = lazy(() => import('./Pages/App/College/qualificationSetting/qualification'));
+const QualificationStream = lazy(() => import('./Pages/App/College/qualificationSetting/stream'));
+const TypeCategory = lazy(() => import('./Pages/App/College/Settings/TypeOfCategory/TypeCategory'));
+const Target = lazy(() => import('./Pages/App/College/Target/Target'));
+const Lrp = lazy(() => import('./Pages/App/College/LRP/Lrp'));
+const LrpView = lazy(() => import('./Pages/App/College/LRP/LrpView'));
+const VideoTimestamp = lazy(() => import('./Pages/App/College/VideoTimestamp/VideoTimestamp'));
+const AcademicCoordinator = lazy(() => import('./Pages/App/College/Training/AcademicCoordinatorModule'));
+const HrLeads = lazy(() => import('./Pages/App/College/HR/HrLeads'));
+const HrStatus = lazy(() => import('./Pages/App/College/Status/HrStatus'));
+const Ranking = lazy(() => import('./Pages/App/College/Settings/LeadRanking/Ranking'));
+const JobsCard = lazy(() => import('./Pages/App/College/HR/jobs'));
+const Batch = lazy(() => import('./Component/Layouts/App/College/ProjectManagement/Student'));
+const RegistrationCards = lazy(() => import('./Component/Layouts/App/College/RegistrationCards/RegistrationCards'));
+const Whatapp = lazy(() => import('./Pages/App/College/Whatapp/Whatapp'));
+const WhatappTemplate = lazy(() => import('./Pages/App/College/Whatapp/WhatappTemplate'));
+const B2BSales = lazy(() => import('./Pages/App/College/B2B/B2BSales'));
+const B2BSalesCopy = lazy(() => import('./Pages/App/College/B2B/B2BSales_copy'));
+const StatusB2C = lazy(() => import('./Pages/App/College/Status/statusB2C'));
+const MilestoneB2C = lazy(() => import('./Pages/App/College/Status/milestoneB2C'));
+const MilestoneB2B = lazy(() => import('./Pages/App/College/Status/milestoneB2B'));
+const PrivacyPolicy = lazy(() => import('./Pages/App/College/Register/privacyPolicy'));
+const PrivacyPolicyPage = lazy(() => import('./Pages/App/College/Register/privacyPolicyPage'));
+const DataDeletion = lazy(() => import('./Pages/App/College/Register/dataDeletion'));
+const TermsOfService = lazy(() => import('./Pages/App/College/Register/termsOfService'));
+const Attendance = lazy(() => import('./Pages/App/College/Attendance/Attendance'));
+const CalenderFolowupB2C = lazy(() => import('./Pages/App/College/Course/CalenderFolowupB2C'));
+const Source = lazy(() => import('./Pages/App/College/Settings/Source/Source'));
+const MetaLeadAds = lazy(() => import('./Pages/App/College/MetaLeadAds/MetaLeadAds'));
+const Partners = lazy(() => import('./Pages/App/College/Settings/Partners/Partners'));
+const MisReport = lazy(() => import('./Pages/App/College/MisReport/MisReport'));
+const DripMarketing = lazy(() => import('./Pages/App/College/DripMarketing/Dripmarketing'));
+const DripMarketingB2B = lazy(() => import('./Pages/App/College/DripMarketing/DripmarketingB2B'));
+const ReEnquire = lazy(() => import('./Pages/App/College/Course/ReEnquire'));
+const TrainerManagement = lazy(() => import('./Pages/App/College/Settings/TrainerManagement/TrainerManagement'));
+const WhatsappChat = lazy(() => import('./Pages/App/College/Whatapp/WhatsappChat'));
+const WhatsappWallet = lazy(() => import('./Pages/App/College/whatsappWallet/WhatsappWallet'));
+const EmailTemplate = lazy(() => import('./Pages/App/College/Email/EmailTemplate'));
+const TrainerModule = lazy(() => import('./Pages/App/College/Course/TrainerModule'));
+const DtrSettings = lazy(() => import('./Pages/App/College/Course/DtrSettings'));
+const DailyReportPage = lazy(() => import('./Pages/App/College/Course/DailyReportPage'));
+const AcademicCoordinatorModule = lazy(() => import('./Pages/App/College/Training/AcademicCoordinatorModule'));
+const SeniorTrainerModule = lazy(() => import('./Pages/App/College/Training/SeniorTrainerModule'));
+const Editcoursecopy = lazy(() => import('./Pages/App/College/Course/EditCoursecopy'));
+const Viewcoursecopy = lazy(() => import('./Pages/App/College/Course/ViewCoursecopy'));
+const LeadRanking = lazy(() => import('./Pages/App/College/Settings/LeadRanking/LeadRanking'));
+
+const CompanyLayout = lazy(() => import('./Component/Layouts/App/Company'));
+const CompanyLogin = lazy(() => import('./Pages/App/Company/CompanyLogin/CompanyLogin'));
+const CompanyRegister = lazy(() => import('./Pages/App/Company/CompanyRegister/CompanyRegister'));
+const CompanyDashboard = lazy(() => import('./Pages/App/Company/CompanyDashboard/CompanyDashboard'));
+const CompanyProfile = lazy(() => import('./Pages/App/Company/CompanyProfile/CompanyProfile'));
+const Notification = lazy(() => import('./Pages/App/Company/Notification/Notification'));
+const AllJd = lazy(() => import('./Pages/App/Company/Jobs/AllJd'));
+const OngoingHiring = lazy(() => import('./Pages/App/Company/Hirings/OnGoingHiring'));
+const ShortListedCandidate = lazy(() => import('./Pages/App/Company/Candidate/ShortListedCandidate'));
+const AddJd = lazy(() => import('./Pages/App/Company/Jobs/AddJd'));
+const Coins = lazy(() => import('./Pages/App/Company/Coins/MyPieCoins'));
+const CompanyAccessManagement = lazy(() => import('./Pages/App/Company/AccessManagement/AccessManagement'));
+const ViewJd = lazy(() => import('./Pages/App/Company/Jobs/ViewJd'));
+const IntCandiate = lazy(() => import('./Pages/App/Company/Candidate/IntrestedCandidates'));
+const ListCandidate = lazy(() => import('./Pages/App/Company/Candidate/ListCandidate'));
+const NearByCandidate = lazy(() => import('./Pages/App/Company/Candidate/NearByCandidate'));
+
+const TrainerLayout = lazy(() => import('./Component/Layouts/App/Trainer'));
+const TrainerLogin = lazy(() => import('./Pages/App/Trainer/TrainerLogin/TrainerLogin'));
+const TrainerProfile = lazy(() => import('./Pages/App/Trainer/TrainerProfile/TrainerProfile'));
+const MyCourses = lazy(() => import('./Pages/App/Trainer/CourseManagement/MyCourses'));
+const StudyMaterial = lazy(() => import('./Pages/App/Trainer/CourseManagement/StudyMaterial'));
+const ViewTrainerCourses = lazy(() => import('./Pages/App/Trainer/CourseManagement/ViewCourses'));
+const TrainerDashboard = lazy(() => import('./Pages/App/Trainer/Dashboard/Dashboard'));
+const BatchMangement = lazy(() => import('./Pages/App/Trainer/BatchManagement/BatchMangement'));
+const TimeTable = lazy(() => import('./Pages/App/Trainer/TimeTable/Timetable'));
+const LiveClassRoom = lazy(() => import('./Pages/App/Trainer/LiveClassRoom/LiveClassRoom'));
+const Students = lazy(() => import('./Pages/App/Trainer/Students/Students'));
+const DailyDiary = lazy(() => import('./Pages/App/Trainer/DailyDiary/DailyDiary'));
+const Center = lazy(() => import('./Pages/App/Trainer/Center/Center'));
+const Assignment = lazy(() => import('./Pages/App/Trainer/Assignment/Assignment'));
+const CreateAssignment = lazy(() => import('./Pages/App/Trainer/Assignment/CreateAssignment'));
+const StartLiveClass = lazy(() => import('./Pages/App/Trainer/LiveClass/StartLiveClass'));
+
+const ClubApp = lazy(() => import('./Pages/App/Club/ClubApp'));
+const ClubPublicRedirect = lazy(() =>
+  import('./Pages/App/Club/ClubApp').then((m) => ({ default: m.ClubPublicRedirect }))
+);
+
+const FrontRouteFallback = () => (
+  <div
+    className="foc-route-fallback"
+    aria-busy="true"
+    aria-live="polite"
+    aria-label="Loading Focalyt"
+  >
+    <img
+      src="/Assets/images/logo/focalyt_new_logo.png"
+      alt="Focalyt"
+      className="foc-route-fallback__logo"
+      width={180}
+      height={72}
+      decoding="async"
+    />
+  </div>
+);
 
 const RedirectEditCourseCopy = () => {
   const { id } = useParams();
@@ -251,6 +262,7 @@ const Layout = () => {
     <PublicApplyProvider>
     <>
       {/* <FrontHeader /> */}
+      <Suspense fallback={<FrontRouteFallback />}>
       <Routes>
 
         <Route exact path="/" element={<HomePage />} />
@@ -516,8 +528,7 @@ const Layout = () => {
 
 
       </Routes>
-      
-
+      </Suspense>
 
     </>
     </PublicApplyProvider>

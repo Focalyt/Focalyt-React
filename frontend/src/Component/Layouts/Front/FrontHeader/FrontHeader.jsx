@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, BriefcaseBusiness, CalendarDays, Cog, Compass, FlaskConical, Handshake, Images, MapPin, Sparkles, Zap } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import OptimizedImage from '../../../../Pages/Front/Components/OptimizedImage';
 import "./FrontHeader.css";
 
 const HOME_SECTION_SCROLL_OFFSET = 130;
@@ -297,8 +298,28 @@ const FrontHeader = () => {
             <nav className="navbar site-navbar">
               <div className="brand-logo">
                 <Link to="/" aria-label="Focalyt Home" onClick={(e) => handleNavLinkClick(e, "/")}>
-                  <img className="logo-light" src={logo} alt="brand logo" />
-                  <img className="logo-dark" src={logo} alt="brand logo" />
+                  <OptimizedImage
+                    className="logo-light"
+                    src={logo}
+                    alt="brand logo"
+                    width={160}
+                    height={70}
+                    decoding="async"
+                    fetchPriority="high"
+                    loading="eager"
+                    preferWebp
+                  />
+                  <OptimizedImage
+                    className="logo-dark"
+                    src={logo}
+                    alt="brand logo"
+                    width={160}
+                    height={70}
+                    decoding="async"
+                    fetchPriority="low"
+                    loading="lazy"
+                    preferWebp
+                  />
                 </Link>
               </div>
               

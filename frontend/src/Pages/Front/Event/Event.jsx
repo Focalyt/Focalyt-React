@@ -1,134 +1,14 @@
 import React, { useEffect, useState } from "react";
 import moment from "moment";
-import axios from "axios";
 import FrontLayout from "../../../Component/Layouts/Front";
-import { resolveMediaUrl } from "../../../utils/resolveMediaUrl";
-
-const THUMB_FALLBACK = "/Assets/public_assets/images/newjoblisting/digital_marketing.jpg";
-
-export function EventCard({ event, bucketUrl, closed, onPlayVideo, onRequestCallback, callbackLabel = "Call" }) {
-  const dateFrom = event?.timing?.from ? moment(event.timing.from).format("DD-MM-YYYY") : "NA";
-  const dateTo = event?.timing?.to ? moment(event.timing.to).format("DD-MM-YYYY") : "NA";
-  const timeFrom = event?.timing?.from ? moment(event.timing.from).format("hh:mm A") : "NA";
-  const timeTo = event?.timing?.to ? moment(event.timing.to).format("hh:mm A") : "NA";
-  const loc = event?.location?.city ? `${event.location.city}, ${event.location.state}` : "NA";
-  const mode = event?.eventMode ?? "NA";
-  const thumb = resolveMediaUrl(bucketUrl, event?.thumbnail) || THUMB_FALLBACK;
-  const hasVideo = Boolean(event?.video);
-
-  return (
-    <article className="event-card">
-      <div className="event-thumb-wrap">
-        {hasVideo ? (
-          <button
-            type="button"
-            className="event-thumb"
-            data-bs-toggle="modal"
-            data-bs-target="#videoModal"
-            onClick={() => onPlayVideo(resolveMediaUrl(bucketUrl, event.video))}
-            aria-label={`Play video for ${event?.name ?? "event"}`}
-          >
-            <img src={thumb} alt={event?.name ?? "Event"} />
-            <span className="event-play">
-              <img src="/Assets/public_assets/images/newjoblisting/play.svg" alt="" />
-            </span>
-          </button>
-        ) : (
-          <div className="event-thumb event-thumb--static">
-            <img src={thumb} alt={event?.name ?? "Event"} />
-          </div>
-        )}
-        <span className={`event-status ${closed ? "closed" : "open"}`}>
-          {closed ? "Registration Closed" : "Registration Open"}
-        </span>
-      </div>
-
-      <div className="event-body">
-        <div className="event-title" title={event?.eventTitle ?? event?.name}>
-          {event?.name ?? "Event"}
-        </div>
-        {event?.eventTitle ? (
-          <div className="event-subtitle" title={event.eventTitle}>
-            {event.eventTitle}
-          </div>
-        ) : null}
-
-        <div className="event-meta">
-          <div className="m">
-            <strong>Date</strong>
-            <span>
-              {dateFrom} → {dateTo}
-            </span>
-          </div>
-          <div className="m">
-            <strong>Time</strong>
-            <span>
-              {timeFrom} → {timeTo}
-            </span>
-          </div>
-          <div className="m">
-            <strong>Location</strong>
-            <span title={loc}>{loc}</span>
-          </div>
-          <div className="m">
-            <strong>Mode</strong>
-            <span>{mode}</span>
-          </div>
-        </div>
-
-        <div className="event-actions">
-          <a
-            className={`btn-primary${closed ? " disabled" : ""}`}
-            href="/candidate/login?returnUrl=/candidate/candidateevent"
-            onClick={(e) => {
-              if (closed) e.preventDefault();
-            }}
-          >
-            Apply Now →
-          </a>
-          {event?.guidelines ? (
-            <a
-              className="btn-secondary btn-guidelines"
-              href={resolveMediaUrl(bucketUrl, event.guidelines) || event.guidelines}
-              target="_blank"
-              rel="noopener noreferrer"
-              download
-              title="Download Guidelines"
-            >
-              Download
-            </a>
-          ) : (
-            <button
-              type="button"
-              className="btn-secondary btn-guidelines disabled"
-              disabled
-              title="Guidelines not available"
-            >
-              Download
-            </button>
-          )}
-          {onRequestCallback ? (
-            <button
-              type="button"
-              className="btn cta-callnow course-callback-btn"
-              data-bs-toggle="modal"
-              data-bs-target="#callbackModal"
-              onClick={() => onRequestCallback(event)}
-            >
-              {callbackLabel}
-            </button>
-          ) : null}
-        </div>
-      </div>
-    </article>
-  );
-}
+import { EventCard } from "../Components/EventCard";
+import DeferredVideo from "../Components/DeferredVideo";
+import { fetchEvents } from "../../../services/publicListingsApi";
 
 function Event() {
   const [events, setEvents] = useState([]);
   const [videoSrc, setVideoSrc] = useState("");
   const bucketUrl = process.env.REACT_APP_MIPIE_BUCKET_URL;
-  const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -140,16 +20,21 @@ function Event() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchData = async () => {
       try {
-        const response = await axios.get(`${backendUrl}/event`);
-        setEvents(response.data.events ?? []);
+        const data = await fetchEvents({ page: 1 });
+        if (cancelled) return;
+        setEvents(data.events);
       } catch (error) {
-        console.error("Error fetching events data:", error);
+        if (!cancelled) console.error("Error fetching events data:", error);
       }
     };
     fetchData();
-  }, [backendUrl]);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const videoModal = document.getElementById("videoModal");
@@ -239,10 +124,12 @@ function Event() {
                 <span aria-hidden="true">&times;</span>
               </button>
               <div className="modal-body p-0 text-center embed-responsive">
-                <video key={videoSrc} id="eventVid" controls className="video-fluid text-center">
-                  <source src={videoSrc} type="video/mp4" />
-                  Your browser does not support the video tag.
-                </video>
+                <DeferredVideo
+                  id="eventVid"
+                  src={videoSrc}
+                  className="video-fluid text-center"
+                  preload="none"
+                />
               </div>
             </div>
           </div>
@@ -392,7 +279,9 @@ function Event() {
   cursor: pointer;
 }
 .foc-events-page .event-thumb--static { cursor: default; }
-.foc-events-page .event-thumb img {
+.foc-events-page .event-thumb img,
+.foc-events-page .event-thumb picture,
+.foc-events-page .event-thumb picture > img {
   width: 100%;
   height: 100%;
   object-fit: cover;

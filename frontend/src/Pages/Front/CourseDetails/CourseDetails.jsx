@@ -6,7 +6,7 @@ import FrontLayout from '../../../Component/Layouts/Front';
 import { buildCourseApplyTarget, usePublicApply } from '../../../Component/PublicApplyModal/PublicApplyModal';
 import publicDetailTheme from '../publicDetailTheme';
 import SimilarStrip from '../SimilarStrip';
-import { CourseCard } from '../Courses/Course';
+import { CourseCard } from '../Components/CourseCard';
 
 function CourseDetails() {
     const { courseId } = useParams();
