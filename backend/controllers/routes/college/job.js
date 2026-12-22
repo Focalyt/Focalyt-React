@@ -304,6 +304,7 @@ router.post("/add", async (req, res) => {
 
 		jobDetails.hr = req.user._id;
 		jobDetails.dateOfPosting = new Date();
+		jobDetails.postedFrom = "college";
 
 		const jd = await Vacancy.create(jobDetails);
 		return res.json({ status: true, message: "Job added", data: { _id: jd._id } });

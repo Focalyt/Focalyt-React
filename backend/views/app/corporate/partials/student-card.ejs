@@ -31,7 +31,7 @@
         aria-selected="<%= jobIndex === 0 ? 'true' : 'false' %>"
         title="<%= jobApp.tooltip || jobApp.label %>"
       >
-        <span class="company-student-job-tab__title"><%= jobApp.jobTitle || jobApp.label %></span>
+        <span class="company-student-job-tab__title"><i class="feather icon-briefcase" aria-hidden="true"></i><%= jobApp.jobTitle || jobApp.label %></span>
         <% if (jobApp.displayCompanyName) { %>
           <span class="company-student-job-tab__company"><%= jobApp.displayCompanyName %></span>
         <% } %>
@@ -59,9 +59,10 @@
                 <button type="button" class="dashboard-card-action dashboard-card-action--primary company-student-more-toggle" aria-label="Actions" aria-haspopup="menu" aria-expanded="false" aria-controls="<%= detailsId %>-actions"><i class="feather icon-grid" aria-hidden="true"></i></button>
                 <div class="company-student-more-menu" id="<%= detailsId %>-actions" role="menu" aria-label="Candidate actions" hidden>
                   <% if(studentCard.applicationId) { %><button type="button" class="company-lead-status-open" role="menuitem">Update status</button><% } %>
+                  <% if(studentCard.applicationId) { %><button type="button" class="company-lead-milestone-open" role="menuitem">Update milestone</button><% } %>
                   <% if(studentCard.hiringEditable) { %><button type="button" class="company-hiring-open" role="menuitem">Hiring status</button><% } %>
                   <button type="button" class="company-followup-open" data-followup-type="Call" role="menuitem">Call follow-up</button>
-                  <button type="button" class="company-followup-open" data-followup-type="Visit" role="menuitem">Visit follow-up</button>
+                  <button type="button" class="company-followup-open" data-followup-type="Visit" role="menuitem">Interview follow-up</button>
                 </div>
               </div>
               <% if(canCall) { %>
@@ -92,8 +93,10 @@
         <% if(showWhatsapp && whatsapp) { const waNumber = whatsapp.length === 10 ? '91' + whatsapp : whatsapp; %><a class="company-student-whatsapp" href="https://wa.me/<%= waNumber %>" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp candidate"><img src="<%= process.env.MIPIE_BACKEND_URL %>/public_assets/images/whatsappicon.png" alt="" width="20" height="20"></a><% } %>
       </div>
       <div class="company-student-contact"><i class="feather icon-mail" aria-hidden="true"></i><span><%= contactVisible ? student.email || 'Email not available' : needsUnmask ? 'Email locked' : 'Email not available' %></span></div>
-      <div class="company-student-meta"><span>Gender</span><strong><%= student.sex || 'Not specified' %></strong></div>
-      <div class="company-student-meta"><span>Qualification</span><strong><%= studentCard.qualification || (student.highestQualification && student.highestQualification.name) || 'Not specified' %></strong></div>
+      <div class="company-student-meta-row">
+        <div class="company-student-meta"><span>Gender</span><strong><%= student.sex || 'Not specified' %></strong></div>
+        <div class="company-student-meta"><span>Qualification</span><strong><%= studentCard.qualification || (student.highestQualification && student.highestQualification.name) || 'Not specified' %></strong></div>
+      </div>
       <div class="company-student-meta"><span>Experience</span><strong><%= student.totalExperience ? student.totalExperience + ' years' : 'Fresher' %></strong></div>
       <% if(studentCard.leadOwnerName) { %><div class="company-student-meta"><span>Lead owner</span><strong><%= studentCard.leadOwnerName %></strong></div><% } %>
       <% if(studentCard.branch) { %><div class="company-student-meta"><span>Stream</span><strong><%= studentCard.branch %></strong></div><% } %>
@@ -106,13 +109,13 @@
         <div class="company-student-kv"><span>Status</span><% if (canUpdateStatus) { %><button type="button" class="company-student-kv-pill company-lead-status-open" data-performance-status><%= performance.status || 'Not set' %></button><% } else { %><strong data-performance-status><%= performance.status || 'Not set' %></strong><% } %></div>
         <div class="company-student-kv"><span>AI status</span><strong data-performance-ai><%= performance.aiStatus || 'N/A' %></strong></div>
         <div class="company-student-kv"><span>Sub-status</span><% if (canUpdateStatus) { %><button type="button" class="company-student-kv-pill company-lead-status-open" data-performance-substatus><%= performance.subStatus || 'N/A' %></button><% } else { %><strong data-performance-substatus><%= performance.subStatus || 'N/A' %></strong><% } %></div>
-        <% if (performance.milestone) { %><div class="company-student-kv" data-performance-milestone-row><span>Milestone</span><strong data-performance-milestone><%= performance.milestone %></strong></div><% } else { %><div class="company-student-kv" data-performance-milestone-row hidden><span>Milestone</span><strong data-performance-milestone></strong></div><% } %>
         <% if (canUpdateStatus) { %><button type="button" class="company-student-panel-edit company-lead-status-open" title="Edit Performance" aria-label="Edit Performance"><i class="fas fa-edit" aria-hidden="true"></i></button><% } %>
       </section>
-      <section class="company-student-panel company-student-status">
-        <h3><i class="fas fa-award" aria-hidden="true"></i> Hiring stage</h3>
-        <% if (studentCard.hiringEditable && student._id) { %><button type="button" class="company-student-approval-edit company-hiring-open" title="Change hiring stage" aria-label="Change hiring stage" data-candidate-id="<%= student._id %>" data-hiring-status="<%= studentCard.hiringStatusValue || '' %>" data-hiring-job="<%= studentCard.hiringJob || '' %>" data-hiring-date="<%= studentCard.hiringDate || '' %>" data-hiring-person="<%= studentCard.hiringPerson || '' %>" data-hiring-comment="<%= studentCard.hiringComment || '' %>"><i class="fas fa-pen" aria-hidden="true"></i></button><% } %>
-        <% if (studentCard.hiringEditable && student._id) { %><button type="button" class="company-student-status-pill company-hiring-open" data-candidate-id="<%= student._id %>" data-hiring-status="<%= studentCard.hiringStatusValue || '' %>" data-hiring-job="<%= studentCard.hiringJob || '' %>" data-hiring-date="<%= studentCard.hiringDate || '' %>" data-hiring-person="<%= studentCard.hiringPerson || '' %>" data-hiring-comment="<%= studentCard.hiringComment || '' %>"><%= studentCard.stage || 'Not shortlisted' %></button><% } else { %><span class="company-student-status-pill"><%= studentCard.stage || 'Not shortlisted' %></span><% } %>
+      <section class="company-student-panel company-student-performance company-student-milestone" data-lead-milestone="<%= performance.milestoneId || '' %>" data-lead-submilestone="<%= performance.subMilestoneId || '' %>">
+        <h3><i class="fas fa-flag-checkered" aria-hidden="true"></i> Milestone</h3>
+        <div class="company-student-kv"><span>Milestone</span><% if (canUpdateStatus) { %><button type="button" class="company-student-kv-pill company-lead-milestone-open" data-card-milestone><%= performance.milestone || 'Not set' %></button><% } else { %><strong data-card-milestone><%= performance.milestone || 'Not set' %></strong><% } %></div>
+        <div class="company-student-kv"><span>Sub-milestone</span><% if (canUpdateStatus) { %><button type="button" class="company-student-kv-pill company-lead-milestone-open" data-card-submilestone><%= performance.subMilestone || 'N/A' %></button><% } else { %><strong data-card-submilestone><%= performance.subMilestone || 'N/A' %></strong><% } %></div>
+        <% if (canUpdateStatus) { %><button type="button" class="company-student-panel-edit company-lead-milestone-open" title="Edit Milestone" aria-label="Edit Milestone"><i class="fas fa-edit" aria-hidden="true"></i></button><% } %>
       </section>
     </div>
     <% ['Call', 'Visit'].forEach(function(followupType) {
@@ -122,7 +125,7 @@
        const upcoming = rows.filter(item => bucket(item) === 'planned').sort((a,b) => new Date(a.followupDate) - new Date(b.followupDate))[0];
     %>
     <section class="company-student-panel company-followup-panel <%= knownFollowups && !upcoming ? 'company-followup-panel--empty' : '' %>" data-followup-type="<%= followupType %>">
-      <h3><i class="fas fa-<%= followupType === 'Call' ? 'phone-alt' : 'user-check' %>" aria-hidden="true"></i><%= followupType === 'Call' ? 'Call follow-up' : 'Visit follow-up' %></h3>
+      <h3><i class="fas fa-<%= followupType === 'Call' ? 'phone-alt' : 'user-check' %>" aria-hidden="true"></i><%= followupType === 'Call' ? 'Call follow-up' : 'Interview follow-up' %></h3>
       <span class="company-followup-job" data-followup-job hidden></span>
       <div class="company-followup-stats">
         <% const statTag = studentCard.dashboardActions ? 'button' : 'div';
@@ -161,6 +164,7 @@
               <% if(studentCard.latitude != null && studentCard.longitude != null) { %><button type="button" role="menuitem" data-latitude="<%= studentCard.latitude %>" data-longitude="<%= studentCard.longitude %>" onclick="openMap(this.dataset.latitude,this.dataset.longitude)">Location</button><% } %>
               <% if(contactVisible && studentCard.resumeUrl) { %><a role="menuitem" href="<%= studentCard.resumeUrl %>" download>Download resume</a><% } %>
               <% if(studentCard.applicationId) { %><button type="button" class="company-lead-status-open" role="menuitem">Update status</button><% } %>
+              <% if(studentCard.applicationId) { %><button type="button" class="company-lead-milestone-open" role="menuitem">Update milestone</button><% } %>
               <% if(studentCard.dashboardActions && studentCard.hiringEditable && student._id) { %><button type="button" class="company-hiring-open" role="menuitem" aria-haspopup="dialog">Hiring status</button><% } %>
               <% if(showDashboardHistory) { %><button type="button" class="company-candidate-history-open" role="menuitem" aria-haspopup="dialog">View history</button><% } %>
             </div>

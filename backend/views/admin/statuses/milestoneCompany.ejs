@@ -1,0 +1,391 @@
+<% include ../partials/header %>
+<div class="content-header row d-xl-block d-lg-block d-md-none d-sm-none d-none">
+	<div class="content-header-left col-md-9 col-12 mb-2">
+		<div class="row breadcrumbs-top">
+			<div class="col-12">
+				<h3 class="content-header-title float-left mb-0">Lead Milestone Flow </h3>
+				<div class="breadcrumb-wrapper col-12">
+					<ol class="breadcrumb">
+						<li class="breadcrumb-item"><a href="<%= process.env.MIPIE_BACKEND_URL %>/admin">Home</a></li>
+						<li class="breadcrumb-item active">Lead Milestone Flow </li>
+					</ol>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+<div class="content-body">
+	<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 100%; margin: 0 auto; padding: 24px;">
+		<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 16px; flex-wrap: wrap;">
+			<div>
+				<h1 style="font-size: 24px; font-weight: 600; color: #333; margin: 0;">Lead Milestone Flow </h1>
+				<p style="margin: 8px 0 0; font-size: 13px; color: #6b7280;">Create a milestone, add sub-milestones under it, then attach the companies that should use it.</p>
+			</div>
+			<button type="button" onclick="openMilestoneModal(false, null)" style="display: flex; align-items: center; gap: 8px; background: #3b82f6; color: white; border: none; border-radius: 4px; padding: 10px 20px; font-weight: 500; cursor: pointer;">
+				<span style="font-size: 18px;">+</span> Add New Milestone
+			</button>
+		</div>
+
+		<div style="background: white; border: 1px solid #e5e7eb; border-radius: 8px; padding: 32px 16px; overflow-x: auto; white-space: nowrap;">
+			<div style="display: flex; align-items: flex-start; padding: 20px 16px; min-width: max-content;">
+				<% if (milestones && milestones.length) { %>
+					<% milestones.forEach((milestone, index) => { %>
+						<div style="display: flex; flex-direction: row; align-items: flex-start; min-width: 240px; margin: 0 4px;">
+							<div style="margin-top: 70px;">
+								<button type="button" onclick="handleMoveLeft(<%= index %>)" <%= index === 0 ? 'disabled' : '' %>
+									style="background: none; border: none; cursor: <%= index === 0 ? 'not-allowed' : 'pointer' %>; color: <%= index === 0 ? '#cbd5e0' : '#4299e1' %>; font-size: 14px;">← Move Left</button>
+							</div>
+							<div style="display: flex; flex-direction: column; align-items: center;">
+								<div style="width: 240px; min-height: 160px; border: 1px solid #e2e8f0; border-radius: 4px; background: white; display: flex; flex-direction: column;">
+									<div style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-weight: 500; color: #4a5568; display: flex; justify-content: space-between; align-items: center;">
+										<span>Position: <%= index + 1 %></span>
+										<div>
+											<button type="button" onclick="openMilestoneModal(true, <%= index %>)" style="background: none; border: none; cursor: pointer; color: #4299e1; margin-right: 8px;">✏️</button>
+											<button type="button" onclick="handleDeleteMilestone('<%= milestone._id %>')" style="background: none; border: none; cursor: pointer; color: #f56565;">🗑️</button>
+										</div>
+									</div>
+									<div style="text-align: center; font-weight: 500; margin-top: 12px; font-size: 16px; color: #333; white-space: normal; padding: 0 8px;"><%= milestone.title %></div>
+									<% if (milestone.description) { %><div style="text-align: center; font-size: 14px; color: #666; margin-top: 6px; white-space: normal; padding: 0 8px;"><%= milestone.description %></div><% } %>
+									<div style="text-align: center; margin-top: 10px; white-space: normal; padding: 0 8px;">
+										<button type="button" onclick="openCompaniesModal(<%= index %>)" style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer;">
+											Attach companies (<%= (milestone.companies || []).length %>)
+										</button>
+										<% if (milestone.companies && milestone.companies.length) { %>
+											<div style="margin-top: 6px; font-size: 12px; color: #475569;">
+												<%= milestone.companies.map(function(company) { return company.name || 'Untitled company'; }).join(', ') %>
+											</div>
+										<% } %>
+									</div>
+									<div style="text-align: center; margin-top: auto; padding: 8px; border-top: 1px solid #f0f0f0; cursor: pointer;" onclick="toggleSubmilestones('<%= milestone._id %>')">
+										<span id="submilestone-text-<%= milestone._id %>" style="color: #4299e1; font-size: 14px;">Hide Sub-milestone ▲</span>
+									</div>
+								</div>
+								<div id="submilestone-connector-<%= milestone._id %>" style="width: 3px; height: 15px; background-color: #cbd5e0;"></div>
+								<div id="submilestone-container-<%= milestone._id %>" style="width: 220px; border: 1px solid #e2e8f0; border-radius: 4px; background: #f9fafb; padding: 12px; white-space: normal;">
+									<div style="margin-bottom: 12px; font-weight: 500; color: #4a5568; font-size: 14px;">Sub-milestone</div>
+									<% if (milestone.submilestones && milestone.submilestones.length) { %>
+										<% milestone.submilestones.forEach((submilestone, subIndex) => { %>
+											<div style="padding: 10px; background: white; margin-bottom: 6px; border-radius: 4px; border: 1px solid #edf2f7;">
+												<div style="display: flex; justify-content: space-between; gap: 8px;">
+													<div>
+														<div style="font-weight: 500; font-size: 14px;"><%= submilestone.title %></div>
+														<% if (submilestone.description) { %><div style="font-size: 12px; color: #718096;"><%= submilestone.description %></div><% } %>
+													</div>
+													<div style="white-space: nowrap;">
+														<button type="button" onclick="openSubmilestoneModal(true, <%= index %>, <%= subIndex %>)" style="background:none;border:none;cursor:pointer;color:#4299e1;">✏️</button>
+														<button type="button" onclick="handleDeleteSubmilestone('<%= milestone._id %>', '<%= submilestone._id %>')" style="background:none;border:none;cursor:pointer;color:#f56565;">🗑️</button>
+													</div>
+												</div>
+											</div>
+										<% }); %>
+									<% } else { %>
+										<div style="text-align: center; color: #a0aec0; font-size: 13px; padding: 8px 0;">No sub-milestone available</div>
+									<% } %>
+									<button type="button" onclick="openSubmilestoneModal(false, <%= index %>, null)" style="display:flex;align-items:center;justify-content:center;width:100%;padding:8px;background:white;color:#4299e1;border:1px dashed #4299e1;border-radius:4px;font-size:13px;cursor:pointer;">+ Add New Sub-milestone</button>
+								</div>
+							</div>
+							<div style="margin-top: 70px;">
+								<button type="button" onclick="handleMoveRight(<%= index %>)" <%= index === milestones.length - 1 ? 'disabled' : '' %>
+									style="background: none; border: none; cursor: <%= index === milestones.length - 1 ? 'not-allowed' : 'pointer' %>; color: <%= index === milestones.length - 1 ? '#cbd5e0' : '#4299e1' %>; font-size: 14px;">→ Move Right</button>
+							</div>
+						</div>
+					<% }); %>
+				<% } else { %>
+					<div style="text-align: center; padding: 40px; color: #4a5568; white-space: normal;">
+						<p style="margin: 0 0 12px;">No milestones yet. Create one, then attach companies to it.</p>
+						<button type="button" onclick="openMilestoneModal(false, null)" style="background: #3b82f6; color: white; border: none; border-radius: 4px; padding: 10px 20px; font-weight: 500; cursor: pointer;">+ Add New Milestone</button>
+					</div>
+				<% } %>
+			</div>
+		</div>
+	</div>
+
+	<div id="milestoneModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);justify-content:center;align-items:center;z-index:100;">
+		<div style="background:white;padding:24px;border-radius:8px;width:420px;max-width:90%;">
+			<h3 id="milestoneModalTitle" style="margin:0 0 20px;font-size:18px;font-weight:600;"></h3>
+			<label style="display:block;margin-bottom:8px;font-weight:500;">Milestone Name</label>
+			<input type="text" id="milestoneTitle" style="width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:4px;margin-bottom:16px;">
+			<label style="display:block;margin-bottom:8px;font-weight:500;">Description</label>
+			<input type="text" id="milestoneDescription" style="width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:4px;margin-bottom:16px;">
+			<div style="display:flex;justify-content:flex-end;gap:12px;">
+				<button type="button" onclick="closeMilestoneModal()" style="padding:8px 16px;background:#f1f5f9;border:none;border-radius:4px;cursor:pointer;">Cancel</button>
+				<button type="button" onclick="saveMilestone()" style="padding:8px 16px;background:#3b82f6;color:white;border:none;border-radius:4px;cursor:pointer;">Save</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="companiesModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);justify-content:center;align-items:center;z-index:100;">
+		<div style="background:white;padding:24px;border-radius:8px;width:440px;max-width:90%;">
+			<h3 style="margin:0 0 8px;font-size:18px;font-weight:600;">Attach companies</h3>
+			<p id="companiesModalHint" style="margin:0 0 12px;font-size:13px;color:#4a5568;"></p>
+			<input type="text" id="companyFilter" placeholder="Search companies" oninput="filterCompanyChecks()" style="width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:4px;margin-bottom:8px;">
+			<div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+				<button type="button" onclick="toggleAllCompanies(true)" style="border:none;background:none;color:#2563eb;font-size:12px;font-weight:600;cursor:pointer;padding:0;">Select all</button>
+				<button type="button" onclick="toggleAllCompanies(false)" style="border:none;background:none;color:#2563eb;font-size:12px;font-weight:600;cursor:pointer;padding:0;">Clear</button>
+			</div>
+			<div id="companyChecklist" style="border:1px solid #e2e8f0;border-radius:6px;max-height:260px;overflow-y:auto;padding:8px 12px;margin-bottom:16px;"></div>
+			<div style="display:flex;justify-content:flex-end;gap:12px;">
+				<button type="button" onclick="closeCompaniesModal()" style="padding:8px 16px;background:#f1f5f9;border:none;border-radius:4px;cursor:pointer;">Cancel</button>
+				<button type="button" onclick="saveCompanies()" style="padding:8px 16px;background:#3b82f6;color:white;border:none;border-radius:4px;cursor:pointer;">Save</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="submilestoneModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);justify-content:center;align-items:center;z-index:100;">
+		<div style="background:white;padding:24px;border-radius:8px;width:420px;max-width:90%;">
+			<h3 id="submilestoneModalTitle" style="margin:0 0 20px;font-size:18px;font-weight:600;"></h3>
+			<label style="display:block;margin-bottom:8px;font-weight:500;">Sub-milestone Name</label>
+			<input type="text" id="submilestoneTitle" style="width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:4px;margin-bottom:16px;">
+			<label style="display:block;margin-bottom:8px;font-weight:500;">Description</label>
+			<input type="text" id="submilestoneDescription" style="width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:4px;margin-bottom:16px;">
+			<div style="display:flex;justify-content:flex-end;gap:12px;">
+				<button type="button" onclick="closeSubmilestoneModal()" style="padding:8px 16px;background:#f1f5f9;border:none;border-radius:4px;cursor:pointer;">Cancel</button>
+				<button type="button" onclick="saveSubmilestone()" style="padding:8px 16px;background:#3b82f6;color:white;border:none;border-radius:4px;cursor:pointer;">Save</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="deleteModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);justify-content:center;align-items:center;z-index:100;">
+		<div style="background:white;padding:24px;border-radius:8px;width:420px;max-width:90%;">
+			<h3 id="deleteModalTitle" style="margin:0 0 12px;font-size:18px;font-weight:600;color:#e53e3e;"></h3>
+			<p id="deleteModalMessage" style="margin-bottom:24px;font-size:14px;"></p>
+			<div style="display:flex;justify-content:flex-end;gap:12px;">
+				<button type="button" onclick="closeDeleteModal()" style="padding:8px 16px;background:#f1f5f9;border:none;border-radius:4px;cursor:pointer;">Cancel</button>
+				<button type="button" onclick="confirmDelete()" style="padding:8px 16px;background:#e53e3e;color:white;border:none;border-radius:4px;cursor:pointer;">Delete</button>
+			</div>
+		</div>
+	</div>
+
+	<script>
+		const backendUrl = '<%= process.env.MIPIE_BACKEND_URL %>';
+		let milestones = <%- JSON.stringify(milestones || []) %>;
+		const companies = <%- JSON.stringify((companies || []).map(function(company) { return { _id: String(company._id), name: company.name || 'Untitled company' }; })) %>;
+		let isEditMode = false;
+		let editingMilestoneIndex = null;
+		let editingSubmilestoneIndex = null;
+		let deletingMilestoneId = null;
+		let deletingSubmilestoneId = null;
+		let isDeletingSubmilestone = false;
+		let attachingMilestoneIndex = null;
+
+		function showModal(id) { document.getElementById(id).style.display = 'flex'; }
+		function hideModal(id) { document.getElementById(id).style.display = 'none'; }
+
+		async function request(url, options) {
+			const response = await fetch(url, Object.assign({
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/json' }
+			}, options || {}));
+			const data = await response.json().catch(() => ({}));
+			if (!response.ok || data.success === false) throw new Error(data.message || 'Request failed');
+			return data;
+		}
+
+		function openMilestoneModal(edit, index) {
+			isEditMode = edit;
+			editingMilestoneIndex = index;
+			if (edit && milestones[index]) {
+				document.getElementById('milestoneTitle').value = milestones[index].title || '';
+				document.getElementById('milestoneDescription').value = milestones[index].description || '';
+				document.getElementById('milestoneModalTitle').textContent = 'Edit Milestone';
+			} else {
+				document.getElementById('milestoneTitle').value = '';
+				document.getElementById('milestoneDescription').value = '';
+				document.getElementById('milestoneModalTitle').textContent = 'Add New Milestone';
+			}
+			showModal('milestoneModal');
+		}
+		function closeMilestoneModal() { hideModal('milestoneModal'); }
+
+		async function saveMilestone() {
+			const title = document.getElementById('milestoneTitle').value.trim();
+			const description = document.getElementById('milestoneDescription').value.trim();
+			if (!title) return alert('Please enter a milestone name');
+			try {
+				if (isEditMode && milestones[editingMilestoneIndex]) {
+					await request(backendUrl + '/admin/milestoneCompany/edit/' + milestones[editingMilestoneIndex]._id, {
+						method: 'PUT',
+						body: JSON.stringify({ title, description })
+					});
+				} else {
+					await request(backendUrl + '/admin/milestoneCompany/add', {
+						method: 'POST',
+						body: JSON.stringify({ title, description })
+					});
+				}
+				location.reload();
+			} catch (error) {
+				alert(error.message);
+			}
+		}
+
+		function openCompaniesModal(index) {
+			attachingMilestoneIndex = index;
+			const milestone = milestones[index];
+			const selected = new Set((milestone.companies || []).map((company) => String(company._id)));
+			document.getElementById('companiesModalHint').textContent = 'Choose the companies that should use "' + (milestone.title || 'this milestone') + '".';
+			document.getElementById('companyFilter').value = '';
+			const list = document.getElementById('companyChecklist');
+			list.innerHTML = '';
+			if (!companies.length) {
+				list.textContent = 'No companies found';
+			} else {
+				companies.forEach((company) => {
+					const label = document.createElement('label');
+					label.className = 'company-check';
+					label.setAttribute('data-name', company.name.toLowerCase());
+					label.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px;cursor:pointer;';
+					const input = document.createElement('input');
+					input.type = 'checkbox';
+					input.value = company._id;
+					input.checked = selected.has(company._id);
+					const span = document.createElement('span');
+					span.textContent = company.name;
+					label.appendChild(input);
+					label.appendChild(span);
+					list.appendChild(label);
+				});
+			}
+			showModal('companiesModal');
+		}
+		function closeCompaniesModal() { hideModal('companiesModal'); }
+
+		function filterCompanyChecks() {
+			const term = document.getElementById('companyFilter').value.toLowerCase().trim();
+			document.querySelectorAll('.company-check').forEach((row) => {
+				row.style.display = !term || (row.getAttribute('data-name') || '').includes(term) ? 'flex' : 'none';
+			});
+		}
+
+		function toggleAllCompanies(checked) {
+			document.querySelectorAll('.company-check').forEach((row) => {
+				if (row.style.display === 'none') return;
+				const input = row.querySelector('input');
+				if (input) input.checked = checked;
+			});
+		}
+
+		async function saveCompanies() {
+			const milestone = milestones[attachingMilestoneIndex];
+			if (!milestone) return;
+			const selected = Array.from(document.querySelectorAll('#companyChecklist input:checked')).map((input) => input.value);
+			try {
+				await request(backendUrl + '/admin/milestoneCompany/' + milestone._id + '/companies', {
+					method: 'PUT',
+					body: JSON.stringify({ companies: selected })
+				});
+				location.reload();
+			} catch (error) {
+				alert(error.message);
+			}
+		}
+
+		function openSubmilestoneModal(edit, milestoneIndex, submilestoneIndex) {
+			isEditMode = edit;
+			editingMilestoneIndex = milestoneIndex;
+			editingSubmilestoneIndex = submilestoneIndex;
+			if (edit && milestones[milestoneIndex] && milestones[milestoneIndex].submilestones[submilestoneIndex]) {
+				const sub = milestones[milestoneIndex].submilestones[submilestoneIndex];
+				document.getElementById('submilestoneTitle').value = sub.title || '';
+				document.getElementById('submilestoneDescription').value = sub.description || '';
+				document.getElementById('submilestoneModalTitle').textContent = 'Edit Sub-milestone';
+			} else {
+				document.getElementById('submilestoneTitle').value = '';
+				document.getElementById('submilestoneDescription').value = '';
+				document.getElementById('submilestoneModalTitle').textContent = 'Add New Sub-milestone';
+			}
+			showModal('submilestoneModal');
+		}
+		function closeSubmilestoneModal() { hideModal('submilestoneModal'); }
+
+		async function saveSubmilestone() {
+			const title = document.getElementById('submilestoneTitle').value.trim();
+			const description = document.getElementById('submilestoneDescription').value.trim();
+			if (!title) return alert('Please enter a sub-milestone name');
+			const milestone = milestones[editingMilestoneIndex];
+			if (!milestone) return alert('Invalid milestone');
+			try {
+				if (isEditMode && milestone.submilestones[editingSubmilestoneIndex]) {
+					await request(backendUrl + '/admin/milestoneCompany/' + milestone._id + '/submilestone/' + milestone.submilestones[editingSubmilestoneIndex]._id, {
+						method: 'PUT',
+						body: JSON.stringify({ title, description })
+					});
+				} else {
+					await request(backendUrl + '/admin/milestoneCompany/' + milestone._id + '/submilestone', {
+						method: 'POST',
+						body: JSON.stringify({ title, description })
+					});
+				}
+				location.reload();
+			} catch (error) {
+				alert(error.message);
+			}
+		}
+
+		function handleDeleteMilestone(milestoneId) {
+			deletingMilestoneId = milestoneId;
+			isDeletingSubmilestone = false;
+			document.getElementById('deleteModalTitle').textContent = 'Delete Milestone';
+			document.getElementById('deleteModalMessage').textContent = 'Delete this milestone, its sub-milestones, and its company attachments?';
+			showModal('deleteModal');
+		}
+		function handleDeleteSubmilestone(milestoneId, submilestoneId) {
+			deletingMilestoneId = milestoneId;
+			deletingSubmilestoneId = submilestoneId;
+			isDeletingSubmilestone = true;
+			document.getElementById('deleteModalTitle').textContent = 'Delete Sub-milestone';
+			document.getElementById('deleteModalMessage').textContent = 'Delete this sub-milestone?';
+			showModal('deleteModal');
+		}
+		function closeDeleteModal() { hideModal('deleteModal'); }
+
+		async function confirmDelete() {
+			try {
+				if (isDeletingSubmilestone) {
+					await request(backendUrl + '/admin/milestoneCompany/deleteSubMilestone/' + deletingMilestoneId + '/submilestone/' + deletingSubmilestoneId, { method: 'DELETE' });
+				} else {
+					await request(backendUrl + '/admin/milestoneCompany/delete/' + deletingMilestoneId, { method: 'DELETE' });
+				}
+				location.reload();
+			} catch (error) {
+				alert(error.message);
+			}
+		}
+
+		async function reorder(nextMilestones) {
+			await request(backendUrl + '/admin/milestoneCompany/reorder', {
+				method: 'PUT',
+				body: JSON.stringify({ milestoneOrder: nextMilestones.map((milestone) => ({ _id: milestone._id })) })
+			});
+			location.reload();
+		}
+		async function handleMoveLeft(index) {
+			if (index <= 0) return;
+			const next = milestones.slice();
+			const current = next[index];
+			next[index] = next[index - 1];
+			next[index - 1] = current;
+			try { await reorder(next); } catch (error) { alert(error.message); }
+		}
+		async function handleMoveRight(index) {
+			if (index >= milestones.length - 1) return;
+			const next = milestones.slice();
+			const current = next[index];
+			next[index] = next[index + 1];
+			next[index + 1] = current;
+			try { await reorder(next); } catch (error) { alert(error.message); }
+		}
+		function toggleSubmilestones(milestoneId) {
+			const connector = document.getElementById('submilestone-connector-' + milestoneId);
+			const container = document.getElementById('submilestone-container-' + milestoneId);
+			const text = document.getElementById('submilestone-text-' + milestoneId);
+			const hidden = container.style.display === 'none';
+			container.style.display = hidden ? 'block' : 'none';
+			connector.style.display = hidden ? 'block' : 'none';
+			text.textContent = hidden ? 'Hide Sub-milestone ▲' : 'Show Sub-milestone ▼';
+		}
+	</script>
+</div>
+<% include ../partials/footer %>
+</body>
+</html>

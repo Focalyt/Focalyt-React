@@ -24,7 +24,7 @@
   }
 
   async function openStatus(card) {
-    const panel = card.querySelector('.company-student-performance');
+    const panel = card.querySelector('.company-student-performance:not(.company-student-milestone)');
     if (!dialog) { dialog = el('dialog', 'company-followup-dialog'); document.body.appendChild(dialog); }
     dialog.replaceChildren();
     const header = el('div', 'company-followup-dialog-header');

@@ -7,6 +7,7 @@ const { ObjectId } = Schema.Types;
 const vacancySchema = new Schema(
   {
     _company: { type: ObjectId, ref: "Company" },
+    postedFrom: { type: String, enum: ["company", "college"], index: true },
     _qualification: { type: ObjectId, ref: "Qualification" },
     _courses: [{
       sectors: {

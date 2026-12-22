@@ -8,14 +8,14 @@
         <section class="corp-app-filter" aria-labelledby="recent-applications-heading">
           <form class="corp-app-filter__bar" id="corpAppFilters" method="GET" action="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">
             <input type="hidden" name="date" id="corpDate" value="<%= filters.date %>">
-            <input type="hidden" name="status" id="corpStatus" value="<%= filters.status %>">
+            <input type="hidden" name="milestone" id="corpMilestone" value="<%= filters.milestone %>">
+            <input type="hidden" name="followupType" id="corpFollowupType" value="<%= filters.followupType %>">
+            <input type="hidden" name="followupBucket" id="corpFollowupBucket" value="<%= filters.followupBucket %>">
+            <button type="submit" class="corp-app-filter__submit" tabindex="-1" aria-hidden="true">Search</button>
             <div class="corp-app-filter__lead">
               <div class="corp-app-filter__title-row">
                 <h2 id="recent-applications-heading"><i class="feather icon-file-text" aria-hidden="true"></i> Recent applications</h2>
-                <div class="corp-app-filter__title-actions">
-                  <button type="button" class="corp-bulk-open" id="corpBulkOpen">Add Bulk Candidates</button>
-                  <a class="corp-app-filter__viewall" href="<%= process.env.MIPIE_BACKEND_URL %>/company/interested-candidates">View all <i class="feather icon-chevron-right" aria-hidden="true"></i></a>
-                </div>
+                <a class="corp-app-filter__viewall" href="<%= process.env.MIPIE_BACKEND_URL %>/company/interested-candidates">View all <i class="feather icon-chevron-right" aria-hidden="true"></i></a>
               </div>
               <div class="corp-app-filter__pills">
                 <div class="corp-app-filter__presets" role="group" aria-label="Application date presets">
@@ -43,47 +43,106 @@
                     <button type="submit" class="corp-app-filter__apply" onclick="document.getElementById('corpDate').value='custom'">Apply</button>
                   </div>
                 </div>
-                <% if (filters.date || filters.qualification || filters.experience || filters.job || filters.status) { %>
+                <% const hasAnyFilter = Boolean(filters.search || filters.date || filters.qualification || filters.experience || filters.job || filters.sector || filters.status || filters.substatus || filters.milestone || filters.followupType || filters.createdFrom || filters.createdTo || filters.modifiedFrom || filters.modifiedTo || filters.nextFrom || filters.nextTo); %>
+                <% if (hasAnyFilter) { %>
                   <a class="corp-app-filter__pill corp-app-filter__pill--clear" href="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">Clear</a>
                 <% } %>
               </div>
             </div>
-            <% const hasFieldFilters = Boolean(filters.qualification || filters.experience || filters.job); %>
-            <button class="corp-app-filter__pill corp-app-filter__toggle" type="button" aria-controls="corpDashboardFields" aria-expanded="<%= hasFieldFilters %>">
-              <i class="feather icon-sliders" aria-hidden="true"></i> Filters <i class="feather icon-chevron-down" aria-hidden="true"></i>
-            </button>
-            <div class="corp-app-filter__dropdowns" id="corpDashboardFields">
-              <div class="corp-app-filter__item">
-                <label class="corp-app-filter__label" for="corpQualification"><i class="feather icon-award" aria-hidden="true"></i> Qualification</label>
-                <select id="corpQualification" name="qualification" aria-label="Qualification">
-                  <option value="">All</option>
-                  <% qualifications.forEach(function(item) { %>
-                    <option value="<%= item._id %>"<%= String(filters.qualification) === String(item._id) ? ' selected' : '' %>><%= item.name %></option>
-                  <% }); %>
-                </select>
-              </div>
-              <div class="corp-app-filter__item">
-                <label class="corp-app-filter__label" for="corpExperience"><i class="feather icon-briefcase" aria-hidden="true"></i> Experience</label>
-                <select id="corpExperience" name="experience" aria-label="Experience">
-                  <option value="">All</option>
-                  <% [['0', 'Fresher'], ['1', '1+ years'], ['3', '3+ years'], ['5', '5+ years']].forEach(function(item) { %>
-                    <option value="<%= item[0] %>"<%= filters.experience === item[0] ? ' selected' : '' %>><%= item[1] %></option>
-                  <% }); %>
-                </select>
-              </div>
-              <div class="corp-app-filter__item corp-app-filter__item--job">
-                <label class="corp-app-filter__label" for="corpActiveJob"><i class="feather icon-file-text" aria-hidden="true"></i> Jobs</label>
-                <select id="corpActiveJob" name="job" aria-label="Jobs">
-                  <option value="">All</option>
-                  <% jobs.forEach(function(job) { %>
-                    <option value="<%= job._id %>"<%= String(filters.job) === String(job._id) ? ' selected' : '' %>><%= job.label || job.title || 'Job requirement' %></option>
-                  <% }); %>
-                </select>
+            <% const modalFilterCount = [filters.qualification, filters.experience, filters.job, filters.sector, filters.status, filters.substatus, filters.createdFrom || filters.createdTo, filters.modifiedFrom || filters.modifiedTo, filters.nextFrom || filters.nextTo].filter(Boolean).length; %>
+            <div class="corp-app-filter__tools">
+              <label class="corp-app-filter__search">
+                <span class="sr-only">Search leads</span>
+                <i class="feather icon-search" aria-hidden="true"></i>
+                <input type="search" name="search" id="corpLeadSearch" value="<%= filters.search %>" placeholder="Search name or mobile" maxlength="80" autocomplete="off">
+              </label>
+              <button type="button" class="corp-app-filter__go" id="corpFilterOpen" aria-haspopup="dialog" aria-controls="corpFilterModal">
+                <i class="feather icon-filter" aria-hidden="true"></i> Filter<% if (modalFilterCount) { %> (<%= modalFilterCount %>)<% } %>
+              </button>
+            </div>
+            <div class="corp-filter-modal" id="corpFilterModal" hidden>
+              <div class="corp-filter-modal__backdrop" data-filter-close></div>
+              <div class="corp-filter-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="corpFilterTitle">
+                <div class="corp-filter-modal__head">
+                  <h3 id="corpFilterTitle">Filters</h3>
+                  <button type="button" class="close" data-filter-close aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="corp-filter-modal__body">
+                  <div class="corp-filter-modal__grid">
+                    <label>Experience
+                      <select name="experience" id="corpExperience">
+                        <option value="">All</option>
+                        <% [['0', 'Fresher'], ['1', '1+ years'], ['3', '3+ years'], ['5', '5+ years']].forEach(function(item) { %>
+                          <option value="<%= item[0] %>"<%= filters.experience === item[0] ? ' selected' : '' %>><%= item[1] %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Qualification
+                      <select name="qualification" id="corpQualification">
+                        <option value="">All</option>
+                        <% qualifications.forEach(function(item) { %>
+                          <option value="<%= item._id %>"<%= String(filters.qualification) === String(item._id) ? ' selected' : '' %>><%= item.name %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Active Job
+                      <select name="job" id="corpActiveJob">
+                        <option value="">All</option>
+                        <% jobs.forEach(function(job) { %>
+                          <option value="<%= job._id %>"<%= String(filters.job) === String(job._id) ? ' selected' : '' %>><%= job.label || job.title || 'Job requirement' %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Sector
+                      <select name="sector" id="corpSector">
+                        <option value="">All</option>
+                        <% (sectors || []).forEach(function(item) { %>
+                          <option value="<%= item._id %>"<%= String(filters.sector) === String(item._id) ? ' selected' : '' %>><%= item.name %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Status
+                      <select name="status" id="corpStatus">
+                        <option value="">All</option>
+                        <% (filterStatuses || []).forEach(function(item) { %>
+                          <option value="<%= item._id %>"<%= String(filters.status) === String(item._id) ? ' selected' : '' %>><%= item.title %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Sub status
+                      <select name="substatus" id="corpSubstatus">
+                        <option value="">All</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="corp-filter-modal__dates">
+                    <fieldset>
+                      <legend>Lead created</legend>
+                      <label>From<input type="date" name="createdFrom" value="<%= filters.createdFrom %>"></label>
+                      <label>To<input type="date" name="createdTo" value="<%= filters.createdTo %>"></label>
+                    </fieldset>
+                    <fieldset>
+                      <legend>Lead modified</legend>
+                      <label>From<input type="date" name="modifiedFrom" value="<%= filters.modifiedFrom %>"></label>
+                      <label>To<input type="date" name="modifiedTo" value="<%= filters.modifiedTo %>"></label>
+                    </fieldset>
+                    <fieldset>
+                      <legend>Next action date</legend>
+                      <label>From<input type="date" name="nextFrom" value="<%= filters.nextFrom %>"></label>
+                      <label>To<input type="date" name="nextTo" value="<%= filters.nextTo %>"></label>
+                    </fieldset>
+                  </div>
+                </div>
+                <div class="corp-filter-modal__foot">
+                  <a class="corp-filter-modal__clear" href="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">Clear</a>
+                  <button type="submit" class="corp-app-filter__go">Apply filters</button>
+                </div>
               </div>
             </div>
           </form>
+          <script type="application/json" id="corp-filter-statuses"><%- JSON.stringify(filterStatuses || []).replace(/</g, '\\u003c') %></script>
           <section class="corp-perf" aria-label="Performance">
-            <h2 class="corp-perf__label"><i class="feather icon-bar-chart-2" aria-hidden="true"></i> Performance</h2>
+            <h2 class="corp-perf__label">Performance</h2>
             <div class="corp-perf__chips">
               <button type="button" class="corp-perf__chip<%= filters.status ? '' : ' is-active' %>" data-status="" aria-pressed="<%= !filters.status %>">All (<%= performanceTotal || 0 %>)</button>
               <% (performanceChips || []).forEach(function(chip) { %>
@@ -95,6 +154,43 @@
               <% } %>
             </div>
           </section>
+          <section class="corp-perf" aria-label="Milestone">
+            <h2 class="corp-perf__label">Milestone</h2>
+            <div class="corp-perf__chips">
+              <button type="button" class="corp-perf__chip<%= filters.milestone ? '' : ' is-active' %>" data-milestone="" aria-pressed="<%= !filters.milestone %>">All (<%= milestoneTotal || 0 %>)</button>
+              <% (milestoneChips || []).forEach(function(chip) { %>
+                <% const chipTitle = String(chip.title || 'Milestone'); %>
+                <button type="button" class="corp-perf__chip<%= filters.milestone === chip._id ? ' is-active' : '' %>" data-milestone="<%= chip._id %>" aria-pressed="<%= filters.milestone === chip._id %>"><%= chipTitle %> (<%= chip.count || 0 %>)</button>
+              <% }); %>
+              <% if (!(milestoneChips || []).length) { %>
+                <span class="corp-perf__empty">No milestones yet. Ask admin to assign them.</span>
+              <% } %>
+            </div>
+          </section>
+          <div class="corp-followup-row">
+            <% [
+              { type: 'call', label: 'Followup Calling', icon: 'icon-phone', counts: (followupDashCounts && followupDashCounts.call) || {} },
+              { type: 'visit', label: 'Interview follow-up', icon: 'icon-user-check', counts: (followupDashCounts && followupDashCounts.visit) || {} }
+            ].forEach(function(group) { %>
+              <section class="corp-perf corp-followup" aria-label="<%= group.label %>">
+                <h2 class="corp-followup__label"><%= group.label %></h2>
+                <div class="corp-followup__cards">
+                  <% [
+                    ['done', 'Done'],
+                    ['planned', 'Planned'],
+                    ['missed', 'Missed']
+                  ].forEach(function(item) {
+                    const selected = filters.followupType === group.type && filters.followupBucket === item[0];
+                  %>
+                    <button type="button" class="corp-followup__card corp-followup__card--<%= group.type %> corp-followup__card--<%= item[0] %><%= selected ? ' is-active' : '' %>" data-followup-type="<%= group.type %>" data-followup-bucket="<%= item[0] %>" aria-pressed="<%= selected %>">
+                      <span><%= item[1] %></span>
+                      <strong><%= String(group.counts[item[0]] || 0).padStart(2, '0') %></strong>
+                    </button>
+                  <% }); %>
+                </div>
+              </section>
+            <% }); %>
+          </div>
           <script type="application/json" id="corp-hiring-options"><%- JSON.stringify({
             jobs: (jobs || []).map(function (job) { return { id: String(job._id), title: job.label || job.title || 'Job' }; }),
             people: (company.companyExecutives || []).map(function (person) { return { id: String(person._id), name: person.name || 'Executive' }; })
@@ -119,7 +215,6 @@
                 hiringPerson: application.hiringStatus?.concernedPerson || '',
                 hiringComment: application.hiringStatus?.comment || '',
                 performance: application.performance,
-                leadOwnerName: application.leadOwnerName || application.leadOwner?.name || application.assignedTo?.name || '',
                 companyName: application.companyName || application._job?.displayCompanyName || application._job?.title || 'Job unavailable',
                 companyNames: application.jobLabels || [],
                 jobApplications: application.jobApplications || [],
@@ -189,10 +284,77 @@
             var form = document.getElementById('corpAppFilters');
             var dateInput = document.getElementById('corpDate');
             var statusInput = document.getElementById('corpStatus');
-            document.querySelectorAll('.corp-perf__chip').forEach(function (button) {
+            var substatusInput = document.getElementById('corpSubstatus');
+            var milestoneInput = document.getElementById('corpMilestone');
+            var followupTypeInput = document.getElementById('corpFollowupType');
+            var followupBucketInput = document.getElementById('corpFollowupBucket');
+            var filterModal = document.getElementById('corpFilterModal');
+            var filterOpen = document.getElementById('corpFilterOpen');
+            var searchInput = document.getElementById('corpLeadSearch');
+            var filterStatuses = [];
+            try {
+              filterStatuses = JSON.parse(document.getElementById('corp-filter-statuses').textContent || '[]');
+            } catch (error) {
+              filterStatuses = [];
+            }
+            var selectedSubstatus = '<%= filters.substatus || "" %>';
+            function fillSubstatus(keepValue) {
+              var statusId = statusInput.value;
+              var current = keepValue ? (substatusInput.value || selectedSubstatus) : '';
+              substatusInput.innerHTML = '<option value="">All</option>';
+              var status = filterStatuses.find(function (item) { return String(item._id) === String(statusId); });
+              var list = status ? (status.substatuses || []) : filterStatuses.reduce(function (all, item) {
+                return all.concat(item.substatuses || []);
+              }, []);
+              var seen = {};
+              list.forEach(function (item) {
+                var key = String(item.title || '').trim().toLowerCase();
+                if (!item._id || seen[key]) return;
+                seen[key] = true;
+                var option = document.createElement('option');
+                option.value = item._id;
+                option.textContent = item.title || 'Sub status';
+                if (String(item._id) === String(current)) option.selected = true;
+                substatusInput.appendChild(option);
+              });
+              if (current && substatusInput.value !== current) substatusInput.value = '';
+            }
+            function setFilterModal(open) {
+              filterModal.hidden = !open;
+              document.body.classList.toggle('corp-filter-open', open);
+              if (open) {
+                fillSubstatus(true);
+                statusInput.focus();
+              }
+            }
+            fillSubstatus(true);
+            statusInput.addEventListener('change', function () { fillSubstatus(false); });
+            filterOpen.addEventListener('click', function () { setFilterModal(true); });
+            filterModal.querySelectorAll('[data-filter-close]').forEach(function (button) {
+              button.addEventListener('click', function () { setFilterModal(false); });
+            });
+            document.querySelectorAll('.corp-perf__chip[data-status]').forEach(function (button) {
               button.addEventListener('click', function () {
                 var next = button.getAttribute('data-status') || '';
                 statusInput.value = statusInput.value === next ? '' : next;
+                substatusInput.value = '';
+                form.submit();
+              });
+            });
+            document.querySelectorAll('.corp-perf__chip[data-milestone]').forEach(function (button) {
+              button.addEventListener('click', function () {
+                var next = button.getAttribute('data-milestone') || '';
+                milestoneInput.value = milestoneInput.value === next ? '' : next;
+                form.submit();
+              });
+            });
+            document.querySelectorAll('.corp-followup__card').forEach(function (button) {
+              button.addEventListener('click', function () {
+                var nextType = button.getAttribute('data-followup-type') || '';
+                var nextBucket = button.getAttribute('data-followup-bucket') || '';
+                var same = followupTypeInput.value === nextType && followupBucketInput.value === nextBucket;
+                followupTypeInput.value = same ? '' : nextType;
+                followupBucketInput.value = same ? '' : nextBucket;
                 form.submit();
               });
             });
@@ -207,25 +369,37 @@
                 form.submit();
               });
             });
-            form.querySelectorAll('select').forEach(function (select) {
-              select.addEventListener('change', function () { form.submit(); });
-            });
-            var fieldToggle = form.querySelector('.corp-app-filter__toggle');
-            fieldToggle.addEventListener('click', function () {
-              fieldToggle.setAttribute('aria-expanded', String(fieldToggle.getAttribute('aria-expanded') === 'false'));
-            });
             function setRangeOpen(open) {
               dropdown.hidden = !open;
               toggle.setAttribute('aria-expanded', String(open));
+              if (!open) return;
+              var rect = toggle.getBoundingClientRect();
+              dropdown.style.position = 'fixed';
+              dropdown.style.top = (rect.bottom + 6) + 'px';
+              dropdown.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 288)) + 'px';
             }
             toggle.addEventListener('click', function () { setRangeOpen(dropdown.hidden); });
             document.addEventListener('click', function (event) {
               if (!event.target.closest('.corp-app-filter__range')) setRangeOpen(false);
             });
+            window.addEventListener('resize', function () { if (!dropdown.hidden) setRangeOpen(true); });
+            document.querySelector('.corp-app-filter__pills')?.addEventListener('scroll', function () { setRangeOpen(false); });
             form.addEventListener('keydown', function (event) {
               if (event.key === 'Escape' && !dropdown.hidden) {
                 setRangeOpen(false);
                 toggle.focus();
+              }
+            });
+            searchInput.addEventListener('keydown', function (event) {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                form.submit();
+              }
+            });
+            document.addEventListener('keydown', function (event) {
+              if (event.key === 'Escape' && !filterModal.hidden) {
+                setFilterModal(false);
+                filterOpen.focus();
               }
             });
           })();
@@ -250,213 +424,5 @@
       </main>
     </div>
   </div>
-  <div class="corp-bulk-modal" id="corpBulkModal" hidden>
-    <div class="corp-bulk-dialog" role="dialog" aria-modal="true" aria-labelledby="corpBulkTitle">
-      <div class="corp-bulk-dialog__head">
-        <h3 id="corpBulkTitle">Add Bulk Candidates</h3>
-        <button type="button" class="corp-bulk-close" id="corpBulkClose" aria-label="Close">&times;</button>
-      </div>
-      <p class="corp-bulk-note">Imported candidates are added to the selected job with the chosen status and source.</p>
-      <div class="corp-bulk-grid">
-        <label>Select Job *
-          <select id="corpBulkJob"><option value="">Select Job</option></select>
-        </label>
-        <label>Highest Qualification *
-          <select id="corpBulkQualification"><option value="">Select Highest Qualification</option></select>
-        </label>
-        <label>Status *
-          <select id="corpBulkStatus"><option value="">Select Status</option></select>
-        </label>
-        <label>Sub Status *
-          <select id="corpBulkSubStatus"><option value="">Select status first</option></select>
-        </label>
-        <label>Source *
-          <select id="corpBulkSource"><option value="">Select Third Party Source</option></select>
-        </label>
-      </div>
-      <div class="corp-bulk-file">
-        <label for="corpBulkFile">Select File *</label>
-        <p class="corp-bulk-warning" id="corpBulkFileHint">Complete all required fields above before choosing a file.</p>
-        <input type="file" id="corpBulkFile" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" disabled>
-        <small id="corpBulkFileName" hidden></small>
-      </div>
-      <button type="button" class="corp-bulk-sample" id="corpBulkSample">Download Sample</button>
-      <div class="corp-bulk-message" id="corpBulkMessage" hidden></div>
-      <ul class="corp-bulk-errors" id="corpBulkErrors" hidden></ul>
-      <div class="corp-bulk-actions">
-        <button type="button" class="corp-bulk-submit" id="corpBulkSubmit">Upload Candidates</button>
-      </div>
-    </div>
-  </div>
-  <script>
-    (function () {
-      var backendUrl = '<%= process.env.MIPIE_BACKEND_URL %>';
-      var modal = document.getElementById('corpBulkModal');
-      var openBtn = document.getElementById('corpBulkOpen');
-      var closeBtn = document.getElementById('corpBulkClose');
-      var jobSelect = document.getElementById('corpBulkJob');
-      var qualificationSelect = document.getElementById('corpBulkQualification');
-      var statusSelect = document.getElementById('corpBulkStatus');
-      var subStatusSelect = document.getElementById('corpBulkSubStatus');
-      var sourceSelect = document.getElementById('corpBulkSource');
-      var fileInput = document.getElementById('corpBulkFile');
-      var fileHint = document.getElementById('corpBulkFileHint');
-      var fileName = document.getElementById('corpBulkFileName');
-      var messageBox = document.getElementById('corpBulkMessage');
-      var errorList = document.getElementById('corpBulkErrors');
-      var submitBtn = document.getElementById('corpBulkSubmit');
-      var options = { jobs: [], qualifications: [], statuses: [], sources: [] };
-      if (!modal || !openBtn) return;
-
-      function authHeaders() {
-        return { 'x-auth': localStorage.getItem('token') };
-      }
-      function fillSelect(select, items, placeholder, valueKey, labelKey) {
-        select.innerHTML = '';
-        var first = document.createElement('option');
-        first.value = '';
-        first.textContent = placeholder;
-        select.appendChild(first);
-        (items || []).forEach(function (item) {
-          var option = document.createElement('option');
-          option.value = item[valueKey];
-          option.textContent = item[labelKey];
-          select.appendChild(option);
-        });
-      }
-      function selectedStatus() {
-        return (options.statuses || []).find(function (item) { return String(item._id) === String(statusSelect.value); });
-      }
-      function isConfigComplete() {
-        var status = selectedStatus();
-        var needsSubStatus = status && (status.substatuses || []).length;
-        return Boolean(jobSelect.value && qualificationSelect.value && statusSelect.value && sourceSelect.value && (!needsSubStatus || subStatusSelect.value));
-      }
-      function syncFileState() {
-        var ready = isConfigComplete();
-        fileInput.disabled = !ready;
-        fileHint.hidden = ready;
-      }
-      function setMessage(text, ok) {
-        messageBox.hidden = !text;
-        messageBox.textContent = text || '';
-        messageBox.className = 'corp-bulk-message' + (ok ? ' is-success' : ' is-error');
-      }
-      function resetForm() {
-        jobSelect.value = '';
-        qualificationSelect.value = '';
-        statusSelect.value = '';
-        fillSelect(subStatusSelect, [], 'Select status first', '_id', 'title');
-        sourceSelect.value = '';
-        fileInput.value = '';
-        fileName.hidden = true;
-        fileName.textContent = '';
-        errorList.hidden = true;
-        errorList.innerHTML = '';
-        setMessage('', false);
-        syncFileState();
-      }
-      function openModal() {
-        modal.hidden = false;
-        document.body.classList.add('corp-bulk-open');
-        resetForm();
-        axios.get(backendUrl + '/company/candidates/bulk-upload-options', { headers: authHeaders() })
-          .then(function (response) {
-            options = response.data || {};
-            fillSelect(jobSelect, options.jobs, 'Select Job', '_id', 'title');
-            fillSelect(qualificationSelect, options.qualifications, 'Select Highest Qualification', '_id', 'name');
-            fillSelect(statusSelect, options.statuses, 'Select Status', '_id', 'title');
-            fillSelect(sourceSelect, options.sources, 'Select Third Party Source', '_id', 'name');
-            fillSelect(subStatusSelect, [], 'Select status first', '_id', 'title');
-            syncFileState();
-          })
-          .catch(function () {
-            setMessage('Unable to load bulk upload options.', false);
-          });
-      }
-      function closeModal() {
-        modal.hidden = true;
-        document.body.classList.remove('corp-bulk-open');
-      }
-
-      openBtn.addEventListener('click', openModal);
-      closeBtn.addEventListener('click', closeModal);
-      modal.addEventListener('click', function (event) {
-        if (event.target === modal) closeModal();
-      });
-      [jobSelect, qualificationSelect, sourceSelect, subStatusSelect].forEach(function (select) {
-        select.addEventListener('change', syncFileState);
-      });
-      statusSelect.addEventListener('change', function () {
-        var status = selectedStatus();
-        fillSelect(subStatusSelect, status ? status.substatuses : [], status && (status.substatuses || []).length ? 'Select Sub Status' : 'No sub status', '_id', 'title');
-        syncFileState();
-      });
-      fileInput.addEventListener('change', function () {
-        var file = fileInput.files && fileInput.files[0];
-        if (!file) {
-          fileName.hidden = true;
-          return;
-        }
-        var ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-        if (ext !== '.xlsx' && ext !== '.xls') {
-          fileInput.value = '';
-          setMessage('Please upload an Excel file (.xlsx or .xls)', false);
-          return;
-        }
-        fileName.hidden = false;
-        fileName.textContent = 'Selected: ' + file.name;
-        setMessage('', false);
-      });
-      document.getElementById('corpBulkSample').addEventListener('click', function () {
-        window.location.href = backendUrl + '/company/candidates/bulk-upload-sample';
-      });
-      submitBtn.addEventListener('click', function () {
-        if (!isConfigComplete()) {
-          setMessage('Please complete all required fields above.', false);
-          return;
-        }
-        var file = fileInput.files && fileInput.files[0];
-        if (!file) {
-          setMessage('Please select a file', false);
-          return;
-        }
-        var formData = new FormData();
-        formData.append('file', file);
-        formData.append('jobId', jobSelect.value);
-        formData.append('highestQualification', qualificationSelect.value);
-        formData.append('statusId', statusSelect.value);
-        formData.append('subStatusId', subStatusSelect.value);
-        formData.append('sourceId', sourceSelect.value);
-        submitBtn.disabled = true;
-        axios.post(backendUrl + '/company/candidates/import', formData, { headers: authHeaders() })
-          .then(function (response) {
-            var data = response.data && response.data.data ? response.data.data : {};
-            var inserted = data.inserted || 0;
-            var errorCount = data.errors || 0;
-            setMessage(inserted + ' candidates imported successfully' + (errorCount ? '. ' + errorCount + ' errors found.' : '.'), inserted > 0);
-            errorList.innerHTML = '';
-            (data.errorDetails || []).forEach(function (item) {
-              var li = document.createElement('li');
-              li.textContent = item;
-              errorList.appendChild(li);
-            });
-            errorList.hidden = !(data.errorDetails || []).length;
-            if (inserted > 0) {
-              window.setTimeout(function () { window.location.reload(); }, 1200);
-            }
-          })
-          .catch(function (error) {
-            var message = error.response && error.response.data && error.response.data.message
-              ? error.response.data.message
-              : 'Failed to import candidates';
-            setMessage(message, false);
-          })
-          .finally(function () {
-            submitBtn.disabled = false;
-          });
-      });
-    })();
-  </script>
   <% include ./partials/dashboard-history %>
   <% include ./partials/footer %>

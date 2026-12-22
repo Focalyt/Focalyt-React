@@ -33,6 +33,8 @@ const appliedJobsSchema = new Schema(
     department: { type: ObjectId, ref: "Vertical" },
     leadStatus: { type: ObjectId, ref: "Status", index: true },
     leadSubstatus: { type: ObjectId, index: true },
+    leadMilestone: { type: ObjectId, ref: "CompanyMilestone", index: true },
+    leadSubmilestone: { type: ObjectId, index: true },
     _milestone: {
       type: ObjectId,
       ref: "B2cMilestone",

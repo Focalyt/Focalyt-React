@@ -1,0 +1,104 @@
+<script>
+(function () {
+  if (!document.querySelector('.company-lead-milestone-open')) return;
+  const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
+  let milestones = null;
+  let dialog;
+
+  async function request(url, payload) {
+    const headers = { Accept: 'application/json' };
+    const token = localStorage.getItem('token');
+    if (token) headers['x-auth'] = token;
+    if (payload) headers['Content-Type'] = 'application/json';
+    const response = await fetch('<%= process.env.MIPIE_BACKEND_URL %>' + url, { method: payload ? 'POST' : 'GET', headers, credentials: 'same-origin', ...(payload ? { body: JSON.stringify(payload) } : {}) });
+    if (response.redirected || response.status === 401 || response.status === 403) throw new Error('Please sign in again to update milestone.');
+    if (!(response.headers.get('content-type') || '').includes('application/json')) throw new Error('Unable to update milestone. Please try again.');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || 'Unable to update milestone.');
+    return data;
+  }
+
+  async function openMilestone(card) {
+    const panel = card.querySelector('.company-student-milestone');
+    if (!dialog) { dialog = el('dialog', 'company-followup-dialog'); document.body.appendChild(dialog); }
+    dialog.replaceChildren();
+    const header = el('div', 'company-followup-dialog-header');
+    const heading = el('h2', '', 'Update milestone');
+    heading.id = 'company-milestone-heading';
+    dialog.setAttribute('aria-labelledby', heading.id);
+    const close = el('button', 'company-student-icon', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close');
+    close.addEventListener('click', () => dialog.close());
+    header.append(heading, close);
+    dialog.appendChild(header);
+    const content = el('div', 'company-followup-dialog-content');
+    dialog.appendChild(content);
+    const message = el('div', 'company-followup-message', 'Loading milestones…');
+    message.setAttribute('role', 'status');
+    content.appendChild(message);
+    dialog.showModal();
+    try { if (!milestones) milestones = (await request('/company/lead-milestones')).milestones || []; }
+    catch (error) { message.textContent = error.message; return; }
+    message.textContent = '';
+    if (!milestones.length) { message.textContent = 'No milestones assigned yet. Ask admin to assign milestones.'; return; }
+    const form = el('form', 'company-followup-form company-status-form');
+    const milestoneSelect = el('select', 'form-control');
+    milestoneSelect.appendChild(new Option('Select milestone', ''));
+    milestones.forEach((milestone) => milestoneSelect.appendChild(new Option(milestone.title, milestone._id)));
+    milestoneSelect.value = (panel && panel.dataset.leadMilestone) || '';
+    const milestoneLabel = el('label', '', 'Milestone');
+    milestoneLabel.appendChild(milestoneSelect);
+    const subSelect = el('select', 'form-control');
+    const subLabel = el('label', '', 'Sub-milestone');
+    subLabel.appendChild(subSelect);
+    const actions = el('div', 'company-followup-full');
+    actions.style.display = 'flex';
+    actions.style.justifyContent = 'flex-end';
+    actions.style.gap = '8px';
+    const cancel = el('button', 'company-followup-link', 'Close');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => dialog.close());
+    const submit = el('button', 'company-followup-submit', 'Update milestone');
+    submit.type = 'submit';
+    actions.append(cancel, submit);
+    form.append(milestoneLabel, subLabel, actions);
+    content.appendChild(form);
+
+    function fillSubmilestones() {
+      const milestone = milestones.find((item) => item._id === milestoneSelect.value);
+      const current = subSelect.value || (panel && panel.dataset.leadSubmilestone) || '';
+      subSelect.replaceChildren(new Option('Select sub-milestone', ''));
+      (milestone ? milestone.submilestones : []).forEach((item) => subSelect.appendChild(new Option(item.title, item._id)));
+      subSelect.value = (milestone && milestone.submilestones.some((item) => item._id === current)) ? current : '';
+    }
+    milestoneSelect.addEventListener('change', () => { subSelect.value = ''; fillSubmilestones(); });
+    fillSubmilestones();
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!milestoneSelect.value) { message.textContent = 'Please select a milestone.'; return; }
+      const chosen = milestones.find((item) => item._id === milestoneSelect.value);
+      if (chosen && chosen.submilestones.length && !subSelect.value) { message.textContent = 'Please select a sub-milestone.'; return; }
+      submit.disabled = true;
+      message.textContent = '';
+      try {
+        await request('/company/application/' + encodeURIComponent(card.dataset.applicationId) + '/lead-milestone', {
+          milestoneId: milestoneSelect.value,
+          subMilestoneId: subSelect.value,
+        });
+        window.location.reload();
+      } catch (error) {
+        message.textContent = error.message;
+        submit.disabled = false;
+      }
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('.company-lead-milestone-open');
+    if (!button) return;
+    const card = button.closest('.company-student-card');
+    if (card && card.dataset.applicationId) openMilestone(card);
+  });
+})();
+</script>

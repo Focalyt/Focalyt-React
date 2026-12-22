@@ -27,23 +27,25 @@
   };
 
   const applyPerformance = (card, performance = {}) => {
-    const panel = card.querySelector('.company-student-performance');
+    const panel = card.querySelector('.company-student-performance:not(.company-student-milestone)');
     if (!panel) return;
     panel.dataset.leadStatus = performance.statusId || '';
     panel.dataset.leadSubstatus = performance.subStatusId || '';
     const statusNode = panel.querySelector('[data-performance-status]');
     const aiNode = panel.querySelector('[data-performance-ai]');
     const subNode = panel.querySelector('[data-performance-substatus]');
-    const milestoneRow = panel.querySelector('[data-performance-milestone-row]');
-    const milestoneNode = panel.querySelector('[data-performance-milestone]');
     if (statusNode) statusNode.textContent = performance.status || 'Not set';
     if (aiNode) aiNode.textContent = performance.aiStatus || 'N/A';
     if (subNode) subNode.textContent = performance.subStatus || 'N/A';
-    if (milestoneRow && milestoneNode) {
-      const milestone = performance.milestone || '';
-      milestoneNode.textContent = milestone;
-      milestoneRow.hidden = !milestone;
+    const milestonePanel = card.querySelector('.company-student-milestone');
+    if (milestonePanel) {
+      milestonePanel.dataset.leadMilestone = performance.milestoneId || '';
+      milestonePanel.dataset.leadSubmilestone = performance.subMilestoneId || '';
     }
+    const milestoneNode = card.querySelector('[data-card-milestone]');
+    const submilestoneNode = card.querySelector('[data-card-submilestone]');
+    if (milestoneNode) milestoneNode.textContent = performance.milestone || 'Not set';
+    if (submilestoneNode) submilestoneNode.textContent = performance.subMilestone || 'N/A';
   };
 
   const applyFollowups = (card, jobApp) => {
