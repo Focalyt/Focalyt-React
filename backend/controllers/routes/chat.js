@@ -350,6 +350,7 @@ commonRoutes.post("/applyjob/:id", async (req, res) => {
 			if (defaultLead.leadSubstatus) data.leadSubstatus = defaultLead.leadSubstatus;
 			if (defaultMilestone.leadMilestone) data.leadMilestone = defaultMilestone.leadMilestone;
 			if (defaultMilestone.leadSubmilestone) data.leadSubmilestone = defaultMilestone.leadSubmilestone;
+			Object.assign(data, await require('../../helpers/jobRuleMatch').ensureLeadOwnerOnApply(vacancy));
 
 			const appliedData = await AppliedJobs.create(data);
 

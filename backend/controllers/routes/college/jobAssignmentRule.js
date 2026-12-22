@@ -4,7 +4,9 @@ const router = express.Router();
 const JobAssignmentRule = require('../../models/jobAssignmentRule');
 const Vacancy = require('../../models/vacancy');
 require('../../models/center');
-const { applyRuleScope } = require('../../../helpers/jobRuleMatch');
+const { applyRuleScope, collegeRuleFilter } = require('../../../helpers/jobRuleMatch');
+
+const collegeOnly = (extra = {}) => ({ ...collegeRuleFilter(), ...extra });
 const { isCollege } = require('../../../helpers/index');
 const { body, validationResult, param } = require('express-validator');
 
@@ -77,7 +79,7 @@ router.get('/', isCollege, async (req, res) => {
       sortOrder = 'desc'
     } = req.query;
 
-    const filter = {};
+    const filter = { ...collegeRuleFilter() };
 
     if (status && status !== 'All') {
       filter.status = status;
@@ -178,7 +180,7 @@ router.get('/:id([0-9a-fA-F]{24})', [
       });
     }
 
-    const rule = await populateRule(JobAssignmentRule.findById(req.params.id));
+    const rule = await populateRule(JobAssignmentRule.findOne(collegeOnly({ _id: req.params.id })));
 
     if (!rule) {
       return res.status(404).json({
@@ -235,9 +237,9 @@ router.post('/', [validateRule, isCollege], async (req, res) => {
       });
     }
 
-    const existingRule = await JobAssignmentRule.findOne({
+    const existingRule = await JobAssignmentRule.findOne(collegeOnly({
       ruleName: { $regex: new RegExp(`^${ruleName}$`, 'i') }
-    });
+    }));
 
     if (existingRule) {
       return res.status(400).json({
@@ -297,7 +299,7 @@ router.put('/:id', [
       status
     } = req.body;
 
-    const existingRule = await JobAssignmentRule.findById(req.params.id);
+    const existingRule = await JobAssignmentRule.findOne(collegeOnly({ _id: req.params.id }));
     if (!existingRule) {
       return res.status(404).json({
         status: false,
@@ -320,10 +322,10 @@ router.put('/:id', [
       });
     }
 
-    const duplicateRule = await JobAssignmentRule.findOne({
+    const duplicateRule = await JobAssignmentRule.findOne(collegeOnly({
       _id: { $ne: req.params.id },
       ruleName: { $regex: new RegExp(`^${ruleName}$`, 'i') }
-    });
+    }));
 
     if (duplicateRule) {
       return res.status(400).json({
@@ -332,8 +334,8 @@ router.put('/:id', [
       });
     }
 
-    const updatedRule = await populateRule(JobAssignmentRule.findByIdAndUpdate(
-      req.params.id,
+    const updatedRule = await populateRule(JobAssignmentRule.findOneAndUpdate(
+      collegeOnly({ _id: req.params.id }),
       {
         ruleName,
         jobCategory: normalizedCategory,
@@ -378,8 +380,8 @@ router.patch('/:id/status', [
 
     const { status } = req.body;
 
-    const updatedRule = await populateRule(JobAssignmentRule.findByIdAndUpdate(
-      req.params.id,
+    const updatedRule = await populateRule(JobAssignmentRule.findOneAndUpdate(
+      collegeOnly({ _id: req.params.id }),
       {
         status,
         modifiedBy: getActorId(req)
@@ -424,7 +426,7 @@ router.delete('/:id', [
       });
     }
 
-    const deletedRule = await JobAssignmentRule.findByIdAndDelete(req.params.id);
+    const deletedRule = await JobAssignmentRule.findOneAndDelete(collegeOnly({ _id: req.params.id }));
 
     if (!deletedRule) {
       return res.status(404).json({

@@ -1,0 +1,709 @@
+<% include ./partials/header %>
+<body class="vertical-layout vertical-menu-modern 2-columns navbar-floating footer-static" data-open="click" data-menu="vertical-menu-modern" data-col="2-columns">
+  <% include ./partials/navbar %>
+  <% include ./partials/leftpane %>
+  <div class="app-content content">
+    <div class="content-wrapper">
+      <main class="content-body">
+        <div class="recruiter-head d-flex justify-content-between align-items-start flex-wrap">
+          <div>
+            <div class="recruiter-eyebrow">COMPANY SETTINGS</div>
+            <h1>Job Assignment Rules</h1>
+          </div>
+          <% if (canManage) { %>
+            <button type="button" class="btn btn-primary" data-toggle="modal" data-target="#jobRuleModal" id="openCreateRule">+ Add Rule</button>
+          <% } %>
+        </div>
+
+        <% if (notice) { %><div class="alert alert-success"><%= notice %></div><% } %>
+        <% if (error) { %><div class="alert alert-danger"><%= error %></div><% } %>
+
+        <section class="card recruiter-panel">
+          <div class="recruiter-bar">
+            <h2>Rules</h2>
+            <span class="recruiter-muted"><%= rules.length %></span>
+          </div>
+          <% if (!rules.length) { %>
+            <p class="recruiter-muted mb-0">No job assignment rules yet.</p>
+          <% } else { %>
+            <div class="table-responsive">
+              <table class="table table-hover mb-0">
+                <thead>
+                  <tr>
+                    <th>Rule</th>
+                    <th>Job category</th>
+                    <th>Job name</th>
+                    <th>HR</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% rules.forEach(function(rule) { %>
+                    <tr>
+                      <td>
+                        <strong><%= rule.ruleName %></strong>
+                        <div class="recruiter-muted small"><%= rule.createdAt ? moment(rule.createdAt).format('DD/MM/YYYY') : '' %></div>
+                      </td>
+                      <td>
+                        <% if (rule.jobCategory?.type === 'any') { %>
+                          Any job category
+                        <% } else { %>
+                          <%= (rule.jobCategory?.values || []).map(function(item) { return item.name || item; }).join(', ') || '-' %>
+                        <% } %>
+                      </td>
+                      <td>
+                        <% if (!rule.jobName?.type || rule.jobName.type === 'any') { %>
+                          Any job name
+                        <% } else { %>
+                          <%= (rule.jobName?.values || []).map(function(item) { return item.title || item.name || item; }).join(', ') || '-' %>
+                        <% } %>
+                      </td>
+                      <td><%= (rule.assignedHrs || []).map(function(hr) { return hr.name || hr; }).join(', ') || '-' %></td>
+                      <td>
+                        <% if (canManage) { %>
+                          <form method="POST" action="<%= process.env.MIPIE_BACKEND_URL %>/company/jobAssignmentRule/<%= rule._id %>/status">
+                            <input type="hidden" name="status" value="<%= rule.status === 'Active' ? 'Inactive' : 'Active' %>">
+                            <button class="btn btn-sm <%= rule.status === 'Active' ? 'btn-success' : 'btn-secondary' %>" type="submit"><%= rule.status %></button>
+                          </form>
+                        <% } else { %>
+                          <%= rule.status %>
+                        <% } %>
+                      </td>
+                      <td>
+                        <% if (canManage) { %>
+                          <button
+                            type="button"
+                            class="btn btn-sm btn-outline-primary"
+                            data-edit-rule
+                            data-id="<%= rule._id %>"
+                            data-name="<%= rule.ruleName %>"
+                            data-category-type="<%= rule.jobCategory?.type || 'includes' %>"
+                            data-category-ids="<%= (rule.jobCategory?.values || []).map(function(item) { return item._id || item; }).join(',') %>"
+                            data-job-type="<%= rule.jobName?.type || 'any' %>"
+                            data-job-ids="<%= (rule.jobName?.values || []).map(function(item) { return item._id || item; }).join(',') %>"
+                            data-hr-ids="<%= (rule.assignedHrs || []).map(function(hr) { return hr._id || hr; }).join(',') %>"
+                          >Edit</button>
+                          <form method="POST" action="<%= process.env.MIPIE_BACKEND_URL %>/company/jobAssignmentRule/<%= rule._id %>/delete" style="display:inline" onsubmit="return confirm('Delete this rule?')">
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                          </form>
+                        <% } %>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <% if (canManage) { %>
+  <style>
+    #jobRuleModal.modal {
+      overflow-x: hidden;
+      overflow-y: auto !important;
+    }
+    #jobRuleModal .modal-dialog {
+      max-width: 640px;
+      margin: 16px auto;
+      max-height: calc(100vh - 32px);
+    }
+    #jobRuleModal .modal-content {
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 32px);
+      text-align: left !important;
+      overflow: hidden !important;
+      border: 0;
+      border-radius: 16px;
+      box-shadow: 0 24px 60px #2b145433;
+    }
+    #jobRuleModal .modal-content > form {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      max-height: calc(100vh - 32px);
+      overflow: hidden;
+    }
+    #jobRuleModal .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #fff !important;
+      border-bottom: 1px solid #eee8f7;
+      padding: 16px 22px;
+      text-align: left;
+      flex: 0 0 auto;
+    }
+    #jobRuleModal .modal-title {
+      margin: 0;
+      color: #20163d;
+      font-size: 18px;
+      font-weight: 700;
+      text-align: left;
+    }
+    #jobRuleModal .modal-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 16px 22px 8px;
+      text-align: left !important;
+      overflow-x: hidden;
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+    #jobRuleModal .modal-footer {
+      display: flex;
+      justify-content: flex-end !important;
+      gap: 10px;
+      flex: 0 0 auto;
+      border-top: 1px solid #eee8f7;
+      padding: 12px 22px 16px;
+      background: #fff;
+    }
+    #jobRuleModal .jr-field { margin: 0 0 14px; text-align: left; }
+    #jobRuleModal .jr-field__label,
+    #jobRuleModal label.jr-field__label {
+      display: block;
+      margin: 0 0 8px;
+      color: #2b2144;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: left !important;
+      text-transform: none;
+    }
+    #jobRuleModal .jr-field__hint {
+      display: block;
+      margin-top: 8px;
+      color: #6b6280;
+      font-size: 12px;
+      text-align: left;
+    }
+    #jobRuleModal .jr-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 12px;
+      border: 1px solid #e4dcf2 !important;
+      border-radius: 10px;
+      background: #fff !important;
+      color: #20163d;
+      font-size: 14px;
+      text-align: left;
+    }
+    #jobRuleModal .jr-input:focus {
+      border-color: #6b20bd !important;
+      box-shadow: 0 0 0 3px #6b20bd1a;
+      outline: none;
+    }
+    #jobRuleModal .jr-radios {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-start;
+    }
+    #jobRuleModal .jr-radio {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      padding: 8px 12px;
+      border: 1px solid #e4dcf2;
+      border-radius: 999px;
+      background: #faf8fd;
+      color: #2b2144;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left !important;
+      text-transform: none;
+      cursor: pointer;
+    }
+    #jobRuleModal .jr-radio input { margin: 0; accent-color: #6b20bd; }
+    #jobRuleModal .jr-radio:has(input:checked) {
+      border-color: #6b20bd;
+      background: #f3e9fc;
+      color: #481294;
+    }
+    #jobRuleModal .jr-and {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 2px 0 18px;
+      color: #8a7aa3;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    #jobRuleModal .jr-and::before,
+    #jobRuleModal .jr-and::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: #eee8f7;
+    }
+    #jobRuleModal .jr-picker { margin-top: 10px; text-align: left; }
+    #jobRuleModal .jr-picker[hidden] { display: none !important; }
+    #jobRuleModal .jr-picker__toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1px solid #e4dcf2;
+      border-radius: 10px;
+      background: #fff;
+      color: #6b6280;
+      font-size: 14px;
+      text-align: left;
+      cursor: pointer;
+    }
+    #jobRuleModal .jr-picker.is-open .jr-picker__toggle,
+    #jobRuleModal .jr-picker__toggle:focus {
+      border-color: #6b20bd;
+      box-shadow: 0 0 0 3px #6b20bd1a;
+      outline: none;
+    }
+    #jobRuleModal .jr-picker__toggle strong {
+      color: #20163d;
+      font-weight: 600;
+    }
+    #jobRuleModal .jr-picker__caret { color: #6b20bd; font-size: 12px; }
+    #jobRuleModal .jr-picker__panel {
+      margin-top: 8px;
+      border: 1px solid #e4dcf2;
+      border-radius: 12px;
+      background: #fff;
+      overflow: hidden;
+    }
+    #jobRuleModal .jr-picker__search {
+      width: 100%;
+      min-height: 40px;
+      padding: 8px 12px;
+      border: 0 !important;
+      border-bottom: 1px solid #eee8f7 !important;
+      border-radius: 0;
+      background: #faf8fd !important;
+      text-align: left;
+    }
+    #jobRuleModal .jr-picker__list {
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    #jobRuleModal .jr-picker__option {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      margin: 0;
+      padding: 9px 12px;
+      border: 0;
+      background: transparent;
+      color: #20163d;
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left !important;
+      text-transform: none;
+      cursor: pointer;
+    }
+    #jobRuleModal .jr-picker__option:hover,
+    #jobRuleModal .jr-picker__option.is-selected { background: #f6f0fc; }
+    #jobRuleModal .jr-picker__option input { margin: 0; accent-color: #6b20bd; }
+    #jobRuleModal .jr-picker__empty {
+      padding: 14px 12px;
+      color: #6b6280;
+      font-size: 13px;
+      text-align: left;
+    }
+    #jobRuleModal .jr-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    #jobRuleModal .jr-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px 4px 10px;
+      border-radius: 999px;
+      background: #f3e9fc;
+      color: #481294;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    #jobRuleModal .jr-chip button {
+      border: 0;
+      background: transparent;
+      color: #6b20bd;
+      font-size: 14px;
+      line-height: 1;
+      padding: 0;
+      cursor: pointer;
+    }
+    #jobRuleModal .jr-native { display: none !important; }
+    #jobRuleModal .jr-error {
+      display: none;
+      margin: 0 0 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #fdecef;
+      color: #b4233c;
+      font-size: 13px;
+      text-align: left;
+    }
+    #jobRuleModal .jr-error.is-visible { display: block; }
+    #jobRuleModal .btn-secondary {
+      background: #fff !important;
+      border: 1px solid #e4dcf2 !important;
+      color: #2b2144 !important;
+    }
+    @media (max-width: 575px) {
+      #jobRuleModal .modal-dialog { margin: 10px; }
+      #jobRuleModal .jr-radios { flex-direction: column; }
+    }
+  </style>
+  <div class="modal fade" id="jobRuleModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable" role="document">
+      <div class="modal-content">
+        <form method="POST" id="jobRuleForm" action="<%= process.env.MIPIE_BACKEND_URL %>/company/jobAssignmentRule">
+          <div class="modal-header">
+            <h4 class="modal-title mb-0" id="jobRuleModalTitle">Add Job Assignment Rule</h4>
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+          </div>
+          <div class="modal-body">
+            <div class="jr-error" id="jobRuleError" role="alert"></div>
+
+            <div class="jr-field">
+              <label class="jr-field__label" for="ruleName">Rule name</label>
+              <input class="jr-input" name="ruleName" id="ruleName" required maxlength="100" placeholder="Enter rule name">
+            </div>
+
+            <div class="jr-field">
+              <div class="jr-field__label">When job category</div>
+              <div class="jr-radios">
+                <label class="jr-radio"><input type="radio" name="jobCategoryType" value="includes"> Includes</label>
+                <label class="jr-radio"><input type="radio" name="jobCategoryType" value="any" checked> Any job category</label>
+              </div>
+              <select class="jr-native" name="jobCategory" id="jobCategory" multiple>
+                <% categories.forEach(function(category) { %>
+                  <option value="<%= category._id %>"><%= category.name %></option>
+                <% }) %>
+              </select>
+              <div class="jr-picker" id="categoryPicker" data-select="jobCategory" data-placeholder="Select job category" hidden>
+                <button type="button" class="jr-picker__toggle" aria-expanded="false">
+                  <span class="jr-picker__value">Select job category</span>
+                  <span class="jr-picker__caret">▾</span>
+                </button>
+                <div class="jr-chips" hidden></div>
+                <div class="jr-picker__panel" hidden>
+                  <input type="text" class="jr-picker__search" placeholder="Search category" autocomplete="off">
+                  <div class="jr-picker__list"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="jr-and">AND</div>
+
+            <div class="jr-field">
+              <div class="jr-field__label">When job name</div>
+              <div class="jr-radios">
+                <label class="jr-radio"><input type="radio" name="jobNameType" value="includes"> Includes</label>
+                <label class="jr-radio"><input type="radio" name="jobNameType" value="any" checked> Any job name</label>
+              </div>
+              <select class="jr-native" name="jobName" id="jobName" multiple>
+                <% jobs.forEach(function(job) { %>
+                  <option value="<%= job._id %>" data-category="<%= job._jobCategory || '' %>"><%= job.title %></option>
+                <% }) %>
+              </select>
+              <div class="jr-picker" id="jobPicker" data-select="jobName" data-placeholder="Select job name" hidden>
+                <button type="button" class="jr-picker__toggle" aria-expanded="false">
+                  <span class="jr-picker__value">Select job name</span>
+                  <span class="jr-picker__caret">▾</span>
+                </button>
+                <div class="jr-chips" hidden></div>
+                <div class="jr-picker__panel" hidden>
+                  <input type="text" class="jr-picker__search" placeholder="Search job name" autocomplete="off">
+                  <div class="jr-picker__list"></div>
+                </div>
+              </div>
+              <small class="jr-field__hint">Only jobs posted by this company are listed.</small>
+            </div>
+
+            <div class="jr-field mb-0">
+              <div class="jr-field__label">Then assigned HR will be</div>
+              <select class="jr-native" name="assignedHrs" id="assignedHrs" multiple>
+                <% hrs.forEach(function(hr) { %>
+                  <option value="<%= hr._id %>"><%= hr.name %></option>
+                <% }) %>
+              </select>
+              <div class="jr-picker" id="hrPicker" data-select="assignedHrs" data-placeholder="Select HR">
+                <button type="button" class="jr-picker__toggle" aria-expanded="false">
+                  <span class="jr-picker__value">Select HR</span>
+                  <span class="jr-picker__caret">▾</span>
+                </button>
+                <div class="jr-chips" hidden></div>
+                <div class="jr-picker__panel" hidden>
+                  <input type="text" class="jr-picker__search" placeholder="Search HR" autocomplete="off">
+                  <div class="jr-picker__list"></div>
+                </div>
+              </div>
+              <small class="jr-field__hint">If multiple HRs are selected, jobs are assigned round robin.</small>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="jobRuleSubmit">Add Rule</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var form = document.getElementById('jobRuleForm');
+      var title = document.getElementById('jobRuleModalTitle');
+      var submit = document.getElementById('jobRuleSubmit');
+      var errorBox = document.getElementById('jobRuleError');
+      var categorySelect = document.getElementById('jobCategory');
+      var jobSelect = document.getElementById('jobName');
+      var hrSelect = document.getElementById('assignedHrs');
+      var categoryPicker = document.getElementById('categoryPicker');
+      var jobPicker = document.getElementById('jobPicker');
+      var hrPicker = document.getElementById('hrPicker');
+      var createAction = form.getAttribute('action');
+
+      function selectedValues(select) {
+        return Array.prototype.map.call(select.selectedOptions, function (option) { return option.value; });
+      }
+
+      function setSelected(select, ids) {
+        var wanted = {};
+        (ids || []).forEach(function (id) { wanted[String(id)] = true; });
+        Array.prototype.forEach.call(select.options, function (option) {
+          option.selected = Boolean(wanted[option.value]);
+        });
+      }
+
+      function currentType(name) {
+        var checked = form.querySelector('input[name="' + name + '"]:checked');
+        return checked ? checked.value : '';
+      }
+
+      function optionLabel(option) {
+        return (option.textContent || '').trim();
+      }
+
+      function closePicker(picker) {
+        picker.classList.remove('is-open');
+        picker.querySelector('.jr-picker__toggle').setAttribute('aria-expanded', 'false');
+        picker.querySelector('.jr-picker__panel').hidden = true;
+      }
+
+      function closeAllPickers(except) {
+        [categoryPicker, jobPicker, hrPicker].forEach(function (picker) {
+          if (picker !== except) closePicker(picker);
+        });
+      }
+
+      function renderPicker(picker) {
+        var select = document.getElementById(picker.getAttribute('data-select'));
+        var placeholder = picker.getAttribute('data-placeholder');
+        var valueEl = picker.querySelector('.jr-picker__value');
+        var chipsEl = picker.querySelector('.jr-chips');
+        var listEl = picker.querySelector('.jr-picker__list');
+        var search = (picker.querySelector('.jr-picker__search').value || '').trim().toLowerCase();
+        var selected = [];
+        var visibleCount = 0;
+
+        listEl.innerHTML = '';
+        chipsEl.innerHTML = '';
+
+        Array.prototype.forEach.call(select.options, function (option) {
+          if (option.hidden) return;
+          var label = optionLabel(option);
+          if (search && label.toLowerCase().indexOf(search) < 0) return;
+          visibleCount += 1;
+          var row = document.createElement('label');
+          row.className = 'jr-picker__option' + (option.selected ? ' is-selected' : '');
+          var checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = option.selected;
+          checkbox.addEventListener('change', function () {
+            option.selected = checkbox.checked;
+            if (select === categorySelect) filterJobs();
+            else renderPicker(picker);
+          });
+          var text = document.createElement('span');
+          text.textContent = label;
+          row.appendChild(checkbox);
+          row.appendChild(text);
+          listEl.appendChild(row);
+          if (option.selected) selected.push({ value: option.value, label: label });
+        });
+
+        if (!visibleCount) {
+          var empty = document.createElement('div');
+          empty.className = 'jr-picker__empty';
+          empty.textContent = search ? 'No matching options' : 'No options available';
+          listEl.appendChild(empty);
+        }
+
+        selected.forEach(function (item) {
+          var chip = document.createElement('span');
+          chip.className = 'jr-chip';
+          chip.appendChild(document.createTextNode(item.label));
+          var remove = document.createElement('button');
+          remove.type = 'button';
+          remove.setAttribute('aria-label', 'Remove ' + item.label);
+          remove.textContent = '×';
+          remove.addEventListener('click', function () {
+            Array.prototype.forEach.call(select.options, function (option) {
+              if (option.value === item.value) option.selected = false;
+            });
+            if (select === categorySelect) filterJobs();
+            else renderPicker(picker);
+          });
+          chip.appendChild(remove);
+          chipsEl.appendChild(chip);
+        });
+
+        chipsEl.hidden = !selected.length;
+        if (!selected.length) {
+          valueEl.textContent = placeholder;
+        } else {
+          valueEl.innerHTML = '<strong></strong>';
+          valueEl.querySelector('strong').textContent = selected.length === 1
+            ? selected[0].label
+            : selected.length + ' selected';
+        }
+      }
+
+      function bindPicker(picker) {
+        var toggle = picker.querySelector('.jr-picker__toggle');
+        var panel = picker.querySelector('.jr-picker__panel');
+        var search = picker.querySelector('.jr-picker__search');
+        toggle.addEventListener('click', function () {
+          var open = panel.hidden;
+          closeAllPickers(picker);
+          panel.hidden = !open;
+          picker.classList.toggle('is-open', open);
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+          if (open) {
+            renderPicker(picker);
+            search.focus();
+          }
+        });
+        search.addEventListener('input', function () { renderPicker(picker); });
+        search.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') event.preventDefault();
+        });
+      }
+
+      function showError(message) {
+        errorBox.textContent = message || '';
+        errorBox.classList.toggle('is-visible', Boolean(message));
+      }
+
+      function filterJobs() {
+        var categoryType = currentType('jobCategoryType');
+        var jobType = currentType('jobNameType');
+        var selectedCategories = selectedValues(categorySelect);
+        Array.prototype.forEach.call(jobSelect.options, function (option) {
+          var categoryId = option.getAttribute('data-category') || '';
+          var visible = categoryType === 'any' || selectedCategories.indexOf(categoryId) >= 0;
+          option.hidden = !visible;
+          if (!visible) option.selected = false;
+        });
+        categorySelect.disabled = categoryType === 'any';
+        jobSelect.disabled = jobType === 'any';
+        categoryPicker.hidden = categoryType !== 'includes';
+        jobPicker.hidden = jobType !== 'includes';
+        if (categoryType !== 'includes') closePicker(categoryPicker);
+        if (jobType !== 'includes') closePicker(jobPicker);
+        renderPicker(categoryPicker);
+        renderPicker(jobPicker);
+        renderPicker(hrPicker);
+      }
+
+      function resetForm() {
+        form.setAttribute('action', createAction);
+        title.textContent = 'Add Job Assignment Rule';
+        submit.textContent = 'Add Rule';
+        form.reset();
+        showError('');
+        closeAllPickers();
+        categoryPicker.querySelector('.jr-picker__search').value = '';
+        jobPicker.querySelector('.jr-picker__search').value = '';
+        hrPicker.querySelector('.jr-picker__search').value = '';
+        filterJobs();
+      }
+
+      bindPicker(categoryPicker);
+      bindPicker(jobPicker);
+      bindPicker(hrPicker);
+
+      form.querySelectorAll('input[name="jobCategoryType"], input[name="jobNameType"]').forEach(function (input) {
+        input.addEventListener('change', filterJobs);
+      });
+
+      form.addEventListener('submit', function (event) {
+        var ruleName = (document.getElementById('ruleName').value || '').trim();
+        if (!ruleName) {
+          event.preventDefault();
+          showError('Rule name is required');
+          return;
+        }
+        if (currentType('jobCategoryType') === 'includes' && !selectedValues(categorySelect).length) {
+          event.preventDefault();
+          showError('Select at least one job category');
+          return;
+        }
+        if (currentType('jobNameType') === 'includes' && !selectedValues(jobSelect).length) {
+          event.preventDefault();
+          showError('Select at least one job name');
+          return;
+        }
+        if (!selectedValues(hrSelect).length) {
+          event.preventDefault();
+          showError('Select at least one HR');
+          return;
+        }
+        showError('');
+      });
+
+      document.addEventListener('click', function (event) {
+        if (!event.target.closest('#jobRuleModal .jr-picker')) closeAllPickers();
+      });
+
+      document.getElementById('openCreateRule').addEventListener('click', resetForm);
+
+      document.querySelectorAll('[data-edit-rule]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          form.setAttribute('action', createAction + '/' + button.getAttribute('data-id'));
+          title.textContent = 'Edit Job Assignment Rule';
+          submit.textContent = 'Update Rule';
+          showError('');
+          document.getElementById('ruleName').value = button.getAttribute('data-name') || '';
+          form.querySelector('input[name="jobCategoryType"][value="' + (button.getAttribute('data-category-type') || 'includes') + '"]').checked = true;
+          form.querySelector('input[name="jobNameType"][value="' + (button.getAttribute('data-job-type') || 'any') + '"]').checked = true;
+          setSelected(categorySelect, (button.getAttribute('data-category-ids') || '').split(',').filter(Boolean));
+          setSelected(jobSelect, (button.getAttribute('data-job-ids') || '').split(',').filter(Boolean));
+          setSelected(hrSelect, (button.getAttribute('data-hr-ids') || '').split(',').filter(Boolean));
+          closeAllPickers();
+          filterJobs();
+          $('#jobRuleModal').modal('show');
+        });
+      });
+
+      filterJobs();
+    })();
+  </script>
+  <% } %>
+
+  <% include ./partials/footer %>
+</body>
+</html>

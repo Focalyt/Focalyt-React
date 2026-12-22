@@ -1557,6 +1557,7 @@ module.exports.publicApply = async (req, res) => {
         ...(defaultLead.leadSubstatus ? { leadSubstatus: defaultLead.leadSubstatus } : {}),
         ...(defaultMilestone.leadMilestone ? { leadMilestone: defaultMilestone.leadMilestone } : {}),
         ...(defaultMilestone.leadSubmilestone ? { leadSubmilestone: defaultMilestone.leadSubmilestone } : {}),
+        ...(await require('../../../helpers/jobRuleMatch').ensureLeadOwnerOnApply(vacancy)),
       });
 
       return res.send({

@@ -270,17 +270,50 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
 
     const allowedExperience = ['0', '1', '3', '5'];
     const allowedDates = ['today', 'yesterday', 'prev3days', 'thisMonth', 'custom'];
+    const parseDay = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? String(value) : '');
+    const istRange = (from, to) => {
+      if (!from && !to) return null;
+      let start = from ? moment(from, 'YYYY-MM-DD', true).utcOffset('+05:30', true).startOf('day') : null;
+      let end = to ? moment(to, 'YYYY-MM-DD', true).utcOffset('+05:30', true).endOf('day') : null;
+      if (start && !start.isValid()) start = null;
+      if (end && !end.isValid()) end = null;
+      if (start && end && start.isAfter(end)) {
+        const swapStart = end.clone().startOf('day');
+        end = start.clone().endOf('day');
+        start = swapStart;
+      }
+      const range = {};
+      if (start) range.$gte = start.toDate();
+      if (end) range.$lte = end.toDate();
+      return Object.keys(range).length ? range : null;
+    };
+    const mergeDateRange = (left, right) => {
+      if (!left) return right;
+      if (!right) return left;
+      const start = Math.max(left.$gte ? left.$gte.getTime() : 0, right.$gte ? right.$gte.getTime() : 0);
+      const end = Math.min(left.$lte ? left.$lte.getTime() : 8640000000000000, right.$lte ? right.$lte.getTime() : 8640000000000000);
+      return { $gte: new Date(start), $lte: new Date(end) };
+    };
     const filters = {
       qualification: mongoose.Types.ObjectId.isValid(req.query.qualification) ? String(req.query.qualification) : '',
       experience: allowedExperience.includes(String(req.query.experience || '')) ? String(req.query.experience) : '',
       job: mongoose.Types.ObjectId.isValid(req.query.job) ? String(req.query.job) : '',
+      sector: mongoose.Types.ObjectId.isValid(req.query.sector) ? String(req.query.sector) : '',
       date: allowedDates.includes(String(req.query.date || '')) ? String(req.query.date) : '',
-      from: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || '')) ? String(req.query.from) : '',
-      to: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || '')) ? String(req.query.to) : '',
+      from: parseDay(req.query.from),
+      to: parseDay(req.query.to),
+      createdFrom: parseDay(req.query.createdFrom),
+      createdTo: parseDay(req.query.createdTo),
+      modifiedFrom: parseDay(req.query.modifiedFrom),
+      modifiedTo: parseDay(req.query.modifiedTo),
+      nextFrom: parseDay(req.query.nextFrom),
+      nextTo: parseDay(req.query.nextTo),
       status: mongoose.Types.ObjectId.isValid(req.query.status) ? String(req.query.status) : '',
+      substatus: mongoose.Types.ObjectId.isValid(req.query.substatus) ? String(req.query.substatus) : '',
       milestone: mongoose.Types.ObjectId.isValid(req.query.milestone) ? String(req.query.milestone) : '',
       followupType: ['call', 'visit'].includes(String(req.query.followupType || '').toLowerCase()) ? String(req.query.followupType).toLowerCase() : '',
       followupBucket: ['done', 'planned', 'missed'].includes(String(req.query.followupBucket || '').toLowerCase()) ? String(req.query.followupBucket).toLowerCase() : '',
+      search: String(req.query.search || '').trim().slice(0, 80),
     };
     if (!filters.followupType || !filters.followupBucket) {
       filters.followupType = '';
@@ -290,6 +323,20 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
     const applicationQuery = { _company: company._id, isDeleted: false };
     // Aggregate $match does not cast strings → ObjectIds (unlike Model.find).
     if (filters.job) applicationQuery._job = new mongoose.Types.ObjectId(filters.job);
+    if (filters.sector) {
+      const sectorJobIds = await Vacancy.find({
+        _company: company._id,
+        _industry: filters.sector,
+      }).distinct('_id');
+      if (filters.job) {
+        const jobMatchesSector = sectorJobIds.some((id) => String(id) === filters.job);
+        applicationQuery._job = jobMatchesSector
+          ? new mongoose.Types.ObjectId(filters.job)
+          : { $in: [] };
+      } else {
+        applicationQuery._job = { $in: sectorJobIds };
+      }
+    }
 
     const nowIst = moment().utcOffset('+05:30');
     let appliedFrom = null;
@@ -315,8 +362,21 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
         appliedTo = swap.clone().endOf('day');
       }
     }
-    if (appliedFrom && appliedTo && appliedFrom.isValid() && appliedTo.isValid()) {
-      applicationQuery.createdAt = { $gte: appliedFrom.toDate(), $lte: appliedTo.toDate() };
+    const presetCreatedRange = (appliedFrom && appliedTo && appliedFrom.isValid() && appliedTo.isValid())
+      ? { $gte: appliedFrom.toDate(), $lte: appliedTo.toDate() }
+      : null;
+    const createdRange = mergeDateRange(presetCreatedRange, istRange(filters.createdFrom, filters.createdTo));
+    if (createdRange) applicationQuery.createdAt = createdRange;
+    const modifiedRange = istRange(filters.modifiedFrom, filters.modifiedTo);
+    if (modifiedRange) applicationQuery.updatedAt = modifiedRange;
+    const nextActionRange = istRange(filters.nextFrom, filters.nextTo);
+    if (nextActionRange) {
+      applicationQuery.companyFollowups = {
+        $elemMatch: {
+          status: 'planned',
+          followupDate: nextActionRange,
+        },
+      };
     }
 
     if (filters.qualification || filters.experience) {
@@ -329,14 +389,61 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       }
       const appliedCandidateIds = await AppliedJobs.distinct('_candidate', { _company: company._id, isDeleted: false });
       candidateQuery._id = { $in: appliedCandidateIds };
-      const matchingCandidates = await Candidate.find(candidateQuery).select('_id');
-      applicationQuery._candidate = { $in: matchingCandidates.map((candidate) => candidate._id) };
+      const [matchingProfiles, matchingCandidates] = await Promise.all([
+        CandidateProfile.find(candidateQuery).select('_id'),
+        Candidate.find(candidateQuery).select('_id'),
+      ]);
+      const matchingIds = [...new Set(
+        [...matchingProfiles, ...matchingCandidates].map((candidate) => String(candidate._id))
+      )].map((id) => new mongoose.Types.ObjectId(id));
+      applicationQuery._candidate = { $in: matchingIds };
+    }
+    if (filters.search) {
+      const escapedSearch = filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRx = new RegExp(escapedSearch, 'i');
+      const appliedIds = applicationQuery._candidate && applicationQuery._candidate.$in
+        ? applicationQuery._candidate.$in
+        : await AppliedJobs.distinct('_candidate', { _company: company._id, isDeleted: false });
+      const personMatch = {
+        _id: { $in: appliedIds },
+        $or: [
+          { name: searchRx },
+          { email: searchRx },
+          { $expr: { $regexMatch: { input: { $toString: { $ifNull: ['$mobile', ''] } }, regex: escapedSearch } } },
+          { $expr: { $regexMatch: { input: { $toString: { $ifNull: ['$whatsapp', ''] } }, regex: escapedSearch } } },
+        ],
+      };
+      const jobMatch = { _company: company._id, title: searchRx };
+      if (applicationQuery._job && applicationQuery._job.$in) jobMatch._id = { $in: applicationQuery._job.$in };
+      else if (applicationQuery._job) jobMatch._id = applicationQuery._job;
+      const [matchingProfiles, matchingCandidates, matchingJobs] = await Promise.all([
+        CandidateProfile.find(personMatch).select('_id'),
+        Candidate.find(personMatch).select('_id'),
+        Vacancy.find(jobMatch).select('_id'),
+      ]);
+      const searchCandidateIds = [...new Set(
+        [...matchingProfiles, ...matchingCandidates].map((candidate) => String(candidate._id))
+      )].map((id) => new mongoose.Types.ObjectId(id));
+      const searchJobIds = matchingJobs.map((job) => job._id);
+      const searchOr = [];
+      if (searchCandidateIds.length) searchOr.push({ _candidate: { $in: searchCandidateIds } });
+      if (searchJobIds.length) {
+        const jobSearch = { _job: { $in: searchJobIds } };
+        if (applicationQuery._candidate) jobSearch._candidate = applicationQuery._candidate;
+        searchOr.push(jobSearch);
+      }
+      if (searchOr.length) {
+        applicationQuery.$and = [...(applicationQuery.$and || []), { $or: searchOr }];
+      } else {
+        applicationQuery._id = { $in: [] };
+      }
     }
 
-    const performanceStatuses = CompanyStatus.collapseByTitle(await CompanyStatus.find(CompanyStatus.visibleToCompany(company._id))
+    const companyStatusDocs = await CompanyStatus.find(CompanyStatus.visibleToCompany(company._id))
       .sort({ index: 1, createdAt: 1 })
-      .select('title company')
-      .lean());
+      .select('title company substatuses')
+      .lean();
+    const performanceStatuses = CompanyStatus.collapseByTitle(companyStatusDocs);
     const performanceCounts = await AppliedJobs.aggregate([
       { $match: applicationQuery },
       ...withExistingCandidateStages,
@@ -428,6 +535,29 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
 
     if (selectedStatus) {
       applicationQuery.leadStatus = { $in: (selectedStatus.matchIds || [selectedStatus._id]).map((id) => new mongoose.Types.ObjectId(String(id))) };
+    }
+    if (filters.substatus) {
+      const selectedSubTitle = companyStatusDocs
+        .flatMap((status) => status.substatuses || [])
+        .find((item) => String(item._id) === filters.substatus);
+      const subTitle = String(selectedSubTitle?.title || '').trim().toLowerCase();
+      const allowedStatusIds = selectedStatus
+        ? new Set((selectedStatus.matchIds || [selectedStatus._id]).map((id) => String(id)))
+        : null;
+      const substatusIds = [];
+      companyStatusDocs.forEach((status) => {
+        if (allowedStatusIds && !allowedStatusIds.has(String(status._id))) return;
+        (status.substatuses || []).forEach((item) => {
+          const sameTitle = subTitle && String(item.title || '').trim().toLowerCase() === subTitle;
+          const sameId = String(item._id) === filters.substatus;
+          if (sameTitle || sameId) substatusIds.push(item._id);
+        });
+      });
+      if (substatusIds.length) {
+        applicationQuery.leadSubstatus = { $in: substatusIds };
+      } else {
+        filters.substatus = '';
+      }
     }
     if (selectedMilestone) {
       const milestoneIds = (selectedMilestone.matchIds || [selectedMilestone._id]).map((id) => new mongoose.Types.ObjectId(String(id)));
@@ -575,7 +705,17 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       companyFallbackName: company.name,
     });
 
-    let qualifications = await Qualification.find({ status: true, isDeleted: false }).select('_id name').sort({ level: 1, name: 1 });
+    let qualifications = await Qualification.find({ status: true }).select('_id name').sort({ level: 1, name: 1 });
+    const sectorIds = await Vacancy.distinct('_industry', { _company: company._id, _industry: { $ne: null } });
+    const sectors = await Industry.find({ _id: { $in: sectorIds }, deleteStatus: { $ne: true } }).select('_id name').sort({ name: 1 }).lean();
+    const filterStatuses = performanceStatuses.map((status) => ({
+      _id: String(status._id),
+      title: status.title,
+      substatuses: (status.substatuses || []).map((item) => ({
+        _id: String(item._id),
+        title: item.title,
+      })),
+    }));
     const menu = "dashboard";
     res.render(`${req.vPath}/app/corporate/dashboard`, {
       company,
@@ -587,6 +727,8 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       shortlistedCandidates,
       appliedCandidates,
       qualifications,
+      sectors,
+      filterStatuses,
       filters,
       performanceChips,
       performanceTotal,
@@ -1958,7 +2100,8 @@ router.post('/editJobs/:jobId', isCompany, async (req, res) => {
     };
 
 
-    const jd = await Vacancy.findOneAndUpdate({ _id: req.params.jobId }, updatedJob);
+    updatedJob.postedFrom = "company";
+    const jd = await Vacancy.findOneAndUpdate({ _id: req.params.jobId, _company: company._id }, updatedJob);
     if (!jd) {
       return res.send({ status: 'false', error: 'job updation failed' });
     } else {
@@ -2152,6 +2295,7 @@ router
 
 
       jobDetails._company = companyId;
+      jobDetails.postedFrom = "company";
       if (jobDetails['isEdit'] == "true") {
         jobDetails['_subQualification'] = []
       }
@@ -3306,5 +3450,6 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
 router.use(require('./companyCatalog'));
 router.use('/users', require('./companyUsers'));
 router.use(require('./companyAccessManagementPages'));
+router.use(require('./companyJobAssignmentRule'));
 
 module.exports = router;

@@ -8,10 +8,10 @@
         <section class="corp-app-filter" aria-labelledby="recent-applications-heading">
           <form class="corp-app-filter__bar" id="corpAppFilters" method="GET" action="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">
             <input type="hidden" name="date" id="corpDate" value="<%= filters.date %>">
-            <input type="hidden" name="status" id="corpStatus" value="<%= filters.status %>">
             <input type="hidden" name="milestone" id="corpMilestone" value="<%= filters.milestone %>">
             <input type="hidden" name="followupType" id="corpFollowupType" value="<%= filters.followupType %>">
             <input type="hidden" name="followupBucket" id="corpFollowupBucket" value="<%= filters.followupBucket %>">
+            <button type="submit" class="corp-app-filter__submit" tabindex="-1" aria-hidden="true">Search</button>
             <div class="corp-app-filter__lead">
               <div class="corp-app-filter__title-row">
                 <h2 id="recent-applications-heading"><i class="feather icon-file-text" aria-hidden="true"></i> Recent applications</h2>
@@ -43,46 +43,104 @@
                     <button type="submit" class="corp-app-filter__apply" onclick="document.getElementById('corpDate').value='custom'">Apply</button>
                   </div>
                 </div>
-                <% if (filters.date || filters.qualification || filters.experience || filters.job || filters.status || filters.milestone || filters.followupType) { %>
+                <% const hasAnyFilter = Boolean(filters.search || filters.date || filters.qualification || filters.experience || filters.job || filters.sector || filters.status || filters.substatus || filters.milestone || filters.followupType || filters.createdFrom || filters.createdTo || filters.modifiedFrom || filters.modifiedTo || filters.nextFrom || filters.nextTo); %>
+                <% if (hasAnyFilter) { %>
                   <a class="corp-app-filter__pill corp-app-filter__pill--clear" href="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">Clear</a>
                 <% } %>
               </div>
             </div>
-            <% const hasFieldFilters = Boolean(filters.qualification || filters.experience || filters.job); %>
-            <button class="corp-app-filter__pill corp-app-filter__toggle" type="button" aria-controls="corpDashboardFields" aria-expanded="<%= hasFieldFilters %>">
-              <i class="feather icon-sliders" aria-hidden="true"></i> Filters <i class="feather icon-chevron-down" aria-hidden="true"></i>
-            </button>
-            <div class="corp-app-filter__dropdowns" id="corpDashboardFields">
-              <div class="corp-app-filter__item">
-                <label class="corp-app-filter__label" for="corpQualification"><i class="feather icon-award" aria-hidden="true"></i> Qualification</label>
-                <select id="corpQualification" name="qualification" aria-label="Qualification">
-                  <option value="">All</option>
-                  <% qualifications.forEach(function(item) { %>
-                    <option value="<%= item._id %>"<%= String(filters.qualification) === String(item._id) ? ' selected' : '' %>><%= item.name %></option>
-                  <% }); %>
-                </select>
+            <% const modalFilterCount = [filters.qualification, filters.experience, filters.job, filters.sector, filters.status, filters.substatus, filters.createdFrom || filters.createdTo, filters.modifiedFrom || filters.modifiedTo, filters.nextFrom || filters.nextTo].filter(Boolean).length; %>
+            <div class="corp-app-filter__tools">
+              <label class="corp-app-filter__search">
+                <span class="sr-only">Search leads</span>
+                <i class="feather icon-search" aria-hidden="true"></i>
+                <input type="search" name="search" id="corpLeadSearch" value="<%= filters.search %>" placeholder="Search name or mobile" maxlength="80" autocomplete="off">
+              </label>
+              <button type="button" class="corp-app-filter__go" id="corpFilterOpen" aria-haspopup="dialog" aria-controls="corpFilterModal">
+                <i class="feather icon-filter" aria-hidden="true"></i> Filter<% if (modalFilterCount) { %> (<%= modalFilterCount %>)<% } %>
+              </button>
+            </div>
+            <div class="corp-filter-modal" id="corpFilterModal" hidden>
+              <div class="corp-filter-modal__backdrop" data-filter-close></div>
+              <div class="corp-filter-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="corpFilterTitle">
+                <div class="corp-filter-modal__head">
+                  <h3 id="corpFilterTitle">Filters</h3>
+                  <button type="button" class="close" data-filter-close aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="corp-filter-modal__body">
+                  <div class="corp-filter-modal__grid">
+                    <label>Experience
+                      <select name="experience" id="corpExperience">
+                        <option value="">All</option>
+                        <% [['0', 'Fresher'], ['1', '1+ years'], ['3', '3+ years'], ['5', '5+ years']].forEach(function(item) { %>
+                          <option value="<%= item[0] %>"<%= filters.experience === item[0] ? ' selected' : '' %>><%= item[1] %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Qualification
+                      <select name="qualification" id="corpQualification">
+                        <option value="">All</option>
+                        <% qualifications.forEach(function(item) { %>
+                          <option value="<%= item._id %>"<%= String(filters.qualification) === String(item._id) ? ' selected' : '' %>><%= item.name %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Active Job
+                      <select name="job" id="corpActiveJob">
+                        <option value="">All</option>
+                        <% jobs.forEach(function(job) { %>
+                          <option value="<%= job._id %>"<%= String(filters.job) === String(job._id) ? ' selected' : '' %>><%= job.label || job.title || 'Job requirement' %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Sector
+                      <select name="sector" id="corpSector">
+                        <option value="">All</option>
+                        <% (sectors || []).forEach(function(item) { %>
+                          <option value="<%= item._id %>"<%= String(filters.sector) === String(item._id) ? ' selected' : '' %>><%= item.name %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Status
+                      <select name="status" id="corpStatus">
+                        <option value="">All</option>
+                        <% (filterStatuses || []).forEach(function(item) { %>
+                          <option value="<%= item._id %>"<%= String(filters.status) === String(item._id) ? ' selected' : '' %>><%= item.title %></option>
+                        <% }); %>
+                      </select>
+                    </label>
+                    <label>Sub status
+                      <select name="substatus" id="corpSubstatus">
+                        <option value="">All</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="corp-filter-modal__dates">
+                    <fieldset>
+                      <legend>Lead created</legend>
+                      <label>From<input type="date" name="createdFrom" value="<%= filters.createdFrom %>"></label>
+                      <label>To<input type="date" name="createdTo" value="<%= filters.createdTo %>"></label>
+                    </fieldset>
+                    <fieldset>
+                      <legend>Lead modified</legend>
+                      <label>From<input type="date" name="modifiedFrom" value="<%= filters.modifiedFrom %>"></label>
+                      <label>To<input type="date" name="modifiedTo" value="<%= filters.modifiedTo %>"></label>
+                    </fieldset>
+                    <fieldset>
+                      <legend>Next action date</legend>
+                      <label>From<input type="date" name="nextFrom" value="<%= filters.nextFrom %>"></label>
+                      <label>To<input type="date" name="nextTo" value="<%= filters.nextTo %>"></label>
+                    </fieldset>
+                  </div>
+                </div>
+                <div class="corp-filter-modal__foot">
+                  <a class="corp-filter-modal__clear" href="<%= process.env.MIPIE_BACKEND_URL %>/company/dashboard">Clear</a>
+                  <button type="submit" class="corp-app-filter__go">Apply filters</button>
+                </div>
               </div>
-              <div class="corp-app-filter__item">
-                <label class="corp-app-filter__label" for="corpExperience"><i class="feather icon-briefcase" aria-hidden="true"></i> Experience</label>
-                <select id="corpExperience" name="experience" aria-label="Experience">
-                  <option value="">All</option>
-                  <% [['0', 'Fresher'], ['1', '1+ years'], ['3', '3+ years'], ['5', '5+ years']].forEach(function(item) { %>
-                    <option value="<%= item[0] %>"<%= filters.experience === item[0] ? ' selected' : '' %>><%= item[1] %></option>
-                  <% }); %>
-                </select>
-              </div>
-              <div class="corp-app-filter__item corp-app-filter__item--job">
-                <label class="corp-app-filter__label" for="corpActiveJob"><i class="feather icon-file-text" aria-hidden="true"></i> Active jobs</label>
-                <select id="corpActiveJob" name="job" aria-label="Active jobs">
-                  <option value="">All</option>
-                  <% jobs.forEach(function(job) { %>
-                    <option value="<%= job._id %>"<%= String(filters.job) === String(job._id) ? ' selected' : '' %>><%= job.label || job.title || 'Job requirement' %></option>
-                  <% }); %>
-                </select>
-              </div>
-              <button type="submit" class="corp-app-filter__go"><i class="feather icon-filter" aria-hidden="true"></i> Filter</button>
             </div>
           </form>
+          <script type="application/json" id="corp-filter-statuses"><%- JSON.stringify(filterStatuses || []).replace(/</g, '\\u003c') %></script>
           <section class="corp-perf" aria-label="Performance">
             <h2 class="corp-perf__label">Performance</h2>
             <div class="corp-perf__chips">
@@ -226,13 +284,60 @@
             var form = document.getElementById('corpAppFilters');
             var dateInput = document.getElementById('corpDate');
             var statusInput = document.getElementById('corpStatus');
+            var substatusInput = document.getElementById('corpSubstatus');
             var milestoneInput = document.getElementById('corpMilestone');
             var followupTypeInput = document.getElementById('corpFollowupType');
             var followupBucketInput = document.getElementById('corpFollowupBucket');
+            var filterModal = document.getElementById('corpFilterModal');
+            var filterOpen = document.getElementById('corpFilterOpen');
+            var searchInput = document.getElementById('corpLeadSearch');
+            var filterStatuses = [];
+            try {
+              filterStatuses = JSON.parse(document.getElementById('corp-filter-statuses').textContent || '[]');
+            } catch (error) {
+              filterStatuses = [];
+            }
+            var selectedSubstatus = '<%= filters.substatus || "" %>';
+            function fillSubstatus(keepValue) {
+              var statusId = statusInput.value;
+              var current = keepValue ? (substatusInput.value || selectedSubstatus) : '';
+              substatusInput.innerHTML = '<option value="">All</option>';
+              var status = filterStatuses.find(function (item) { return String(item._id) === String(statusId); });
+              var list = status ? (status.substatuses || []) : filterStatuses.reduce(function (all, item) {
+                return all.concat(item.substatuses || []);
+              }, []);
+              var seen = {};
+              list.forEach(function (item) {
+                var key = String(item.title || '').trim().toLowerCase();
+                if (!item._id || seen[key]) return;
+                seen[key] = true;
+                var option = document.createElement('option');
+                option.value = item._id;
+                option.textContent = item.title || 'Sub status';
+                if (String(item._id) === String(current)) option.selected = true;
+                substatusInput.appendChild(option);
+              });
+              if (current && substatusInput.value !== current) substatusInput.value = '';
+            }
+            function setFilterModal(open) {
+              filterModal.hidden = !open;
+              document.body.classList.toggle('corp-filter-open', open);
+              if (open) {
+                fillSubstatus(true);
+                statusInput.focus();
+              }
+            }
+            fillSubstatus(true);
+            statusInput.addEventListener('change', function () { fillSubstatus(false); });
+            filterOpen.addEventListener('click', function () { setFilterModal(true); });
+            filterModal.querySelectorAll('[data-filter-close]').forEach(function (button) {
+              button.addEventListener('click', function () { setFilterModal(false); });
+            });
             document.querySelectorAll('.corp-perf__chip[data-status]').forEach(function (button) {
               button.addEventListener('click', function () {
                 var next = button.getAttribute('data-status') || '';
                 statusInput.value = statusInput.value === next ? '' : next;
+                substatusInput.value = '';
                 form.submit();
               });
             });
@@ -264,13 +369,6 @@
                 form.submit();
               });
             });
-            form.querySelectorAll('select').forEach(function (select) {
-              select.addEventListener('change', function () { form.submit(); });
-            });
-            var fieldToggle = form.querySelector('.corp-app-filter__toggle');
-            fieldToggle.addEventListener('click', function () {
-              fieldToggle.setAttribute('aria-expanded', String(fieldToggle.getAttribute('aria-expanded') === 'false'));
-            });
             function setRangeOpen(open) {
               dropdown.hidden = !open;
               toggle.setAttribute('aria-expanded', String(open));
@@ -290,6 +388,18 @@
               if (event.key === 'Escape' && !dropdown.hidden) {
                 setRangeOpen(false);
                 toggle.focus();
+              }
+            });
+            searchInput.addEventListener('keydown', function (event) {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                form.submit();
+              }
+            });
+            document.addEventListener('keydown', function (event) {
+              if (event.key === 'Escape' && !filterModal.hidden) {
+                setFilterModal(false);
+                filterOpen.focus();
               }
             });
           })();
