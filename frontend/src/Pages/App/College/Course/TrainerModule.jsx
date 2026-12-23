@@ -865,7 +865,7 @@ const ViewAttendanceRegisterModal = ({
 
   const batchLabel = focusedStudent?.batchCode || sourceStudents[0]?.batchCode || 'Demo Batch';
 
-  return (
+  return createPortal(
     <div className="attendance-modal-backdrop">
       <div className="attendance-modal attendance-modal--register" role="dialog" aria-modal="true" aria-labelledby="view-attendance-title">
         <div className="attendance-modal__head">
@@ -1075,7 +1075,8 @@ const ViewAttendanceRegisterModal = ({
           <button type="button" className="sc-btn" onClick={onClose}>Close</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -2160,7 +2161,7 @@ const StudentTable = ({ students, sessions, attendanceRecordsBySession, onView, 
 
             return (
               <tr key={student.id}>
-                <td>
+                <td data-label="Candidate">
                   <div className="st-student-cell">
                     <span className="st-student-avatar">{getInitials(student.name)}</span>
                     <div>
@@ -2172,28 +2173,28 @@ const StudentTable = ({ students, sessions, attendanceRecordsBySession, onView, 
                     </div>
                   </div>
                 </td>
-                <td>
+                <td data-label="Attendance">
                   <strong className={`st-card__att-val st-card__att-val--${attendanceLevel}`}>{attendanceLabel}</strong>
                   <small>{attendanceHint}</small>
                 </td>
-                <td>
+                <td data-label="Course / Batch">
                   <div className="st-student-meta">
                     <strong>{student.course || '-'}</strong>
                     <small>{student.batchCode || '-'} · {student.center || '-'}</small>
                   </div>
                 </td>
-                <td>
+                <td data-label="Contact">
                   <div className="st-student-meta">
                     <strong>{student.mobile || '-'}</strong>
                     <small>{student.email || '-'}</small>
                   </div>
                 </td>
-                <td>
+                <td data-label="Status">
                   <span className={`st-student-status st-student-status--${statusTone}`}>
                     {student.status || 'Unknown'}
                   </span>
                 </td>
-                <td className="st-student-actions">
+                <td className="st-student-actions" data-label="Actions">
                   <button type="button" className="st-table-btn st-table-btn--primary" onClick={() => onView(student)}>
                     View
                   </button>
@@ -2695,7 +2696,7 @@ const AttendanceManagementModal = ({
 
   const setCurrentMonthRange = () => setRegisterDateRange(getCurrentMonthDateRange());
 
-  return (
+  return createPortal(
     <div className="attendance-modal-backdrop">
       <div className={`attendance-modal attendance-modal--register attendance-dashboard${showingSummary ? ' attendance-dashboard--summary' : ''}`} role="dialog" aria-modal="true" aria-labelledby="attendance-dashboard-title">
         <div className="attendance-modal__head">
@@ -3080,7 +3081,7 @@ const AttendanceManagementModal = ({
                               const periodStatus = periodStatuses[slotIndex];
                               const periodRemarks = row.periods?.find((period) => period.name === slot.name)?.remarks || '';
                               return (
-                                <td key={slot.name}>
+                                <td key={slot.name} className="attendance-period-col" data-label={slot.name}>
                                   <div className="attendance-period-cell">
                                     <AttendanceStatusControl
                                       status={periodStatus}
@@ -3165,7 +3166,8 @@ const AttendanceManagementModal = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -6244,7 +6246,11 @@ const PORTAL_CSS = `
     padding: 16px 20px 100px;
     font-family: 'Segoe UI', system-ui, sans-serif;
     color: #1e293b;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
   }
+  .dbr-portal *, .tm-portal * { box-sizing: border-box; }
 
   /* Header */
   .dbr-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 18px 22px; box-shadow: 0 18px 40px rgba(15,23,42,0.08); }
@@ -9286,11 +9292,81 @@ const PORTAL_CSS = `
   .mt-3 { margin-top: 12px; }
   .pt-2 { padding-top: 8px; }
 
+  @media (max-width: 1024px) {
+    .dbr-portal, .tm-portal { padding: 14px 14px 96px; }
+    .dbr-header { padding: 16px 16px; border-radius: 14px; }
+    .dbr-title { font-size: 1.35rem; }
+    .dbr-tab-row { flex-wrap: wrap; }
+    .dbr-main-tabs { width: min(360px, 100%); }
+    .dbr-session-bar { align-items: stretch; }
+    .dbr-session-actions { width: 100%; }
+    .dbr-session-actions .dbr-btn { flex: 1 1 160px; justify-content: center; }
+    .sc-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sc-head { flex-wrap: wrap; }
+    .sc-head-right { flex-wrap: wrap; }
+  }
+
+  @media (max-width: 768px) {
+    .dbr-portal, .tm-portal { padding: 10px 10px 92px; }
+    .dbr-header { margin-bottom: 12px; padding: 14px; }
+    .dbr-title { font-size: 1.22rem; }
+    .dbr-breadcrumb { font-size: 11px; }
+    .dbr-tab-row { flex-direction: column; align-items: stretch; gap: 8px; }
+    .dbr-main-tabs { width: 100%; }
+    .dbr-main-tab { padding: 10px 8px; font-size: 12px; }
+    .dbr-more { width: 100%; }
+    .dbr-more-btn { width: 100%; justify-content: center; min-height: 40px; }
+    .dbr-more-panel {
+      position: static;
+      width: 100%;
+      margin-top: 8px;
+      box-shadow: 0 8px 20px rgba(15,23,42,0.08);
+    }
+    .dbr-more-panel__grid { grid-template-columns: 1fr; }
+    .dbr-session-bar { flex-direction: column; align-items: stretch; padding: 12px; }
+    .dbr-session-summary { width: 100%; }
+    .dbr-session-summary label { width: 100%; flex-wrap: wrap; }
+    .dbr-session-summary select { max-width: 100% !important; width: 100%; }
+    .dbr-session-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+    .dbr-session-actions .dbr-btn { width: 100%; justify-content: center; white-space: normal; text-align: center; min-height: 42px; }
+    .dbr-search, .dbr-search--full { max-width: none; width: 100%; min-width: 0; }
+    .st-summary-bar { padding: 14px; }
+    .st-student-table-wrap { overflow: visible; }
+    .st-student-table { min-width: 0; }
+    .st-student-table thead { display: none; }
+    .st-student-table, .st-student-table tbody, .st-student-table tr, .st-student-table td { display: block; width: 100%; }
+    .st-student-table tr {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
+      margin-bottom: 10px; padding: 8px 10px;
+    }
+    .st-student-table td {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      padding: 8px 4px; border-bottom: 1px solid #f1f5f9; text-align: right;
+    }
+    .st-student-table td:last-child { border-bottom: 0; }
+    .st-student-table td::before {
+      content: attr(data-label); color: #64748b; font-size: 11px; font-weight: 800;
+      letter-spacing: 0.04em; text-transform: uppercase; text-align: left; flex: 0 0 38%;
+    }
+    .st-student-table td[data-label="Candidate"] { display: block; text-align: left; }
+    .st-student-table td[data-label="Candidate"]::before { display: none; }
+    .st-student-table td > * { min-width: 0; overflow-wrap: anywhere; }
+    .st-student-actions { justify-content: flex-end; flex-wrap: wrap; }
+    .sc-head { flex-wrap: wrap; align-items: flex-start; }
+    .sc-head-left { flex: 1 1 100%; }
+    .sc-tabs { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 8px; -webkit-overflow-scrolling: touch; }
+    .sc-tab { flex: 0 0 auto; }
+    .sc-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sc-body { padding: 10px; }
+    .session-add-panel__head, .session-add-panel__body, .session-add-panel__foot { padding-left: 12px; padding-right: 12px; }
+    .attendance-modal { width: 100%; }
+  }
+
   @media (max-width: 640px) {
-    .dbr-portal, .tm-portal { padding: 12px 12px 100px; }
+    .dbr-portal, .tm-portal { padding: 8px 8px 88px; }
     .dbr-tab-row { align-items: stretch; }
     .dbr-main-tabs { width: auto; flex: 1; }
-    .dbr-more-panel { width: min(640px, calc(100vw - 24px)); }
+    .dbr-more-panel { width: 100%; }
     .dbr-more-panel__grid { grid-template-columns: 1fr; }
     .dbr-filter-pill { max-width: 100%; }
     .dbr-session-picker__item { min-width: 100%; max-width: 100%; }
@@ -9346,7 +9422,25 @@ const PORTAL_CSS = `
     .attendance-view-toggle { width: 100%; }
     .attendance-toggle { flex: 1 1 150px; }
     .attendance-table { min-width: 700px; }
-   
+    .dbr-session-actions { grid-template-columns: 1fr; }
+    .st-student-actions { flex-direction: column; align-items: stretch; }
+    .st-table-btn { width: 100%; }
+    .sc-detail-grid { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 480px) {
+    .dbr-title { font-size: 1.12rem; }
+    .dbr-main-tab { font-size: 11px; padding: 9px 6px; }
+    .dbr-btn { padding: 10px 12px; }
+    .st-summary-bar__icon { width: 40px; height: 40px; font-size: 16px; }
+    .st-summary-bar__left h3 { font-size: 15px; }
+    .sc-tab { padding: 8px 10px; font-size: 11px; }
+  }
+
+  @media (max-width: 360px) {
+    .dbr-portal, .tm-portal { padding: 6px 6px 84px; }
+    .dbr-header { padding: 12px; }
+    .dbr-main-tab { font-size: 10px; }
   }
 
   @media (min-width: 641px) and (max-width: 1100px) {
@@ -9746,6 +9840,163 @@ const PORTAL_CSS = `
     color: #64748b;
   }
   .sc-foot-note i { color: #2563eb; }
+
+  @media (max-width: 767px) {
+    .attendance-modal-backdrop {
+      padding: 0;
+      align-items: stretch;
+      justify-content: stretch;
+    }
+    .attendance-modal,
+    .attendance-modal--register,
+    .attendance-dashboard {
+      width: 100%;
+      max-width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      border-radius: 0;
+    }
+    .attendance-dashboard .attendance-modal__head,
+    .attendance-modal__head {
+      padding: 12px 14px;
+      align-items: flex-start;
+    }
+    .attendance-dashboard .attendance-modal__body,
+    .attendance-modal__body {
+      padding: 10px 12px 12px;
+      overflow-x: hidden;
+    }
+    .attendance-dashboard .attendance-modal__foot,
+    .attendance-modal__foot {
+      padding: 10px 12px 14px;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .attendance-dashboard__heading { align-items: flex-start; }
+    .attendance-dashboard .attendance-modal__head h3,
+    .attendance-modal__head h3 { font-size: 16px; }
+    .attendance-dashboard__heading p { font-size: 11px; }
+    .attendance-view-toggle { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+    .attendance-toggle { width: 100%; min-height: 40px; padding: 8px 8px; font-size: 11px; }
+    .attendance-summary-view .attendance-stat-grid,
+    .attendance-stat-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      overflow: visible;
+      gap: 8px;
+    }
+    .attendance-summary-view .attendance-stat-card,
+    .attendance-stat-card {
+      min-height: 52px;
+      padding: 8px 10px;
+    }
+    .attendance-stat-card__copy {
+      white-space: normal;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1px;
+    }
+    .attendance-stat-card__copy strong { font-size: 18px; }
+    .attendance-stat-card__copy span { font-size: 11px; }
+    .attendance-summary-view .attendance-table-wrap,
+    .attendance-table-wrap {
+      overflow: visible;
+      max-height: none;
+      border: 0;
+      background: transparent;
+    }
+    .attendance-table,
+    .attendance-table--summary {
+      min-width: 0 !important;
+      width: 100%;
+    }
+    .attendance-table--summary thead { display: none; }
+    .attendance-table--summary,
+    .attendance-table--summary tbody,
+    .attendance-table--summary tr,
+    .attendance-table--summary td {
+      display: block;
+      width: 100%;
+    }
+    .attendance-table--summary tbody tr {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      margin: 0 0 8px;
+      padding: 10px;
+    }
+    .attendance-table--summary td {
+      padding: 6px 0;
+      border-bottom: 0;
+    }
+    .attendance-table--summary td.attendance-number-col,
+    .attendance-table--summary th.attendance-number-col { display: none; }
+    .attendance-table--summary .attendance-student-col,
+    .attendance-table--summary .attendance-status-col,
+    .attendance-table--summary .attendance-remark-col,
+    .attendance-table--summary .attendance-percent-col,
+    .attendance-table--summary .attendance-period-col {
+      min-width: 0;
+      width: 100%;
+      text-align: left;
+    }
+    .attendance-student strong,
+    .attendance-student small { overflow-wrap: anywhere; }
+    .attendance-period-cell { min-width: 0; }
+    .attendance-period-col::before {
+      content: attr(data-label);
+      display: block;
+      margin-bottom: 6px;
+      color: #64748b;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+    .attendance-status-checks {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+      gap: 6px;
+    }
+    .attendance-status-check {
+      justify-content: center;
+      min-height: 40px;
+      padding: 8px 6px;
+      font-size: 12px;
+    }
+    .attendance-status-check--not-marked { grid-column: 1 / -1; }
+    .attendance-remarks-input { width: 100%; }
+    .attendance-percent-col { text-align: left; }
+    .attendance-dashboard__footer-info,
+    .attendance-dashboard__legend,
+    .attendance-dashboard__actions {
+      width: 100%;
+    }
+    .attendance-dashboard__actions .sc-btn { width: 100%; justify-content: center; }
+    .register-controls { grid-template-columns: 1fr; padding: 10px; }
+    .register-tab-group { flex-wrap: wrap; }
+    .register-tab-btn { flex: 1 1 100%; border-right: 0; border-bottom: 1px solid #bfdbfe; padding: 10px 8px; }
+    .register-tab-btn:last-child { border-bottom: 0; }
+    .date-controls__row { display: grid; grid-template-columns: 1fr; gap: 8px; }
+    .register-table-scroll,
+    .table-responsive.register-table-scroll {
+      max-width: 100%;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .attendance-register-table { min-width: 720px; }
+  }
+
+  @media (max-width: 480px) {
+    .attendance-toggle { font-size: 10px; }
+    .attendance-status-check { font-size: 11px; }
+    .attendance-dashboard__legend { gap: 8px; font-size: 11px; }
+  }
+
+  @media (max-width: 360px) {
+    .attendance-status-checks { grid-template-columns: 1fr; }
+    .attendance-status-check--not-marked { grid-column: auto; }
+    .attendance-view-toggle { grid-template-columns: 1fr; }
+  }
 `;
 
 export default TrainerModule;

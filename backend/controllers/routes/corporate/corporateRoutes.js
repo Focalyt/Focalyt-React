@@ -444,8 +444,73 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       .select('title company substatuses')
       .lean();
     const performanceStatuses = CompanyStatus.collapseByTitle(companyStatusDocs);
+    const selectedStatus = performanceStatuses.find((status) => (status.matchIds || []).some((id) => String(id) === filters.status));
+    filters.status = selectedStatus ? String(selectedStatus._id) : '';
+
+    const milestoneRows = CompanyMilestone.collapseByTitle(await CompanyMilestone.find(CompanyMilestone.visibleToCompany(company._id))
+      .sort({ index: 1, createdAt: 1 })
+      .select('title company')
+      .lean());
+    const selectedMilestone = milestoneRows.find((milestone) => (milestone.matchIds || []).some((id) => String(id) === filters.milestone));
+    filters.milestone = selectedMilestone ? String(selectedMilestone._id) : '';
+
+    if (filters.substatus) {
+      const selectedSubTitle = companyStatusDocs
+        .flatMap((status) => status.substatuses || [])
+        .find((item) => String(item._id) === filters.substatus);
+      const subTitle = String(selectedSubTitle?.title || '').trim().toLowerCase();
+      const allowedStatusIds = selectedStatus
+        ? new Set((selectedStatus.matchIds || [selectedStatus._id]).map((id) => String(id)))
+        : null;
+      const substatusIds = [];
+      companyStatusDocs.forEach((status) => {
+        if (allowedStatusIds && !allowedStatusIds.has(String(status._id))) return;
+        (status.substatuses || []).forEach((item) => {
+          const sameTitle = subTitle && String(item.title || '').trim().toLowerCase() === subTitle;
+          const sameId = String(item._id) === filters.substatus;
+          if (sameTitle || sameId) substatusIds.push(item._id);
+        });
+      });
+      if (substatusIds.length) {
+        applicationQuery.leadSubstatus = { $in: substatusIds };
+      } else {
+        filters.substatus = '';
+      }
+    }
+
+    const cloneAppQuery = (query) => ({
+      ...query,
+      ...(query.$and ? { $and: [...query.$and] } : {}),
+    });
+    const appendAnd = (query, clause) => {
+      if (!clause) return query;
+      query.$and = [...(query.$and || []), clause];
+      return query;
+    };
+    const statusClause = selectedStatus
+      ? { leadStatus: { $in: (selectedStatus.matchIds || [selectedStatus._id]).map((id) => new mongoose.Types.ObjectId(String(id))) } }
+      : null;
+    let milestoneClause = null;
+    if (selectedMilestone) {
+      const milestoneIds = (selectedMilestone.matchIds || [selectedMilestone._id]).map((id) => new mongoose.Types.ObjectId(String(id)));
+      const linkedStatusIds = (await CompanyStatus.find({ milestone: { $in: milestoneIds } }).select('_id').lean()).map((status) => status._id);
+      milestoneClause = {
+        $or: [
+          { leadMilestone: { $in: milestoneIds } },
+          { leadMilestone: null, leadStatus: { $in: linkedStatusIds } },
+        ],
+      };
+    }
+    const followupNow = new Date();
+    const followupClause = (filters.followupType && filters.followupBucket)
+      ? companyFollowupMatch(filters.followupType, filters.followupBucket, followupNow)
+      : null;
+
+    const performanceQuery = cloneAppQuery(applicationQuery);
+    appendAnd(performanceQuery, milestoneClause);
+    appendAnd(performanceQuery, followupClause);
     const performanceCounts = await AppliedJobs.aggregate([
-      { $match: applicationQuery },
+      { $match: performanceQuery },
       ...withExistingCandidateStages,
       { $group: { _id: '$leadStatus', count: { $sum: 1 } } },
     ]);
@@ -456,15 +521,12 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       count: (status.matchIds || [status._id]).reduce((sum, id) => sum + (performanceCountByStatus.get(String(id)) || 0), 0),
     }));
     const performanceTotal = performanceCounts.reduce((sum, row) => sum + row.count, 0);
-    const selectedStatus = performanceStatuses.find((status) => (status.matchIds || []).some((id) => String(id) === filters.status));
-    filters.status = selectedStatus ? String(selectedStatus._id) : '';
 
-    const milestoneRows = CompanyMilestone.collapseByTitle(await CompanyMilestone.find(CompanyMilestone.visibleToCompany(company._id))
-      .sort({ index: 1, createdAt: 1 })
-      .select('title company')
-      .lean());
+    const milestoneQuery = cloneAppQuery(applicationQuery);
+    if (statusClause) milestoneQuery.leadStatus = statusClause.leadStatus;
+    appendAnd(milestoneQuery, followupClause);
     const milestoneCounts = await AppliedJobs.aggregate([
-      { $match: applicationQuery },
+      { $match: milestoneQuery },
       ...withExistingCandidateStages,
       {
         $lookup: {
@@ -489,13 +551,13 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       title: milestone.title,
       count: (milestone.matchIds || [milestone._id]).reduce((sum, id) => sum + (milestoneCountById.get(String(id)) || 0), 0),
     }));
-    const milestoneTotal = performanceTotal;
-    const selectedMilestone = milestoneRows.find((milestone) => (milestone.matchIds || []).some((id) => String(id) === filters.milestone));
-    filters.milestone = selectedMilestone ? String(selectedMilestone._id) : '';
+    const milestoneTotal = milestoneCounts.reduce((sum, row) => sum + row.count, 0);
 
-    const followupNow = new Date();
+    const followupQuery = cloneAppQuery(applicationQuery);
+    if (statusClause) followupQuery.leadStatus = statusClause.leadStatus;
+    appendAnd(followupQuery, milestoneClause);
     const followupCountRows = await AppliedJobs.aggregate([
-      { $match: applicationQuery },
+      { $match: followupQuery },
       ...withExistingCandidateStages,
       { $unwind: '$companyFollowups' },
       {
@@ -533,51 +595,9 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       if (followupDashCounts[type][bucket] != null) followupDashCounts[type][bucket] += Number(row.count) || 0;
     });
 
-    if (selectedStatus) {
-      applicationQuery.leadStatus = { $in: (selectedStatus.matchIds || [selectedStatus._id]).map((id) => new mongoose.Types.ObjectId(String(id))) };
-    }
-    if (filters.substatus) {
-      const selectedSubTitle = companyStatusDocs
-        .flatMap((status) => status.substatuses || [])
-        .find((item) => String(item._id) === filters.substatus);
-      const subTitle = String(selectedSubTitle?.title || '').trim().toLowerCase();
-      const allowedStatusIds = selectedStatus
-        ? new Set((selectedStatus.matchIds || [selectedStatus._id]).map((id) => String(id)))
-        : null;
-      const substatusIds = [];
-      companyStatusDocs.forEach((status) => {
-        if (allowedStatusIds && !allowedStatusIds.has(String(status._id))) return;
-        (status.substatuses || []).forEach((item) => {
-          const sameTitle = subTitle && String(item.title || '').trim().toLowerCase() === subTitle;
-          const sameId = String(item._id) === filters.substatus;
-          if (sameTitle || sameId) substatusIds.push(item._id);
-        });
-      });
-      if (substatusIds.length) {
-        applicationQuery.leadSubstatus = { $in: substatusIds };
-      } else {
-        filters.substatus = '';
-      }
-    }
-    if (selectedMilestone) {
-      const milestoneIds = (selectedMilestone.matchIds || [selectedMilestone._id]).map((id) => new mongoose.Types.ObjectId(String(id)));
-      const linkedStatusIds = (await CompanyStatus.find({ milestone: { $in: milestoneIds } }).select('_id').lean()).map((status) => status._id);
-      applicationQuery.$and = [
-        ...(applicationQuery.$and || []),
-        {
-          $or: [
-            { leadMilestone: { $in: milestoneIds } },
-            { leadMilestone: null, leadStatus: { $in: linkedStatusIds } },
-          ],
-        },
-      ];
-    }
-    if (filters.followupType && filters.followupBucket) {
-      applicationQuery.$and = [
-        ...(applicationQuery.$and || []),
-        companyFollowupMatch(filters.followupType, filters.followupBucket, followupNow),
-      ];
-    }
+    if (statusClause) applicationQuery.leadStatus = statusClause.leadStatus;
+    appendAnd(applicationQuery, milestoneClause);
+    appendAnd(applicationQuery, followupClause);
 
     let populate = [
       {
@@ -624,6 +644,10 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       { $sort: { latestAt: -1 } },
     ]);
     const candidatesTotal = uniqueCandidates.length;
+    const filteredApplicationTotal = uniqueCandidates.reduce(
+      (sum, row) => sum + ((row.applicationIds || []).length),
+      0
+    );
     const totalPages = Math.max(1, Math.ceil(candidatesTotal / perPage));
     const page = Math.min(requestedPage, totalPages);
     const pageSlice = uniqueCandidates.slice(perPage * (page - 1), perPage * page);
@@ -732,6 +756,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       filters,
       performanceChips,
       performanceTotal,
+      filteredApplicationTotal,
       milestoneChips,
       milestoneTotal,
       followupDashCounts,
