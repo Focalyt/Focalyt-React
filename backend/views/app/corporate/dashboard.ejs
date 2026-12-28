@@ -242,7 +242,7 @@
               <div class="corp-app-pagination__meta">
                 Showing <%= Math.min(dashCandidatesTotal, ((dashPage - 1) * dashPerPage) + 1) %>–<%= Math.min(dashCandidatesTotal, dashPage * dashPerPage) %>
                 of <%= dashCandidatesTotal %> candidates
-                <span class="corp-app-pagination__hint">(<%= performanceTotal || 0 %> applications)</span>
+                <span class="corp-app-pagination__hint">(<%= (typeof filteredApplicationTotal === 'number' ? filteredApplicationTotal : (performanceTotal || 0)) %> applications)</span>
               </div>
               <% if (dashTotalPages > 1) { %>
                 <ul class="pagination mb-0">

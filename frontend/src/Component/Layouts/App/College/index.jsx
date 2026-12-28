@@ -2968,7 +2968,23 @@ span#notification {
         height: 135px !important;
         min-height: 135px !important;
     }
+    html body .content .content-wrapper {
+        padding: 1rem 0.6rem 0 !important;
+    }
+    .app-content.content {
+        margin-left: 0 !important;
+        width: 100%;
+        max-width: 100%;
+        overflow-x: hidden;
+    }
  
+}
+
+@media(max-width:480px){
+    html body .content .content-wrapper {
+        margin-top: 3.4rem !important;
+        padding: 0.75rem 0.4rem 0 !important;
+    }
 }
 
 
