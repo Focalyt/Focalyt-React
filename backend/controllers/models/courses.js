@@ -137,6 +137,14 @@ const courseSchema = new Schema({
   colleges: [{ type: ObjectId, ref: 'College' }],
 
   courseStructure: courseStructureSchemaFields,
+  syllabusOutline: [{
+    number: { type: String, default: '' },
+    name: { type: String, default: '' },
+    chapters: [{
+      number: { type: String, default: '' },
+      name: { type: String, default: '' },
+    }],
+  }],
 
 }, { timestamps: true });
 

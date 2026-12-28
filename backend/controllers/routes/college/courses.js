@@ -1209,6 +1209,48 @@ const normalizeRequiredResources = (items) => {
 		});
 };
 
+const normalizeSyllabusOutline = (raw) => {
+	if (!Array.isArray(raw)) return [];
+	return raw
+		.map((unit) => ({
+			number: String(unit?.number || '').trim(),
+			name: String(unit?.name || '').trim(),
+			chapters: Array.isArray(unit?.chapters)
+				? unit.chapters.map((chapter) => ({
+					number: String(chapter?.number || '').trim(),
+					name: String(chapter?.name || '').trim(),
+				})).filter((chapter) => chapter.number || chapter.name)
+				: [],
+		}))
+		.filter((unit) => unit.number || unit.name || unit.chapters.length);
+};
+
+router.patch('/:courseId/syllabus-outline', async (req, res) => {
+	try {
+		const { courseId } = req.params;
+		if (!mongoose.Types.ObjectId.isValid(courseId)) {
+			return res.status(400).json({ status: false, message: 'Invalid course' });
+		}
+
+		const course = await Courses.findById(courseId);
+		if (!course) {
+			return res.status(404).json({ status: false, message: 'Course not found' });
+		}
+
+		course.syllabusOutline = normalizeSyllabusOutline(req.body?.outline);
+		await course.save();
+
+		return res.json({
+			status: true,
+			message: 'Syllabus outline updated',
+			data: course.syllabusOutline || [],
+		});
+	} catch (err) {
+		console.error('Failed to update syllabus outline:', err);
+		return res.status(400).json({ status: false, message: err.message || 'Failed to update syllabus outline' });
+	}
+});
+
 router.patch('/:courseId/required-resources', async (req, res) => {
 	try {
 		const { courseId } = req.params;

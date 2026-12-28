@@ -624,6 +624,10 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
         path: 'leadMilestone',
         select: 'title submilestones',
         model: 'CompanyMilestone',
+      },
+      {
+        path: 'leadOwner',
+        select: 'name',
       }
     ];
 
@@ -712,6 +716,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
         : null;
       return {
         ...plain,
+        leadOwnerName: plain.leadOwner && plain.leadOwner.name ? plain.leadOwner.name : '',
         hiringStatus: hiringStatus || null,
         hiringDate: hiringStatus && hiringStatus.eventDate ? moment(hiringStatus.eventDate).utcOffset('+05:30').format('YYYY-MM-DD') : '',
         masked: !(hiringStatus || (candidateId && unmaskedIds.has(candidateId))),
@@ -2130,6 +2135,14 @@ router.post('/editJobs/:jobId', isCompany, async (req, res) => {
     if (!jd) {
       return res.send({ status: 'false', error: 'job updation failed' });
     } else {
+      const { resolveWinningHr, writeHrOntoVacancy } = require('../../../helpers/jobRuleMatch');
+      const vacancy = await Vacancy.findById(req.params.jobId)
+        .select('_id title hr _jobCategory collegeAcNo _company postedFrom center')
+        .lean();
+      if (vacancy) {
+        const selected = await resolveWinningHr(vacancy);
+        if (selected.hrId) await writeHrOntoVacancy(vacancy._id, selected.hrId, selected.hrName);
+      }
       return res.send({ status: true, message: "job updated" })
     }
   } catch (e) {
@@ -3303,6 +3316,10 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
         path: 'leadMilestone',
         select: 'title submilestones',
         model: 'CompanyMilestone',
+      },
+      {
+        path: 'leadOwner',
+        select: 'name',
       }
     ];
 
@@ -3371,6 +3388,7 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
           : null;
         return {
           ...plain,
+          leadOwnerName: plain.leadOwner && plain.leadOwner.name ? plain.leadOwner.name : '',
           masked,
           hiringStatus: hiringStatus || null,
           performance: {

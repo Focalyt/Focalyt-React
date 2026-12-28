@@ -215,6 +215,7 @@
                 hiringPerson: application.hiringStatus?.concernedPerson || '',
                 hiringComment: application.hiringStatus?.comment || '',
                 performance: application.performance,
+                leadOwnerName: application.leadOwnerName || application.leadOwner?.name || '',
                 companyName: application.companyName || application._job?.displayCompanyName || application._job?.title || 'Job unavailable',
                 companyNames: application.jobLabels || [],
                 jobApplications: application.jobApplications || [],

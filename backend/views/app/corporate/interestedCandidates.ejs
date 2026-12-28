@@ -52,6 +52,7 @@
                                     companyName: application.companyName || application._job?.displayCompanyName || company.name,
                                     companyNames: application.jobLabels || [],
                                     performance: application.performance,
+                                    leadOwnerName: application.leadOwnerName || application.leadOwner?.name || '',
                                     jobApplications: application.jobApplications || [],
                                     contextTitle: 'Application', dateLabel: 'Applied on', date: moment(application.createdAt).utcOffset('+05:30').format('DD MMM YYYY'),
                                     resumeUrl: application.personalInfo?.focalytProfile, applied: true

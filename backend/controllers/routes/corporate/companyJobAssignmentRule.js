@@ -11,7 +11,7 @@ const Vacancy = require('../../models/vacancy');
 const JobCategory = require('../../models/jobCategory');
 const User = require('../../models/users');
 const Company = require('../../models/company');
-const { applyRuleScope } = require('../../../helpers/jobRuleMatch');
+const { applyRuleScope, reapplyCompanyJobRules } = require('../../../helpers/jobRuleMatch');
 
 const pagePath = (suffix = '') =>
   `${process.env.MIPIE_BACKEND_URL || ''}/company/jobAssignmentRule${suffix}`;
@@ -143,6 +143,8 @@ router.get('/jobAssignmentRule', isCompany, async (req, res) => {
       req.flash('error', 'Company not found');
       return res.redirect(`${process.env.MIPIE_BACKEND_URL}/company/dashboard`);
     }
+
+    await reapplyCompanyJobRules(company._id);
 
     const [rules, categories, jobs, hrs] = await Promise.all([
       populateRule(JobAssignmentRule.find({ company: company._id })).sort({ createdAt: -1 }).lean(),
@@ -283,6 +285,7 @@ router.post('/jobAssignmentRule/:id/delete', isCompany, async (req, res) => {
     const company = await loadCompanyContext(req);
     const rule = await JobAssignmentRule.findOneAndDelete({ _id: req.params.id, company: company._id });
     if (!rule) return res.redirect(pagePath('?error=' + encodeURIComponent('Rule not found')));
+    await applyRuleScope(rule);
     return res.redirect(pagePath('?notice=' + encodeURIComponent('Job assignment rule deleted')));
   } catch (error) {
     console.error('[Company JobRule] delete error:', error);

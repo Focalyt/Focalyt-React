@@ -13,7 +13,7 @@ const {
 const exactInsensitive = (value) =>
   new RegExp(`^${String(value || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
 
-const VACANCY_FIELDS = '_id title hr _jobCategory collegeAcNo';
+const VACANCY_FIELDS = '_id title hr _jobCategory collegeAcNo _company postedFrom center';
 
 // Lead owner comes from the active job assignment rule for this job.
 // A sheet job id is kept. Vacancy.hr is only the fallback when no rule matches.

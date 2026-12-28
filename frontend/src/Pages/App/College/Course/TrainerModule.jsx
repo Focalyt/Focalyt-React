@@ -386,6 +386,8 @@ const mapApiAttendanceToClient = (groupedData = {}) => {
       mobile: row.mobile || '-',
       status: row.status || 'Not Marked',
       remarks: row.remarks || '',
+      dropout: !!row.dropout || row.status === 'Dropout',
+      dropoutDate: row.dropoutDate || '',
       attendanceMode: row.attendanceMode || '',
       periods: Array.isArray(row.periods) ? row.periods : [],
       attendancePercent: '-',
@@ -447,7 +449,7 @@ const computeStudentBatchAttendance = (studentId, sessions = [], attendanceRecor
     if (!rows?.length) return;
 
     const row = rows.find((entry) => String(entry.id) === String(studentId));
-    if (!row || row.status === 'Not Marked') return;
+    if (!row || row.status === 'Not Marked' || row.status === 'Dropout') return;
 
     markedSessions += 1;
     if (row.status === 'Present') presentSessions += 1;
@@ -561,6 +563,8 @@ const mapAppliedCourseToStudent = (profile) => {
     mobile,
     attendance: `${att || 0}%`,
     status: profile.dropout ? 'Dropout' : (profile.isBatchFreeze ? 'Frozen' : 'Active'),
+    dropout: !!profile.dropout,
+    dropoutDate: profile.dropoutDate || '',
     isBatchFreeze: !!profile.isBatchFreeze,
     isZeroPeriodAssigned: !!profile.isZeroPeriodAssigned,
     email: candidate.email || profile.email || '',
@@ -1066,6 +1070,10 @@ const ViewAttendanceRegisterModal = ({
                   <span className="legend-symbol not-marked">-</span>
                   <span className="legend-text">Not Marked</span>
                 </div>
+                <div className="legend-item">
+                  <span className="legend-symbol dropout">D</span>
+                  <span className="legend-text">Dropout</span>
+                </div>
               </div>
             </div>
           </div>
@@ -1271,12 +1279,27 @@ const getStudentPerformanceProfile = (student, sessions, attendanceRecordsBySess
   };
 };
 
-const ATTENDANCE_STATUSES = ['Present', 'Absent', 'Not Marked'];
+const ATTENDANCE_STATUSES = ['Present', 'Absent', 'Not Marked', 'Dropout'];
 
 const getAttendanceSymbolInfo = (status = 'Not Marked') => {
   if (status === 'Present') return { symbol: 'P', className: 'present', title: 'Present' };
   if (status === 'Absent') return { symbol: 'A', className: 'absent', title: 'Absent' };
+  if (status === 'Dropout') return { symbol: 'D', className: 'dropout', title: 'Dropout' };
   return { symbol: '-', className: 'not-marked', title: 'Not Marked' };
+};
+
+const toDropoutDateKey = (value) => {
+  if (!value) return '';
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  return toDateKey(value);
+};
+
+const isStudentDroppedOutForDate = (student, dateKey) => {
+  if (!student?.dropout && student?.status !== 'Dropout') return false;
+  const droppedOn = toDropoutDateKey(student.dropoutDate);
+  if (!droppedOn || !dateKey) return true;
+  return dateKey >= droppedOn;
 };
 
 const getStudentStatusForSession = (studentId, sessionId, attendanceRecordsBySession = {}) => {
@@ -1429,6 +1452,7 @@ const getStudentStatusBadge = (student = {}) => {
 const attendanceTone = (status) => {
   if (status === 'Present') return 'present';
   if (status === 'Absent') return 'absent';
+  if (status === 'Dropout') return 'dropout';
   return 'not-marked';
 };
 const createSessionAttendanceRows = (session, students = [], existingRows = [], options = {}) => {
@@ -1444,32 +1468,38 @@ const createSessionAttendanceRows = (session, students = [], existingRows = [], 
     const existing = existingById.get(String(student.id))
       || existingById.get(String(student.appliedCourseId || ''));
     const dummyStatus = getDummyStatusForDate(student.id, dateKey, index);
+    const droppedOut = isStudentDroppedOutForDate(student, dateKey) || existing?.status === 'Dropout';
     return {
       id: student.id,
       appliedCourseId: student.appliedCourseId || student.id,
       name: student.name,
       mobile: student.mobile || '-',
-      status: existing?.status || (useDummyStatuses ? dummyStatus : 'Not Marked'),
-      periods: Array.isArray(existing?.periods) ? existing.periods : [],
-      remarks: existing?.remarks || '',
+      status: droppedOut ? 'Dropout' : (existing?.status || (useDummyStatuses ? dummyStatus : 'Not Marked')),
+      periods: droppedOut ? [] : (Array.isArray(existing?.periods) ? existing.periods : []),
+      remarks: droppedOut ? '' : (existing?.remarks || ''),
+      dropout: droppedOut,
+      dropoutDate: student.dropoutDate || existing?.dropoutDate || '',
       attendancePercent: existing?.attendancePercent || student.attendance || '-',
       isDummy: !!student.isDummy || String(student.id).startsWith('ST'),
     };
   });
 };
 const summarizeAttendanceRows = (rows = []) => {
-  const present = rows.filter((row) => row.status === 'Present').length;
-  const absent = rows.filter((row) => row.status === 'Absent').length;
-  const notMarked = rows.filter((row) => row.status === 'Not Marked').length;
-  const total = rows.length;
+  const dropout = rows.filter((row) => row.status === 'Dropout').length;
+  const activeRows = rows.filter((row) => row.status !== 'Dropout');
+  const present = activeRows.filter((row) => row.status === 'Present').length;
+  const absent = activeRows.filter((row) => row.status === 'Absent').length;
+  const notMarked = activeRows.filter((row) => row.status === 'Not Marked').length;
+  const total = activeRows.length;
   const attendance = total > 0 ? ((present / total) * 100).toFixed(1) : '0.0';
 
-  return { present, absent, notMarked, total, attendance };
+  return { present, absent, notMarked, dropout, total, attendance };
 };
 const ATTENDANCE_STATUS_ICONS = {
   Present: 'fa-check',
   Absent: 'fa-times',
   'Not Marked': 'fa-clock',
+  Dropout: 'fa-user-slash',
 };
 
 const AttendanceStatusControl = ({ status, label, onChange, readOnly, disabled }) => {
@@ -1528,13 +1558,25 @@ const AttendancePercentCell = ({ percentage, description }) => {
   );
 };
 
-const AttendanceStudentCell = ({ row }) => (
+const AttendanceStudentCell = ({ row, showDropoutToggle = false, readOnly = false, saving = false, onStatusChange }) => (
   <td className="attendance-student-col">
     <div className="attendance-student">
       <span className="attendance-avatar" aria-hidden="true">{getInitials(row.name)}</span>
       <span>
         <strong>{row.name}</strong>
         <small>{row.mobile}</small>
+        {row.status === 'Dropout' ? <em className="attendance-dropout-badge">Dropout · stays in batch</em> : null}
+        {showDropoutToggle && !readOnly ? (
+          <label className={`attendance-status-check attendance-status-check--dropout${row.status === 'Dropout' ? ' is-checked' : ''}`}>
+            <input
+              type="checkbox"
+              checked={row.status === 'Dropout'}
+              disabled={saving}
+              onChange={() => onStatusChange?.(row.id, row.status === 'Dropout' ? 'Not Marked' : 'Dropout')}
+            />
+            <span>Dropout</span>
+          </label>
+        ) : null}
       </span>
     </div>
   </td>
@@ -2677,7 +2719,8 @@ const AttendanceManagementModal = ({
       acc[info.className] = (acc[info.className] || 0) + 1;
       return acc;
     }, {});
-    const total = registerStudents.length;
+    const dropoutCount = dayStats.dropout || 0;
+    const total = Math.max(0, registerStudents.length - dropoutCount);
     const presentCount = dayStats.present || 0;
     const percentage = total > 0 ? ((presentCount / total) * 100).toFixed(1) : '0.0';
     return { dayStats, percentage };
@@ -3004,6 +3047,10 @@ const AttendanceManagementModal = ({
                     <span className="legend-symbol not-marked">-</span>
                     <span className="legend-text">Not Marked</span>
                   </div>
+                  <div className="legend-item">
+                    <span className="legend-symbol dropout">D</span>
+                    <span className="legend-text">Dropout</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3016,6 +3063,7 @@ const AttendanceManagementModal = ({
                   { tone: 'blue', icon: 'fa-users', value: stats.total, label: 'Total Students' },
                   { tone: 'green', icon: 'fa-check', value: stats.present, label: 'Present' },
                   { tone: 'red', icon: 'fa-times', value: stats.absent, label: 'Absent' },
+                  { tone: 'slate', icon: 'fa-user-slash', value: stats.dropout, label: 'Dropout' },
                   { tone: 'amber', icon: 'fa-chart-bar', value: `${stats.attendance}%`, label: 'Attendance' },
                 ].map(({ tone, icon, value, label }) => (
                   <div className={`attendance-stat-card attendance-stat-card--${tone}`} key={tone}>
@@ -3075,7 +3123,13 @@ const AttendanceManagementModal = ({
                       return (
                         <tr key={row.id} className="attendance-row">
                           <td className="attendance-number-col"><span>{index + 1}</span></td>
-                          <AttendanceStudentCell row={row} />
+                          <AttendanceStudentCell
+                            row={row}
+                            showDropoutToggle={periodSlots.length > 0}
+                            readOnly={readOnly}
+                            saving={saving}
+                            onStatusChange={onStatusChange}
+                          />
                           {periodSlots.length ? (
                             periodSlots.map((slot, slotIndex) => {
                               const periodStatus = periodStatuses[slotIndex];
@@ -3084,10 +3138,10 @@ const AttendanceManagementModal = ({
                                 <td key={slot.name} className="attendance-period-col" data-label={slot.name}>
                                   <div className="attendance-period-cell">
                                     <AttendanceStatusControl
-                                      status={periodStatus}
+                                      status={row.status === 'Dropout' ? 'Dropout' : periodStatus}
                                       label={`${row.name} – ${slot.name} attendance`}
-                                      readOnly={readOnly}
-                                      disabled={saving}
+                                      readOnly={readOnly || row.status === 'Dropout'}
+                                      disabled={saving || row.status === 'Dropout'}
                                       onChange={(status) => onPeriodStatusChange(row.id, slot.name, status)}
                                     />
                                     <input
@@ -3097,7 +3151,7 @@ const AttendanceManagementModal = ({
                                       aria-label={`${row.name} ${slot.name} remark`}
                                       title={periodStatus === 'Absent' ? `Remark for ${slot.name}` : `Available when ${slot.name} is marked Absent`}
                                       value={periodRemarks}
-                                      disabled={readOnly || saving || periodStatus !== 'Absent'}
+                                      disabled={readOnly || saving || row.status === 'Dropout' || periodStatus !== 'Absent'}
                                       onChange={(event) => onPeriodRemarksChange?.(row.id, slot.name, event.target.value)}
                                     />
                                   </div>
@@ -3153,6 +3207,7 @@ const AttendanceManagementModal = ({
               </div>
               <div className="attendance-dashboard__total">
                 Batch Attendance: <strong>{stats.present} / {stats.total} ({stats.attendance}%)</strong>
+                {stats.dropout ? <span> · {stats.dropout} dropout excluded</span> : null}
               </div>
             </div>
           )}
@@ -5347,20 +5402,38 @@ const TrainerModule = () => {
       return;
     }
 
-    let lastPayload = {};
-    for (const item of dbTargets) {
+    try {
       const response = await axios.post(
         `${backendUrl}/college/trainer/session-done`,
-        { sessionId: item.id, remark: trimmed },
+        {
+          sessionId: dbTargets[0].id,
+          sessionIds: dbTargets.map((item) => item.id),
+          remark: trimmed,
+        },
         { headers: { 'x-auth': token } }
       );
       if (!response.data?.status) {
         throw new Error(response.data?.message || 'Failed to mark session done');
       }
-      lastPayload = response.data.data || {};
+      const payload = response.data.data || {};
+      const markedIds = new Set(
+        (Array.isArray(payload.sessions) ? payload.sessions : [payload])
+          .map((item) => String(item?.id || item?._id || ''))
+          .filter(Boolean)
+      );
+      const markedTargets = markedIds.size
+        ? targets.filter((item) => markedIds.has(String(item.id)))
+        : targets;
+      applyLocal(markedTargets.length ? markedTargets : targets, payload);
+      notify(markedTargets.length > 1 ? `${markedTargets.length} sessions marked done` : 'Session marked done');
+    } catch (error) {
+      const partial = error?.response?.data?.data?.sessions;
+      if (Array.isArray(partial) && partial.length) {
+        const markedIds = new Set(partial.map((item) => String(item?.id || item?._id || '')).filter(Boolean));
+        applyLocal(targets.filter((item) => markedIds.has(String(item.id))), partial[partial.length - 1] || {});
+      }
+      throw error;
     }
-    applyLocal(targets, lastPayload);
-    notify(targets.length > 1 ? `${targets.length} sessions marked done` : 'Session marked done');
   };
   const uploadEvidenceFile = async (sessionId, docId, file) => {
     if (!file) return;
@@ -5555,6 +5628,8 @@ const TrainerModule = () => {
         if (field === 'remarks' && row.status !== 'Absent') return row;
         const next = { ...row, [field]: value };
         if (field === 'status' && value !== 'Absent') next.remarks = '';
+        if (field === 'status') next.dropout = value === 'Dropout';
+        if (field === 'status' && value === 'Dropout') next.periods = [];
         return next;
       }),
     }));
@@ -5563,7 +5638,7 @@ const TrainerModule = () => {
     setAttendanceRecordsBySession((prev) => ({
       ...prev,
       [attendanceModal.sessionId]: (prev[attendanceModal.sessionId] || []).map((row) => {
-        if (row.id !== studentId) return row;
+        if (row.id !== studentId || row.status === 'Dropout') return row;
         const periods = (row.periods || []).map((period) => (
           period.name === periodName
             ? { ...period, status, remarks: status === 'Absent' ? (period.remarks || '') : '' }
@@ -5609,6 +5684,7 @@ const TrainerModule = () => {
     }
 
     const unmarkedRows = attendanceRows.filter((row) => {
+      if (row.status === 'Dropout') return false;
       if (Array.isArray(row.periods) && row.periods.length) {
         return row.periods.some((period) => period.status !== 'Present' && period.status !== 'Absent');
       }
@@ -5620,8 +5696,8 @@ const TrainerModule = () => {
       const who = `${names.join(', ')}${extra > 0 ? ` and ${extra} more` : ''}`;
       notify(
         unmarkedRows.length === 1
-          ? `${who || 'This student'} must be marked Present or Absent before saving.`
-          : `Mark every student as Present or Absent before saving. Still not marked: ${who}.`
+          ? `${who || 'This student'} must be marked Present, Absent, or Dropout before saving.`
+          : `Mark every remaining student as Present or Absent before saving. Still not marked: ${who}.`
       );
       return;
     }
@@ -5641,8 +5717,9 @@ const TrainerModule = () => {
             appliedCourseId: row.appliedCourseId || row.id,
             status: row.status,
             remarks: row.remarks || '',
+            dropout: row.status === 'Dropout',
             attendanceMode: attendanceBatchConfig?.mode || '',
-            periods: attendanceBatchConfig?.mode === 'fixedSessions' ? (row.periods || []) : [],
+            periods: row.status === 'Dropout' || attendanceBatchConfig?.mode !== 'fixedSessions' ? [] : (row.periods || []),
           })),
         },
         { headers: { 'x-auth': token } }
@@ -5667,8 +5744,22 @@ const TrainerModule = () => {
             status: saved?.status || 'Not Marked',
             periods: Array.isArray(saved?.periods) ? saved.periods : (row.periods || []),
             remarks: saved?.remarks || '',
+            dropout: saved?.status === 'Dropout' || !!saved?.dropout,
+            dropoutDate: saved?.dropoutDate || row.dropoutDate || '',
           };
         }),
+      }));
+
+      setStudents((prev) => prev.map((student) => {
+        const saved = savedById.get(String(student.appliedCourseId || student.id));
+        if (!saved) return student;
+        const dropout = saved.status === 'Dropout' || !!saved.dropout;
+        return {
+          ...student,
+          dropout,
+          dropoutDate: dropout ? (saved.dropoutDate || student.dropoutDate || '') : '',
+          status: dropout ? 'Dropout' : (student.isBatchFreeze ? 'Frozen' : 'Active'),
+        };
       }));
 
       const stats = savedSession
@@ -8666,7 +8757,7 @@ const PORTAL_CSS = `
   }
   .attendance-stat-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(120px, 1fr));
+    grid-template-columns: repeat(5, minmax(110px, 1fr));
     gap: 12px;
     margin-bottom: 16px;
   }
@@ -8687,6 +8778,7 @@ const PORTAL_CSS = `
   .attendance-stat-card--green { background: #059669; }
   .attendance-stat-card--red { background: #dc2626; }
   .attendance-stat-card--amber { background: #d97706; }
+  .attendance-stat-card--slate { background: #475569; }
   .attendance-register {
     border: 1px solid #e2e8f0;
     border-radius: 10px;
@@ -9164,6 +9256,20 @@ const PORTAL_CSS = `
   .legend-symbol.present { background: #ecfdf5; color: #059669; }
   .legend-symbol.absent { background: #fef2f2; color: #dc2626; }
   .legend-symbol.not-marked { background: #f1f5f9; color: #94a3b8; }
+  .legend-symbol.dropout { background: #e2e8f0; color: #334155; }
+  .attendance-cell.dropout { background: #f8fafc; }
+  .attendance-cell.dropout .attendance-symbol { color: #334155; }
+  .attendance-dropout-badge {
+    display: inline-flex;
+    margin-top: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+    font-size: 10px;
+    font-style: normal;
+    font-weight: 800;
+  }
   .register-legend-hint {
     margin: 10px 0 0;
     font-size: 11px;
@@ -9248,6 +9354,7 @@ const PORTAL_CSS = `
   .attendance-pill--present { background: #dcfce7; color: #047857; }
   .attendance-pill--absent { background: #fee2e2; color: #b91c1c; }
   .attendance-pill--not-marked { background: #e2e8f0; color: #475569; }
+  .attendance-pill--dropout { background: #e2e8f0; color: #334155; }
   .attendance-day-label {
     display: inline-flex;
     align-items: center;
@@ -9517,6 +9624,7 @@ const PORTAL_CSS = `
   .attendance-stat-card--green { background: linear-gradient(135deg, #10b981, #047857); }
   .attendance-stat-card--red { background: linear-gradient(135deg, #f87171, #b91c1c); }
   .attendance-stat-card--amber { background: linear-gradient(135deg, #fbbf24, #c2410c); }
+  .attendance-stat-card--slate { background: linear-gradient(135deg, #64748b, #334155); }
   .attendance-register {
     border-radius: 14px;
     border-color: #e2e8f0;
@@ -9568,6 +9676,7 @@ const PORTAL_CSS = `
   .attendance-pill--present { background: #dcfce7; color: #047857; }
   .attendance-pill--absent { background: #fee2e2; color: #b91c1c; }
   .attendance-pill--not-marked { background: #f1f5f9; color: #64748b; }
+  .attendance-pill--dropout { background: #e2e8f0; color: #334155; }
   .attendance-dashboard {
     width: min(1760px, 100%);
     max-height: min(94dvh, calc(100dvh - 20px));
@@ -9641,7 +9750,7 @@ const PORTAL_CSS = `
   .attendance-summary-view .attendance-exclusion-note { margin: 0 0 10px; }
   .attendance-summary-view .attendance-stat-grid {
     flex: 0 0 auto;
-    grid-template-columns: repeat(4, minmax(max-content, 1fr));
+    grid-template-columns: repeat(5, minmax(max-content, 1fr));
     gap: 9px;
     margin-bottom: 10px;
     overflow-x: auto;
@@ -9770,11 +9879,17 @@ const PORTAL_CSS = `
     color: #334155;
     border-color: #94a3b8;
   }
+  .attendance-status-check--dropout.is-checked {
+    background: #e2e8f0;
+    color: #334155;
+    border-color: #94a3b8;
+  }
+  .attendance-status-check--dropout.is-checked input { accent-color: #334155; }
   .attendance-status-check:has(input:disabled) {
     opacity: 0.6;
     cursor: not-allowed;
   }
-  .attendance-table--summary .attendance-status-col { min-width: 420px; }
+  .attendance-table--summary .attendance-status-col { min-width: 520px; }
   .attendance-table--summary .attendance-remark-col { min-width: 220px; width: 22%; }
   .attendance-table--summary .attendance-pill { gap: 7px; }
   .attendance-table--summary .attendance-percent-col { width: 15%; min-width: 140px; }

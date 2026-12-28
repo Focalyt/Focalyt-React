@@ -607,6 +607,62 @@ const buildSyllabusTree = (outline, sessions, hideEmpty) => {
   return list;
 };
 
+const outlineFromSessions = (sessions = []) => {
+  const units = [];
+  const byUnit = new Map();
+  (sessions || []).forEach((sess) => {
+    const hasUnit = Boolean(String(sess.unitNumber || "").trim() || String(sess.unitName || "").trim());
+    const hasChapter = Boolean(String(sess.chapterNumber || "").trim() || String(sess.chapterName || "").trim());
+    if (!hasUnit && !hasChapter) return;
+    const unitKey = keyOf(sess.unitNumber, sess.unitName);
+    if (!byUnit.has(unitKey)) {
+      const unit = {
+        number: String(sess.unitNumber || ""),
+        name: sess.unitName || "",
+        chapters: [],
+      };
+      byUnit.set(unitKey, unit);
+      units.push(unit);
+    }
+    if (hasChapter) {
+      const unit = byUnit.get(unitKey);
+      const chapterKey = keyOf(sess.chapterNumber, sess.chapterName);
+      if (!unit.chapters.some((chapter) => keyOf(chapter.number, chapter.name) === chapterKey)) {
+        unit.chapters.push({
+          number: String(sess.chapterNumber || ""),
+          name: sess.chapterName || "",
+        });
+      }
+    }
+  });
+  return units;
+};
+
+const mergeOutline = (outline = [], extra = []) => {
+  const next = (Array.isArray(outline) ? outline : []).map((unit) => ({
+    number: unit.number || "",
+    name: unit.name || "",
+    chapters: Array.isArray(unit.chapters)
+      ? unit.chapters.map((chapter) => ({ number: chapter.number || "", name: chapter.name || "" }))
+      : [],
+  }));
+  (extra || []).forEach((unit) => {
+    const unitKey = keyOf(unit.number, unit.name);
+    let existing = next.find((item) => keyOf(item.number, item.name) === unitKey);
+    if (!existing) {
+      existing = { number: unit.number || "", name: unit.name || "", chapters: [] };
+      next.push(existing);
+    }
+    (unit.chapters || []).forEach((chapter) => {
+      const chapterKey = keyOf(chapter.number, chapter.name);
+      if (!existing.chapters.some((item) => keyOf(item.number, item.name) === chapterKey)) {
+        existing.chapters.push({ number: chapter.number || "", name: chapter.name || "" });
+      }
+    });
+  });
+  return next;
+};
+
 /* ---------------------------------------------------------------
    Small building blocks
 ---------------------------------------------------------------- */
@@ -717,8 +773,16 @@ const AcademicCoordinatorMockup = () => {
     console.log("permissions", permissions)
   }, [permissions])
   useEffect(() => {
-    setOutline(selectedCourseId ? loadOutline(selectedCourseId) : []);
-  }, [selectedCourseId]);
+    if (!selectedCourseId) {
+      setOutline([]);
+      return;
+    }
+    const course = courses.find((item) => String(item._id) === String(selectedCourseId));
+    const fromCourse = Array.isArray(course?.syllabusOutline) ? course.syllabusOutline : [];
+    const merged = mergeOutline(loadOutline(selectedCourseId), fromCourse);
+    setOutline(merged);
+    saveOutline(selectedCourseId, merged);
+  }, [selectedCourseId, courses]);
 
   useEffect(() => {
     const token = getAuthToken();
@@ -794,6 +858,16 @@ const AcademicCoordinatorMockup = () => {
           setActivityTypes(types);
           setSessions(mapped);
           setCourseTots(totRows);
+          if (nextCourseId) {
+            const courseRow = courseRows.find((course) => String(course._id) === String(nextCourseId));
+            const fromCourse = Array.isArray(courseRow?.syllabusOutline) ? courseRow.syllabusOutline : [];
+            const mergedOutline = mergeOutline(
+              mergeOutline(loadOutline(nextCourseId), fromCourse),
+              outlineFromSessions(mapped)
+            );
+            saveOutline(nextCourseId, mergedOutline);
+            setOutline(mergedOutline);
+          }
           if (querySessionId && mapped.some((session) => session.id === String(querySessionId))) {
             setSelectedId(String(querySessionId));
           }
@@ -1126,6 +1200,12 @@ const AcademicCoordinatorMockup = () => {
   };
 
   const deleteSession = async (id) => {
+    const session = sessions.find((item) => item.id === id);
+    const name = session?.name || "this session";
+    const confirmMessage = sessionIsLocked(session)
+      ? `This session is already assigned. Do you really want to delete "${name}"?`
+      : `Delete "${name}"?`;
+    if (!window.confirm(confirmMessage)) return;
     const token = getAuthToken();
     if (!token) {
       setToast({ type: "error", message: "Please sign in to delete sessions" });
@@ -1134,6 +1214,12 @@ const AcademicCoordinatorMockup = () => {
     try {
       await deleteSessionApi(token, id);
       setSessions((prev) => prev.filter((s) => s.id !== id));
+      setPickedIds((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
       if (selectedId === id) setSelectedId(null);
       setToast({ type: "success", message: "Session plan deleted" });
     } catch (err) {
@@ -1225,7 +1311,24 @@ const AcademicCoordinatorMockup = () => {
 
   const persistOutline = (next) => {
     setOutline(next);
-    if (selectedCourseId) saveOutline(selectedCourseId, next);
+    if (!selectedCourseId) return;
+    saveOutline(selectedCourseId, next);
+    const token = getAuthToken();
+    if (!token) return;
+    axios.patch(
+      `${BACKEND_URL}/college/courses/${selectedCourseId}/syllabus-outline`,
+      { outline: next },
+      { headers: authHeaders(token) }
+    ).then((res) => {
+      const saved = Array.isArray(res.data?.data) ? res.data.data : next;
+      setCourses((prev) => prev.map((course) => (
+        String(course._id) === String(selectedCourseId)
+          ? { ...course, syllabusOutline: saved }
+          : course
+      )));
+    }).catch((err) => {
+      console.error("Failed to save syllabus outline", err);
+    });
   };
 
   const openAddUnit = () => {
@@ -1377,6 +1480,7 @@ const AcademicCoordinatorMockup = () => {
           onAddSession={openAddSession}
           onRemoveUnit={removeOutlineUnit}
           onRemoveChapter={removeOutlineChapter}
+          onDeleteSession={deleteSession}
           selectedId={selectedId}
           setSelectedId={setSelectedId}
           selected={selected}
@@ -1533,7 +1637,7 @@ const AcademicCoordinatorMockup = () => {
 const Workspace = (props) => {
   const {
     display, distribution, search, setSearch, tree, courseStructure, showNewPlan,
-    onAddUnit, onAddChapter, onAddSession, onRemoveUnit, onRemoveChapter,
+    onAddUnit, onAddChapter, onAddSession, onRemoveUnit, onRemoveChapter, onDeleteSession,
     selectedId, setSelectedId, selected, activityTypes, onNewPlan, onEdit,
     onDelete, onRefer, onReferPicked, pickedIds, pickedCount, onTogglePick, onTogglePickedMany,
     canAssignTrainer, permissions, onSetActivity, onAddTot, onAddTlm, onManageActivities,
@@ -1622,6 +1726,7 @@ const Workspace = (props) => {
           onAddSession={onAddSession}
           onRemoveUnit={onRemoveUnit}
           onRemoveChapter={onRemoveChapter}
+          onDeleteSession={onDeleteSession}
           activityTypes={activityTypes || []}
           pickedIds={pickedIds}
           onTogglePick={onTogglePick}
@@ -1662,7 +1767,10 @@ const TickBox = ({ checked, indeterminate = false, title, onChange }) => (
   />
 );
 
-const SessionRow = ({ s, selectedId, setSelectedId, activityTypes = [], picked = false, onTogglePick }) => {
+const sessionIsLocked = (session) =>
+  session?.status === "Assigned" || session?.status === "In Progress" || session?.status === "Completed";
+
+const SessionRow = ({ s, selectedId, setSelectedId, activityTypes = [], picked = false, onTogglePick, onDelete }) => {
   const isSel = selectedId === s.id;
   const barColor = activityTypes.find((a) => a.id === (s.activityIds || [])[0])?.color || T.mute;
   return (
@@ -1684,6 +1792,15 @@ const SessionRow = ({ s, selectedId, setSelectedId, activityTypes = [], picked =
           onChange={(on) => onTogglePick(s.id, on)}
         />
       )}
+      {onDelete && (
+        <RowAction
+          danger
+          title="Delete session"
+          onClick={() => onDelete(s.id)}
+        >
+          ×
+        </RowAction>
+      )}
       <span style={{ width: 5, height: 22, borderRadius: 3, background: barColor, flexShrink: 0 }} />
       <span style={{ fontSize: 12, color: T.mute, width: 18, flexShrink: 0 }}>{s.number ? String(s.number).padStart(2, "0") : "—"}</span>
       <span style={{ fontSize: 13, fontWeight: 500, flex: 1 }}>{s.name}</span>
@@ -1695,18 +1812,20 @@ const SessionRow = ({ s, selectedId, setSelectedId, activityTypes = [], picked =
   );
 };
 
-const RowAction = ({ title, onClick, danger = false, label = "", children }) => (
+const RowAction = ({ title, onClick, danger = false, label = "", disabled = false, children }) => (
   <button
     type="button"
     title={title}
     aria-label={title}
-    onClick={(e) => { e.stopPropagation(); onClick(); }}
+    disabled={disabled}
+    onClick={(e) => { e.stopPropagation(); if (!disabled) onClick(); }}
     style={{
-      height: 24, minWidth: 24, borderRadius: 999, border: "none", cursor: "pointer", flexShrink: 0,
+      height: 24, minWidth: 24, borderRadius: 999, border: "none", cursor: disabled ? "not-allowed" : "pointer", flexShrink: 0,
       display: "flex", alignItems: "center", justifyContent: "center", gap: 4,
       fontSize: label ? 12 : 15, fontWeight: 700, lineHeight: 1,
       padding: label ? "0 10px" : 0, whiteSpace: "nowrap",
       background: danger ? "#fee2e2" : T.coralTint, color: danger ? "#b91c1c" : T.coral,
+      opacity: disabled ? 0.45 : 1,
     }}
   >
     {children}
@@ -1773,7 +1892,7 @@ const pickStateFor = (ids, pickedIds) => {
 
 const TocPanel = ({
   display, tree, courseStructure, searching, selectedId, setSelectedId, onCreateFirst,
-  onAddUnit, onAddChapter, onAddSession, onRemoveUnit, onRemoveChapter, activityTypes = [],
+  onAddUnit, onAddChapter, onAddSession, onRemoveUnit, onRemoveChapter, onDeleteSession, activityTypes = [],
   pickedIds, onTogglePick, onToggleMany, onAssignPicked, onApplyTotPicked, canAssign = false,
 }) => {
   const [collapsed, setCollapsed] = useState({});
@@ -1953,6 +2072,7 @@ const TocPanel = ({
                         activityTypes={activityTypes}
                         picked={Boolean(pickedIds?.has(s.id))}
                         onTogglePick={canAssign ? onTogglePick : undefined}
+                        onDelete={onDeleteSession}
                       />
                     ))}
                   </div>
@@ -2013,6 +2133,7 @@ const TocPanel = ({
                               activityTypes={activityTypes}
                               picked={Boolean(pickedIds?.has(s.id))}
                               onTogglePick={canAssign ? onTogglePick : undefined}
+                              onDelete={onDeleteSession}
                             />
                           ))
                         )}
@@ -2222,7 +2343,7 @@ const DetailPanel = ({ display, session, onEdit, onDelete, onRefer, onReferPicke
 
   const colors = (session.activityIds || []).map((id) => (activityTypes || []).find((a) => a.id === id)?.color || T.mute);
   const gradient = colors.length > 1 ? `linear-gradient(90deg, ${colors.join(",")})` : colors[0];
-  const isAssigned = session.status === "Assigned" || session.status === "In Progress" || session.status === "Completed";
+  const isAssigned = sessionIsLocked(session);
   const eligibilityTotal = sumTotMarks(session.totQuestions);
   const eligibilityPassPercent = toPassPercentage(session.totPassPercentage, TOT_PASS_PERCENT_DEFAULT);
   const eligibilityPass = eligibilityTotal > 0 ? Math.ceil((eligibilityTotal * eligibilityPassPercent) / 100) : 0;
@@ -2397,9 +2518,8 @@ const DetailPanel = ({ display, session, onEdit, onDelete, onRefer, onReferPicke
               )}
         
         <button
-          disabled={isAssigned}
           onClick={onDelete}
-          style={{ flex: 1, height: 40, borderRadius: 12, border: `1px solid ${T.line}`, background: isAssigned ? T.page : "#fff", color: isAssigned ? T.mute : "#b91c1c", fontSize: 13, fontWeight: 600, cursor: isAssigned ? "not-allowed" : "pointer" }}
+          style={{ flex: 1, height: 40, borderRadius: 12, border: `1px solid ${T.line}`, background: "#fff", color: "#b91c1c", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
         >
           Delete
         </button>
