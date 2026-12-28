@@ -9,6 +9,25 @@ const THUMB_FALLBACK = '/Assets/public_assets/images/newjoblisting/course_img.jp
 const CARD_THUMB_W = 640;
 const CARD_THUMB_H = 360;
 
+function formatInr(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount <= 0) return '';
+  return `₹${amount.toLocaleString('en-IN')}`;
+}
+
+export function formatJobSalary(job) {
+  if (!job) return 'N/A';
+  if (job.isFixed) {
+    const amount = formatInr(job.amount);
+    return amount || 'N/A';
+  }
+  const min = formatInr(job.min);
+  const max = formatInr(job.max);
+  if (min && max) return `${min} – ${max}`;
+  if (min || max) return min || max;
+  return 'N/A';
+}
+
 export function formatJobExperience(job) {
   if ((job.experience === 0 && job.experienceMonths === 0) || (job.experience === 0 && !job.experienceMonths)) {
     return 'Fresher';
@@ -35,6 +54,7 @@ export function JobCard({ job, thumbUrl, bucketUrl, onPlayVideo, onShare, onLear
     : 'NA';
   const videoUrl = resolveJobVideoUrl(bucketUrl, job);
   const expLabel = formatJobExperience(job);
+  const salaryLabel = formatJobSalary(job);
   const thumb = thumbUrl || THUMB_FALLBACK;
   const thumbImg = (
     <OptimizedImage
@@ -105,6 +125,10 @@ export function JobCard({ job, thumbUrl, bucketUrl, onPlayVideo, onShare, onLear
         </div>
 
         <div className="job-card-details">
+          <div className="job-detail-cell job-detail-cell--wide">
+            <OptimizedImage src="/Assets/public_assets/images/purple/reg_fee.png" alt="" className="job-detail-icon" width={18} height={18} loading="lazy" decoding="async" preferWebp={false} />
+            <span title={`Salary ${salaryLabel}`}>Salary {salaryLabel}</span>
+          </div>
           <div className="job-detail-cell">
             <OptimizedImage src="/Assets/public_assets/images/newjoblisting/qualification.png" alt="" className="job-detail-icon" width={18} height={18} loading="lazy" decoding="async" preferWebp />
             <span title={job._qualification?.name || 'N/A'}>{job._qualification?.name || 'N/A'}</span>

@@ -1942,6 +1942,7 @@ Provide analysis in clear format.`;
   padding: 8px;
   min-width: 0;
 }
+.foc-jobs-page .job-detail-cell--wide {
 .foc-jobs-page .job-detail-icon {
   width: 18px;
   height: 18px;

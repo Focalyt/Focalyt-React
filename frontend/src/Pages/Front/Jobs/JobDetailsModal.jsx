@@ -30,8 +30,20 @@ function locationLabel(job) {
 
 function salaryLabel(job) {
   if (!job) return "N/A";
-  if (job.isFixed) return `₹ ${job.amount || "NA"}`;
-  return `Range ₹ ${job.min || "NA"} - ${job.max || "NA"}`;
+  const money = (value) => {
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount <= 0) return "";
+    return `₹${amount.toLocaleString("en-IN")}`;
+  };
+  if (job.isFixed) {
+    const amount = money(job.amount);
+    return amount || "N/A";
+  }
+  const min = money(job.min);
+  const max = money(job.max);
+  if (min && max) return `${min} – ${max}`;
+  if (min || max) return min || max;
+  return "N/A";
 }
 
 function DetailRow({ icon, label, children, scroll }) {

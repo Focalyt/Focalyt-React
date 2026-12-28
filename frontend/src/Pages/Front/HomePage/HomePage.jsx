@@ -2512,6 +2512,9 @@ const STYLES = `
   padding: 8px;
   min-width: 0;
 }
+#future-jobs .job-detail-cell--wide {
+  grid-column: 1 / -1;
+}
 #future-jobs .job-detail-icon {
   width: 18px;
   height: 18px;
@@ -6502,7 +6505,7 @@ export default function HomePage() {
             )}
 
             <div style={{ marginTop: 18, textAlign: "center" }}>
-              <Link to="/events" className="btn-ghost">
+              <Link to="opportunities?type=events" className="btn-ghost">
                 View all events →
               </Link>
             </div>
@@ -6607,7 +6610,7 @@ export default function HomePage() {
               </div>
             )}
             <div style={{ marginTop: 18, textAlign: "center" }}>
-              <Link to="/courses" className="btn-ghost">
+              <Link to="/opportunities?type=courses" className="btn-ghost">
                 View all courses →
               </Link>
             </div>
@@ -6694,7 +6697,7 @@ export default function HomePage() {
             )}
 
             <div style={{ marginTop: 18, textAlign: "center" }}>
-              <Link to="/joblisting" className="btn-ghost">
+              <Link to="/opportunities?type=jobs" className="btn-ghost">
                 View all jobs →
               </Link>
             </div>

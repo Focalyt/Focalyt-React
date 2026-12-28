@@ -523,6 +523,7 @@
 .nk-board .job-card-company, .nk-board .course-sector { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nk-board .job-card-details, .nk-board .course-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .nk-board .job-detail-cell, .nk-board .course-meta .m { display: flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px; min-width: 0; }
+.nk-board .job-detail-cell--wide { grid-column: 1 / -1; }
 .nk-board .course-meta .m { display: block; }
 .nk-board .course-meta .m--wide { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
 .nk-board .job-detail-icon {
