@@ -393,18 +393,21 @@ router.get("/joblisting", async (req, res) => {
 	]
 
 	const countJobs = await Vacancy.find(filter).countDocuments()
-	const perPage = 100;
-	const p = parseInt(req.query.page);
-	const page = p || 1;
+	const DEFAULT_PER_PAGE = 10;
+	const MAX_PER_PAGE = 100;
+	const requestedLimit = parseInt(req.query.limit ?? req.query.perPage, 10);
+	const perPage = requestedLimit > 0 ? Math.min(requestedLimit, MAX_PER_PAGE) : DEFAULT_PER_PAGE;
+	const p = parseInt(req.query.page, 10);
+	const page = p > 0 ? Math.min(p, 100000) : 1;
 	const totalPages = Math.ceil(countJobs / perPage);
 
+	// Sectors are filter options, so they are not paged along with the jobs.
 	const sectors = await CourseSectors.find({})
 		.select("name image status")
 		.sort({ createdAt: -1 })
-		.skip(perPage * page - perPage)
-		.limit(perPage);
+		.limit(MAX_PER_PAGE);
 
-	let recentJobs = await Vacancy.find(filter).populate(populate).sort({ sequence: 1, createdAt: -1 }).skip(perPage * page - perPage).limit(perPage);
+	let recentJobs = await Vacancy.find(filter).populate(populate).sort({ sequence: 1, createdAt: -1, _id: -1 }).skip(perPage * (page - 1)).limit(perPage);
 
 	let testData = await Vacancy.findOne().select("_industry");
 	console.log("Test Data:", testData);
@@ -430,6 +433,10 @@ router.get("/joblisting", async (req, res) => {
 		recentJobs,
 		totalPages,
 		page,
+		limit: perPage,
+		totalJobs: countJobs,
+		hasNextPage: page < totalPages,
+		hasPrevPage: page > 1,
 		data,
 		sectors,
 		uniqueSectors

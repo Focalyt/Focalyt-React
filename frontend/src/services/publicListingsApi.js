@@ -158,14 +158,16 @@ async function getWithFallback(path, params) {
 }
 
 /**
- * GET /joblisting — backend perPage is fixed at 100; supports ?page=
+ * GET /joblisting — supports ?page= and ?limit= (backend default 10, max 100).
+ * Callers here filter client-side, so request the max page size by default.
  */
 export function fetchJobListing({ page = 1, query = {} } = {}) {
   syncPublicListingsAuthScope();
   const safePage = Math.max(1, parseInt(page, 10) || 1);
-  const key = makeKey("joblisting", safePage, query);
+  const params = { limit: PUBLIC_LISTING_PAGE_SIZES.joblisting, page: safePage, ...query };
+  const key = makeKey("joblisting", safePage, params);
   return cachedFetch(key, async () => {
-    const response = await getWithFallback("/joblisting", { page: safePage, ...query });
+    const response = await getWithFallback("/joblisting", params);
     return normalizeJobs(response.data);
   });
 }
@@ -209,9 +211,9 @@ export function prefetchPublicListings(options = {}) {
   return Promise.all(tasks);
 }
 
-/** Backend page sizes (fixed server-side; documented for callers). */
+/** Page sizes used by this client. */
 export const PUBLIC_LISTING_PAGE_SIZES = {
-  joblisting: 100,
+  joblisting: 100, // max limit accepted by the backend
   courses: 50,
   event: null, // full payload today
 };

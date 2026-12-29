@@ -306,7 +306,7 @@ const LandingPage = ({ mode = "courses" }) => {
       setError("");
       try {
         if (isJobs) {
-          const response = await axios.get(`${backendUrl}/joblisting`);
+          const response = await axios.get(`${backendUrl}/joblisting`, { params: { limit: 100 } });
           setCourses(response.data.recentJobs ?? []);
           setUniqueSectors(response.data.uniqueSectors ?? []);
         } else {
