@@ -95,7 +95,7 @@ export default function CourseDetailsModal({ courseId, previewCourse, bucketUrl,
 
   const exploreJobs = () => {
     onClose();
-    navigate("/opportunities");
+    navigate("/");
   };
 
   return createPortal(

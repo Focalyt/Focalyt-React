@@ -1212,29 +1212,37 @@ const STYLES = `
   background: var(--surface);
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  margin-top: 112px;
+  margin: 0;
   padding: 12px 0; overflow: hidden;
   position: relative;
+  z-index: 1;
+}
+.foc-cyber-home > section#hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: calc(100vh - 40px);
+  margin-bottom: 0;
+  padding: 196px 1.5rem 56px;
+}
+.foc-cyber-home > section#hero > .container {
+  width: 100%;
 }
 @media(max-width:768px) {
-  .marquee-bar {
-    margin-top: 80px;
-  }
-  .foc-cyber-home section.hero .marquee-bar {
-    margin-bottom: 18px;
+  .foc-cyber-home .marquee-bar {
     padding: 10px 0;
     border-radius: 0;
     background: color-mix(in srgb, var(--surface) 92%, var(--bg));
     box-shadow: 0 1px 0 var(--border) inset;
   }
-  .foc-cyber-home section.hero .marquee-item {
+  .foc-cyber-home .marquee-item {
     font-size: 9px;
     letter-spacing: 0.12em;
     padding: 0 14px;
     gap: 8px;
   }
-  .foc-cyber-home section.hero .marquee-bar::before,
-  .foc-cyber-home section.hero .marquee-bar::after {
+  .foc-cyber-home .marquee-bar::before,
+  .foc-cyber-home .marquee-bar::after {
     width: 48px;
   }
 }
@@ -3937,9 +3945,9 @@ const STYLES = `
 }
 @media(max-width:768px) {
   .hero-inner, .area-panel, .why-grid, .projects-grid { grid-template-columns: 1fr; }
-  .foc-cyber-home section.hero {
+  .foc-cyber-home > section#hero {
     min-height: auto;
-    padding: 104px 0 52px;
+    padding: 214px 0 52px;
   }
   .hero .container {
     width: 100%;
@@ -4109,19 +4117,18 @@ const STYLES = `
   .partner-with-grid { grid-template-columns: 1fr; }
 }
 @media(max-width:480px) {
-  .foc-cyber-home section.hero {
-    padding-top: 78px;
+  .foc-cyber-home > section#hero {
+    padding-top: 210px;
     padding-bottom: 40px;
   }
   .foc-cyber-home section.hero .container {
     padding-left: 16px;
     padding-right: 16px;
   }
-  .foc-cyber-home section.hero .marquee-bar {
-    margin-bottom: 14px;
+  .foc-cyber-home .marquee-bar {
     padding: 9px 0;
   }
-  .foc-cyber-home section.hero .marquee-item {
+  .foc-cyber-home .marquee-item {
     font-size: 8.5px;
     padding: 0 12px;
   }
@@ -4197,13 +4204,10 @@ const STYLES = `
 /* Phone landscape only. A wide desktop window with a short height (DevTools docked
    at the bottom) should keep the normal hero, otherwise the buttons stretch full width. */
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 960px) {
-  .foc-cyber-home section.hero {
+  .foc-cyber-home > section#hero {
     min-height: auto;
-    padding: 108px 0 18px;
+    padding: 144px 0 18px;
     overflow: visible;
-  }
-  .foc-cyber-home section.hero .marquee-bar {
-    display: none;
   }
   .foc-cyber-home section.hero .container {
     padding-left: 14px;
@@ -5259,6 +5263,8 @@ function getInitialFocHomeTheme() { ... }
 
 
 const HOME_HASH_SCROLL_OFFSET = 130;
+const getHomeHashScrollOffset = () =>
+  Math.max(HOME_HASH_SCROLL_OFFSET, document.querySelector("header.front-header--cyber")?.offsetHeight || 0);
 
 const checkRegistrationStatus = (eventDate) => {
   const today = moment();
@@ -5615,7 +5621,7 @@ export default function HomePage() {
     }
     const el = document.getElementById(sectionId);
     if (!el) return;
-    const top = el.getBoundingClientRect().top + window.scrollY - HOME_HASH_SCROLL_OFFSET;
+    const top = el.getBoundingClientRect().top + window.scrollY - getHomeHashScrollOffset();
     window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   };
 
@@ -5625,7 +5631,7 @@ export default function HomePage() {
     const timer = setTimeout(() => {
       const el = document.getElementById(hash);
       if (!el) return;
-      const top = el.getBoundingClientRect().top + window.scrollY - HOME_HASH_SCROLL_OFFSET;
+      const top = el.getBoundingClientRect().top + window.scrollY - getHomeHashScrollOffset();
       window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
     }, 200);
     return () => clearTimeout(timer);
@@ -5671,16 +5677,6 @@ export default function HomePage() {
         <section className="hero grid-bg" id="hero">
           <div className="hero-orb1" />
           <div className="hero-orb2" />
-          <div className="marquee-bar">
-          <div className="marquee-track">
-            {[...MARQUEE, ...MARQUEE].map((m, i) => (
-              <div key={i} className="marquee-item">
-                <span className="mdot" />
-                {m}
-              </div>
-            ))}
-          </div>
-        </div>
           <div className="container">
             <div className="hero-inner">
               <div>
@@ -5701,29 +5697,6 @@ export default function HomePage() {
                     </span>
                   ))}
                 </div> */}
-                <div className="hero-btns">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => scrollToSection("future-jobs")}
-                  >
-                    Live Jobs →
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => scrollToSection("future-courses")}
-                  >
-                    Live Courses →
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => scrollToSection("events")}
-                  >
-                    Live Events →
-                  </button>
-                </div>
               </div>
 
               <div className="hero-right">
@@ -5755,20 +5728,29 @@ export default function HomePage() {
                     ))}
                   </div>
                 </div>
-                <button
+                {/* <button
                   type="button"
                   className="btn-primary hero-right-cta"
                   data-bs-toggle="modal"
                   data-bs-target="#partnerModal"
                 >
                   Partner with us →
-                </button>
+                </button> */}
               </div>
             </div>
           </div>
         </section>
 
-       
+        <div className="marquee-bar">
+          <div className="marquee-track">
+            {[...MARQUEE, ...MARQUEE].map((m, i) => (
+              <div key={i} className="marquee-item">
+                <span className="mdot" />
+                {m}
+              </div>
+            ))}
+          </div>
+        </div>
 
         <section className="section grid-bg" id="about">
           <div className="container">
@@ -6406,7 +6388,7 @@ export default function HomePage() {
           </div>
         </section> */}
 
-        <section className="section grid-bg" id="events">
+        {/* <section className="section grid-bg" id="events">
           <div className="container">
             <DeferredSection
               minHeight={360}
@@ -6459,7 +6441,7 @@ export default function HomePage() {
               <div className="text-center py-5">
                 <h3 className="text-muted">No Events found </h3>
               </div>
-            )} */}
+            )} 
 
             {expiredEvents.length > 0 && (
               <>
@@ -6505,14 +6487,14 @@ export default function HomePage() {
             )}
 
             <div style={{ marginTop: 18, textAlign: "center" }}>
-              <Link to="opportunities?type=events" className="btn-ghost">
+              <Link to="/?type=events" className="btn-ghost">
                 View all events →
               </Link>
             </div>
             </Suspense>
             </DeferredSection>
           </div>
-        </section>
+        </section> */}
 
         {/* <section className="section section-alt" id="impact">
           <div className="container">
@@ -6546,7 +6528,7 @@ export default function HomePage() {
           </div>
         </section> */}
 
-        <section className="section grid-bg" id="future-courses">
+        {/* <section className="section grid-bg" id="future-courses">
           <div className="container">
             <DeferredSection
               minHeight={420}
@@ -6610,7 +6592,7 @@ export default function HomePage() {
               </div>
             )}
             <div style={{ marginTop: 18, textAlign: "center" }}>
-              <Link to="/opportunities?type=courses" className="btn-ghost">
+              <Link to="/?type=courses" className="btn-ghost">
                 View all courses →
               </Link>
             </div>
@@ -6625,10 +6607,10 @@ export default function HomePage() {
               onClose={() => navigate({ pathname: "/", search: "", hash: "#future-courses" }, { replace: true })}
             />
           ) : null}
-        </section>
+        </section> */}
 
 
-        <section className="section grid-bg" id="future-jobs">
+        {/* <section className="section grid-bg" id="future-jobs">
           <div className="container">
             <DeferredSection
               minHeight={420}
@@ -6697,7 +6679,7 @@ export default function HomePage() {
             )}
 
             <div style={{ marginTop: 18, textAlign: "center" }}>
-              <Link to="/opportunities?type=jobs" className="btn-ghost">
+              <Link to="/?type=jobs" className="btn-ghost">
                 View all jobs →
               </Link>
             </div>
@@ -6712,7 +6694,7 @@ export default function HomePage() {
               onClose={() => navigate({ pathname: "/", search: "", hash: "#future-jobs" }, { replace: true })}
             />
           ) : null}
-        </section>
+        </section> */}
 
         <DeferredSection minHeight={400} rootMargin="320px 0px">
           <Suspense fallback={<div style={{ minHeight: 360 }} aria-hidden="true" />}>

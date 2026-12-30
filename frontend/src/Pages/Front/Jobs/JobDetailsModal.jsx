@@ -117,7 +117,7 @@ export default function JobDetailsModal({ jobId, previewJob, bucketUrl, onClose 
 
   const exploreJobs = () => {
     onClose();
-    navigate("/opportunities");
+    navigate("/");
   };
 
   return createPortal(

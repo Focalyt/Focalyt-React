@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFacebookF, faLinkedinIn, faYoutube, faInstagram } from "@fortawesome/free-brands-svg-icons";
 import {
   BookOpen,
@@ -64,15 +64,16 @@ const GOOGLE_PLAY_LINK = "#";
 function Footer() {
   const location = useLocation();
   const navigate = useNavigate();
-  const isHomePage = location.pathname === "/";
+  const isHomePage = location.pathname.replace(/\/$/, "") === "/home";
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
 
   const scrollToHomeSection = (sectionId) => {
     const el = document.getElementById(sectionId);
     if (!el) return;
-    const top = el.getBoundingClientRect().top + window.scrollY - HOME_SECTION_SCROLL_OFFSET;
+    const offset = Math.max(HOME_SECTION_SCROLL_OFFSET, document.querySelector("header.front-header--cyber")?.offsetHeight || 0);
+    const top = el.getBoundingClientRect().top + window.scrollY - offset;
     window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-    window.history.replaceState(null, "", `/#${sectionId}`);
+    window.history.replaceState(null, "", `/home#${sectionId}`);
   };
 
   const handleSubTabClick = (e, tab) => {
@@ -81,7 +82,7 @@ function Footer() {
     if (isHomePage) {
       scrollToHomeSection(tab.sectionId);
     } else {
-      navigate(`/#${tab.sectionId}`);
+      navigate(`/home#${tab.sectionId}`);
     }
   };
   const [formData, setFormData] = useState({
@@ -152,7 +153,7 @@ function Footer() {
           <div className="footer-nav position-relative">
             <ul className="h-100 d-flex align-items-center justify-content-between mb-0">
               <li>
-                <Link to="/">
+                <Link to="/home">
                   <span className="footer-nav-icon" aria-hidden>
                     <Home size={18} strokeWidth={2} />
                   </span>
@@ -161,7 +162,7 @@ function Footer() {
               </li>
               <li>
                 <a
-                  href="/#future-courses"
+                  href="/home#future-courses"
                   onClick={(e) => handleSubTabClick(e, { sectionId: "future-courses" })}
                 >
                   <span className="footer-nav-icon" aria-hidden>
@@ -177,7 +178,7 @@ function Footer() {
               </li>
               <li>
                 <a
-                  href="/#future-jobs"
+                  href="/home#future-jobs"
                   onClick={(e) => handleSubTabClick(e, { sectionId: "future-jobs" })}
                 >
                   <span className="footer-nav-icon" aria-hidden>
@@ -305,7 +306,7 @@ function Footer() {
               return (
                 <a
                   key={tab.label}
-                  href={`/#${tab.sectionId}`}
+                  href={`/home#${tab.sectionId}`}
                   className="ftr-section-tab"
                   onClick={(e) => handleSubTabClick(e, tab)}
                   aria-label={tab.label}

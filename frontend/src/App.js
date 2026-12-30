@@ -265,7 +265,7 @@ const Layout = () => {
       <Suspense fallback={<FrontRouteFallback />}>
       <Routes>
 
-        <Route exact path="/" element={<HomePage />} />
+        <Route exact path="/" element={<Opportunities />} />
         <Route exact path="/about" element={<About />} />
         <Route exact path="/company-partners" element={<CompanyPartners />} />
         <Route exact path="/candidate-review" element={<CandidateReview />} />
@@ -287,7 +287,7 @@ const Layout = () => {
         <Route path="/socialimpact" element={<SocialImpact />} />
         <Route path="/stulabs" element={<StuLabs />} />
         <Route path="/events" element={<Event />} />
-        <Route path="/opportunities" element={<Opportunities />} />
+        <Route path="/home" element={<HomePage/>} />
         <Route path="/studentRegistration" element={<Registration />} />
         <Route path="/lrp-lead" element={<LrpLead />} />
         <Route path="/application" element={<Application />} />

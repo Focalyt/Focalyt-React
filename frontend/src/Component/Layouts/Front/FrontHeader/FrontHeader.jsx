@@ -6,26 +6,35 @@ import "./FrontHeader.css";
 
 const HOME_SECTION_SCROLL_OFFSET = 130;
 
+const getHomeSectionScrollOffset = () =>
+  Math.max(HOME_SECTION_SCROLL_OFFSET, document.querySelector("header.front-header--cyber")?.offsetHeight || 0);
+
 const SUB_TABS = [
   { label: "Impact", sectionId: "about", icon: Zap },
   { label: "Labs", sectionId: "labs", icon: FlaskConical },
   { label: "Industry 4.0", sectionId: "industry-automation", icon: Cog },
-  { label: "Zenith X", sectionId: "zenith-x", icon: Sparkles },
-  { label: "Events", sectionId: "events", icon: CalendarDays },
-  { label: "Courses", sectionId: "future-courses", icon: BookOpen },
-  { label: "Jobs", sectionId: "future-jobs", icon: BriefcaseBusiness },
+  // { label: "Zenith X", sectionId: "zenith-x", icon: Sparkles },
+  // { label: "Events", sectionId: "events", icon: CalendarDays },
+  // { label: "Courses", sectionId: "future-courses", icon: BookOpen },
+  // { label: "Jobs", sectionId: "future-jobs", icon: BriefcaseBusiness },
   { label: "Approach", sectionId: "our-approach", icon: Compass },
   { label: "Partners", sectionId: "partners", icon: Handshake },
   { label: "Media", sectionId: "media", icon: Images },
   { label: "Our Reach", sectionId: "geographic-reach", icon: MapPin },
 ];
 
+const LIVE_TABS = [
+  { label: "Live Jobs", type: "jobs", icon: BriefcaseBusiness },
+  { label: "Live Courses", type: "courses", icon: BookOpen },
+  { label: "Live Events", type: "events", icon: CalendarDays },
+];
+
 function scrollToHomeSection(sectionId) {
   const el = document.getElementById(sectionId);
   if (!el) return;
-  const top = el.getBoundingClientRect().top + window.scrollY - HOME_SECTION_SCROLL_OFFSET;
+  const top = el.getBoundingClientRect().top + window.scrollY - getHomeSectionScrollOffset();
   window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-  window.history.replaceState(null, "", `/#${sectionId}`);
+  window.history.replaceState(null, "", `/home#${sectionId}`);
 }
 
 function scrollToTop() {
@@ -255,7 +264,7 @@ const FrontHeader = () => {
 
   const isHomePage = () => {
     const path = location.pathname.replace(/\/$/, "") || "/";
-    return path === "/" || path === "/home";
+    return path === "/home";
   };
 
   const handlePartnerWithUs = () => {
@@ -286,7 +295,7 @@ const FrontHeader = () => {
     if (isHomePage()) {
       scrollToHomeSection(tab.sectionId);
     } else {
-      navigate(`/#${tab.sectionId}`);
+      navigate(`/home#${tab.sectionId}`);
     }
   };
 
@@ -345,14 +354,14 @@ const FrontHeader = () => {
                   
                   <ul className="site-menu-main" ref={menuMainRef} onClick={handleMenuClick}>
                     <li className="nav-item">
-                      <Link className='nav-link-item drop-trigger' to="/" onClick={(e) => handleNavLinkClick(e, "/")}>Home</Link>
+                      <Link className='nav-link-item drop-trigger' to="/home" onClick={(e) => handleNavLinkClick(e, "/home")}>Home</Link>
                     </li>
                     <li className="nav-item nav-item-has-children">
                       <Link to="/about" className="nav-link-item drop-trigger" onClick={(e) => handleNavLinkClick(e, "/about")}>About Us</Link>
                     </li>
-                    <li className="nav-item">
-                      <Link className='nav-link-item drop-trigger' to="/opportunities" onClick={(e) => handleNavLinkClick(e, "/opportunities")}>Explore</Link>
-                    </li>
+                    {/* <li className="nav-item">
+                      <Link className='nav-link-item drop-trigger' to="/" onClick={(e) => handleNavLinkClick(e, "/")}>Explore</Link>
+                    </li> */}
                     {/* <li className="nav-item">
                       <Link className='nav-link-item drop-trigger' to="/socialimpact">Social Impact</Link>
                     </li> */}
@@ -452,7 +461,7 @@ const FrontHeader = () => {
                     return (
                       <a
                         key={tab.label}
-                        href={`/#${tab.sectionId}`}
+                        href={`/home#${tab.sectionId}`}
                         className="front-subtabs__tab"
                         onClick={(e) => handleSubTabClick(e, tab)}
                         aria-label={tab.label}
@@ -463,6 +472,22 @@ const FrontHeader = () => {
                     );
                   })}
                 </div>
+              </nav>
+              <nav className="front-livebar" aria-label="Live jobs, courses and events">
+                {LIVE_TABS.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <Link
+                      key={tab.type}
+                      to={`/?type=${tab.type}`}
+                      className="front-livebar__link"
+                    >
+                      <Icon className="front-livebar__icon" aria-hidden="true" size={14} strokeWidth={2.2} />
+                      <span>{tab.label}</span>
+                      <span className="front-livebar__arrow" aria-hidden="true">→</span>
+                    </Link>
+                  );
+                })}
               </nav>
             </div>
           ) : null}
@@ -476,7 +501,7 @@ const FrontHeader = () => {
             return tab.sectionId ? (
               <a
                 key={tab.label}
-                href={`/#${tab.sectionId}`}
+                href={`/home#${tab.sectionId}`}
                 className={tabClassName}
                 onClick={(e) => handleSubTabClick(e, tab)}
                 onMouseEnter={() => setHoveredSubTab(tab.label)}

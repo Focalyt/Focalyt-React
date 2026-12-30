@@ -1,18 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import moment from "moment";
 import { useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronUp, MapPin, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronUp, Map as MapIcon, MapPin, Search, SlidersHorizontal } from "lucide-react";
 import FrontLayout from "../../../Component/Layouts/Front";
 import { resolveMediaUrl } from "../../../utils/resolveMediaUrl";
 import { JobCard } from "../Components/JobCard";
 import LazyJobDetailsModal from "../Components/LazyJobDetailsModal";
-import { CourseCard } from "../Components/CourseCard";
 import LazyCourseDetailsModal from "../Components/LazyCourseDetailsModal";
+import { CourseCard } from "../Components/CourseCard";
 import { EventCard } from "../Components/EventCard";
 import DeferredVideo from "../Components/DeferredVideo";
 import "./Opportunities.css";
 import { fetchCourses, fetchEvents, fetchJobListing } from "../../../services/publicListingsApi";
+
+const JobMapFilter = lazy(() => import("./JobMapFilter"));
 
 const TYPES = [
   { id: "jobs", label: "Jobs" },
@@ -142,6 +144,7 @@ function Opportunities() {
   const [sort, setSort] = useState("latest");
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [showCities, setShowCities] = useState(false);
   const [showModes, setShowModes] = useState(false);
   const [showSectors, setShowSectors] = useState(false);
@@ -198,9 +201,51 @@ function Opportunities() {
     };
   }, [filtersOpen]);
 
-  // Fetch only the active listing type; cache/inflight in publicListingsApi
-  // dedupes revisits and tab switches. Other types load on demand.
+  // Load the active listing type; cache/inflight in publicListingsApi
+  // dedupes revisits and tab switches.
   const loadedTypesRef = useRef(new Set());
+
+  // Load the remaining types in the background so every tab shows its count.
+  const initialTypeRef = useRef(initialType);
+  useEffect(() => {
+    let cancelled = false;
+    const loaders = {
+      jobs: async () => {
+        const data = await fetchJobListing({ page: 1 });
+        if (cancelled) return;
+        setJobs(data.recentJobs);
+        setJobSectors(data.uniqueSectors);
+      },
+      courses: async () => {
+        const data = await fetchCourses({ page: 1 });
+        if (cancelled) return;
+        setCourses(data.courses);
+        setCourseSectors(data.uniqueSectors);
+      },
+      events: async () => {
+        const data = await fetchEvents({ page: 1 });
+        if (cancelled) return;
+        setEvents(data.events);
+      },
+    };
+    const primary = initialTypeRef.current;
+    const primaryRequest = primary === "jobs"
+      ? fetchJobListing({ page: 1 })
+      : primary === "courses" ? fetchCourses({ page: 1 }) : fetchEvents({ page: 1 });
+    // Let the visible tab's request finish first.
+    primaryRequest.catch(() => {}).then(() => {
+      if (cancelled) return;
+      Object.entries(loaders).forEach(([id, load]) => {
+        if (id === primary) return;
+        load()
+          .then(() => {
+            if (!cancelled) loadedTypesRef.current.add(id);
+          })
+          .catch(() => { /* retried when the tab is opened */ });
+      });
+    });
+    return () => { cancelled = true; };
+  }, []);
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -256,6 +301,7 @@ function Opportunities() {
     setShowEducation(false);
     setVisible(PAGE_SIZE);
     setFiltersOpen(false);
+    setMapOpen(false);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("type", next);
     setSearchParams(nextParams, { replace: true });
@@ -470,6 +516,8 @@ function Opportunities() {
   };
 
   const shown = filtered.slice(0, visible);
+  const canShowMap = type === "jobs" && jobs.length > 0;
+  const showMap = mapOpen && type === "jobs";
   const noun = type === "jobs" ? "jobs" : type === "courses" ? "courses" : "events";
   const modeTitle = type === "jobs" ? "Work mode" : type === "courses" ? "Training mode" : "Event mode";
   const locationTitle = type === "jobs" ? "Job Location" : "Location";
@@ -496,29 +544,42 @@ function Opportunities() {
       <div className="foc-cyber-home foc-courses-page foc-jobs-page foc-events-page nk-board">
         <section className="grid-bg">
           <div className="nk-wrap">
-            <form className="nk-searchbar" onSubmit={applySearch}>
-              <label>
-                <Search size={16} />
-                <input
-                  value={draftQuery}
-                  onChange={(event) => setDraftQuery(event.target.value)}
-                  placeholder="Search jobs, courses, skills, companies"
-                  aria-label="Search"
-                />
-              </label>
-              <label>
-                <MapPin size={16} />
-                <input
-                  value={draftLocation}
-                  onChange={(event) => setDraftLocation(event.target.value)}
-                  placeholder="Location"
-                  aria-label="Location"
-                />
-              </label>
-              <button type="submit">Search</button>
-            </form>
+            <div className="nk-search">
+              <form className={`nk-searchbar${canShowMap ? " nk-searchbar--map" : ""}`} onSubmit={applySearch}>
+                <label>
+                  <Search size={16} />
+                  <input
+                    value={draftQuery}
+                    onChange={(event) => setDraftQuery(event.target.value)}
+                    placeholder="Search jobs, courses, skills, companies"
+                    aria-label="Search"
+                  />
+                </label>
+                <label>
+                  <MapPin size={16} />
+                  <input
+                    value={draftLocation}
+                    onChange={(event) => setDraftLocation(event.target.value)}
+                    placeholder="Location"
+                    aria-label="Location"
+                  />
+                </label>
+                <button type="submit">Search</button>
+                {canShowMap ? (
+                  <button
+                    type="button"
+                    className={`nk-map-toggle${mapOpen ? " active" : ""}`}
+                    aria-label="Filter jobs by map"
+                    aria-expanded={mapOpen}
+                    onClick={() => setMapOpen((open) => !open)}
+                  >
+                    <MapIcon size={16} /> Map
+                  </button>
+                ) : null}
+              </form>
+            </div>
 
-            <div className="nk-layout">
+            <div className={`nk-layout${showMap ? " nk-layout--map" : ""}`}>
               {filtersOpen ? <button type="button" className="nk-backdrop" aria-label="Close filters" onClick={() => setFiltersOpen(false)} /> : null}
               <aside className={`nk-filters${filtersOpen ? " open" : ""}`}>
                 <div className="nk-filters__head">
@@ -643,6 +704,21 @@ function Opportunities() {
                   </button>
                 </div>
 
+                {showMap ? (
+                  <Suspense fallback={<p className="nk-status">Loading map…</p>}>
+                    <JobMapFilter
+                      jobs={searched}
+                      onShowCities={(cities) => {
+                        setSelectedCities(cities);
+                        setVisible(PAGE_SIZE);
+                        setMapOpen(false);
+                      }}
+                      onViewJob={openJobOnPage}
+                      onClose={() => setMapOpen(false)}
+                    />
+                  </Suspense>
+                ) : (
+                <>
                 <p className="nk-count">{filtered.length} {noun} <span>found</span></p>
                 {chips.length ? (
                   <div className="nk-chips">
@@ -710,6 +786,8 @@ function Opportunities() {
                     Load more
                   </button>
                 ) : null}
+                </>
+                )}
               </div>
             </div>
           </div>
