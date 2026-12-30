@@ -32,7 +32,7 @@ const allowedDocumentExtensions = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt', '
 
 const allowedExtensions = [...allowedVideoExtensions, ...allowedImageExtensions, ...allowedDocumentExtensions];
 const { AppliedCourses, StatusLogs, User, College, State, University, City, Qualification, Industry, Vacancy, CandidateImport,
-	Skill, CollegeDocuments, CandidateProfile, SubQualification, Import, CoinsAlgo, AppliedJobs, HiringStatus, Company, Vertical, Project, Batch, Status, StatusB2b, Center, Courses, B2cFollowup, TrainerTimeTable ,AssignmentQuestions, TrainingSession, SessionPlan, SessionFeedback, SessionAttendance, DailyTrainerReport, DailyReportSetting, BatchSessionAssignment } = require("../../models");
+	Skill, CollegeDocuments, CandidateProfile, SubQualification, Import, CoinsAlgo, AppliedJobs, HiringStatus, Company, Vertical, Project, Batch, Status, StatusB2b, Center, Courses, B2cFollowup, TrainerTimeTable ,AssignmentQuestions, TrainingSession, SessionPlan, SessionFeedback, SessionAttendance, DailyTrainerReport, DailyReportSetting, BatchSessionAssignment, AttendanceConfiguration } = require("../../models");
 const { mapSessionToClient } = require('./sessionPlan');
 
 
@@ -1223,6 +1223,39 @@ const normalizeAttendanceDate = (dateValue) => {
 	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 };
 
+const sessionHasSavedAttendance = async (sessionDoc) => {
+	const markedCount = await SessionAttendance.countDocuments({
+		session: sessionDoc._id,
+		status: { $in: ['Present', 'Absent', 'Dropout'] },
+	});
+	const present = Number(sessionDoc.presentCandidates) || 0;
+	const absent = Number(sessionDoc.absentCandidates) || 0;
+	if (markedCount || present + absent > 0) return true;
+	if (!sessionDoc.batch || !sessionDoc.sessionDate) return false;
+
+	const attendanceDate = normalizeAttendanceDate(sessionDoc.sessionDate);
+	const fullDayMarked = await SessionAttendance.countDocuments({
+		batch: sessionDoc.batch,
+		attendanceDate,
+		attendanceMode: 'fullDay',
+		status: { $in: ['Present', 'Absent', 'Dropout'] },
+	});
+	if (fullDayMarked) return true;
+
+	const configDoc = await AttendanceConfiguration.findOne({
+		college: sessionDoc.college,
+		batchIds: sessionDoc.batch,
+	}).lean();
+	if (configDoc?.config?.attendanceMode !== 'fullDay') return false;
+
+	const dayMarked = await SessionAttendance.countDocuments({
+		batch: sessionDoc.batch,
+		attendanceDate,
+		status: { $in: ['Present', 'Absent', 'Dropout'] },
+	});
+	return dayMarked > 0;
+};
+
 const assertBatchTrainingAccess = async (req, res, batchId) => {
 	const college = req.college;
 	if (!college?._id) {
@@ -1279,6 +1312,8 @@ const mapAttendanceRowForClient = (record) => {
 		mobile: candidate.mobile || '-',
 		status: record.status || 'Not Marked',
 		remarks: record.remarks || '',
+		dropout: !!appliedCourse.dropout || record.status === 'Dropout',
+		dropoutDate: appliedCourse.dropoutDate || null,
 		attendanceMode: record.attendanceMode || '',
 		periods: Array.isArray(record.periods)
 			? record.periods.map((period) => ({
@@ -1310,6 +1345,7 @@ const normalizeAttendancePeriods = (periods) => {
 };
 
 const statusFromPeriods = (periods, fallbackStatus) => {
+	if (fallbackStatus === 'Dropout') return 'Dropout';
 	const marked = periods.filter((period) => period.status === 'Present' || period.status === 'Absent');
 	if (!marked.length) return fallbackStatus;
 	if (periods.some((period) => period.status === 'Not Marked')) return 'Not Marked';
@@ -1326,7 +1362,7 @@ router.get('/session-attendance/batch/:batchId', authorizeTrainingAccess, async 
 		const records = await SessionAttendance.find({ batch: batchId })
 			.populate({
 				path: 'appliedCourse',
-				select: '_candidate',
+				select: '_candidate dropout dropoutDate',
 				populate: { path: '_candidate', select: 'name mobile' },
 			})
 			.populate('candidate', 'name mobile')
@@ -1419,7 +1455,7 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 
 		const rawDate = sessionDoc.sessionDate || new Date();
 		const attendanceDate = normalizeAttendanceDate(rawDate);
-		const allowedStatuses = ['Present', 'Absent', 'Not Marked'];
+		const allowedStatuses = ['Present', 'Absent', 'Not Marked', 'Dropout'];
 		const appliedCourseIds = rows.map((row) => String(row.appliedCourseId || row.id)).filter(Boolean);
 
 		const enrollments = await AppliedCourses.find({
@@ -1441,6 +1477,7 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 		const unmarkedNames = [];
 		rows.forEach((row) => {
 			const appliedCourseId = String(row.appliedCourseId || row.id);
+			if (row.status === 'Dropout') return;
 			const periods = normalizeAttendancePeriods(row.periods);
 			const fullyMarked = periods.length
 				? periods.every((period) => isMarkedStatus(period.status))
@@ -1456,8 +1493,8 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 			return res.status(400).json({
 				status: false,
 				message: unmarkedNames.length === 1
-					? `${preview} must be marked Present or Absent before saving.`
-					: `Mark every student as Present or Absent before saving. Still not marked: ${preview}${extra}.`,
+					? `${preview} must be marked Present, Absent, or Dropout before saving.`
+					: `Mark every remaining student as Present or Absent before saving. Still not marked: ${preview}${extra}.`,
 			});
 		}
 
@@ -1473,6 +1510,27 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 			const periodMarked = periods.some((period) => period.status === 'Present' || period.status === 'Absent');
 			const enrollment = enrollmentById.get(appliedCourseId);
 			resolvedRows.push({ ...row, status });
+
+			if (status === 'Dropout') {
+				await AppliedCourses.updateOne(
+					{ _id: appliedCourseId, batch: batchId },
+					{
+						$set: {
+							dropout: true,
+							dropoutDate: enrollment.dropoutDate || attendanceDate,
+							dropoutBy: user._id,
+						},
+					}
+				);
+			} else if (enrollment.dropout && (status === 'Present' || status === 'Absent')) {
+				await AppliedCourses.updateOne(
+					{ _id: appliedCourseId, batch: batchId },
+					{
+						$set: { dropout: false },
+						$unset: { dropoutDate: 1, dropoutReason: 1, dropoutBy: 1 },
+					}
+				);
+			}
 
 			if (status === 'Not Marked' && !periodMarked) {
 				await SessionAttendance.deleteOne({
@@ -1491,8 +1549,8 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 							candidate: enrollment._candidate?._id || enrollment._candidate,
 							status,
 							attendanceMode,
-							periods,
-							remarks: (row.remarks || '').trim(),
+							periods: status === 'Dropout' ? [] : periods,
+							remarks: status === 'Absent' ? (row.remarks || '').trim() : '',
 							attendanceDate,
 							markedBy: user._id,
 							markedAt: new Date(),
@@ -1515,9 +1573,10 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 			}
 		}
 
-		const present = resolvedRows.filter((row) => row.status === 'Present').length;
-		const absent = resolvedRows.filter((row) => row.status === 'Absent').length;
-		const total = rows.length;
+		const activeRows = resolvedRows.filter((row) => row.status !== 'Dropout');
+		const present = activeRows.filter((row) => row.status === 'Present').length;
+		const absent = activeRows.filter((row) => row.status === 'Absent').length;
+		const total = activeRows.length;
 		const attendancePercent = total > 0 ? Number(((present / total) * 100).toFixed(1)) : 0;
 
 		sessionDoc.presentCandidates = present;
@@ -1533,7 +1592,7 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 		const savedRecords = await SessionAttendance.find({ session: sessionId })
 			.populate({
 				path: 'appliedCourse',
-				select: '_candidate',
+				select: '_candidate dropout dropoutDate',
 				populate: { path: '_candidate', select: 'name mobile' },
 			})
 			.populate('candidate', 'name mobile')
@@ -1567,96 +1626,106 @@ router.post('/session-attendance/save', authorizeTrainingAccess, async (req, res
 	}
 });
 
+const markOneSessionDone = async (req, res, sessionId, remark) => {
+	const user = req.user;
+	let sessionKind = 'training';
+	let sessionDoc = await TrainingSession.findById(sessionId);
+	if (!sessionDoc) {
+		sessionDoc = await SessionPlan.findOne({
+			_id: sessionId,
+			college: req.college._id,
+			isDeleted: false,
+		});
+		sessionKind = sessionDoc ? 'plan' : '';
+	}
+
+	if (!sessionDoc) {
+		return { ok: false, statusCode: 404, message: 'Session not found' };
+	}
+
+	if (String(sessionDoc.college) !== String(req.college._id)) {
+		return { ok: false, statusCode: 403, message: 'You do not have permission to update this session' };
+	}
+
+	if (sessionDoc.batch) {
+		const batchDoc = await assertBatchTrainingAccess(req, res, sessionDoc.batch);
+		if (!batchDoc) return { ok: false, responded: true };
+	}
+
+	if (
+		sessionKind === 'plan'
+		&& user.role === 4
+		&& sessionDoc.fieldTrainer
+		&& String(sessionDoc.fieldTrainer) !== String(user._id)
+	) {
+		return { ok: false, statusCode: 403, message: 'This session is not assigned to you' };
+	}
+
+	const attendanceSaved = await sessionHasSavedAttendance(sessionDoc);
+	if (!attendanceSaved) {
+		return { ok: false, statusCode: 400, message: 'Save attendance before marking this session done' };
+	}
+
+	const completedAt = new Date();
+	const completedByName = user.name || '';
+	sessionDoc.completionRemark = remark;
+	sessionDoc.completedAt = completedAt;
+	sessionDoc.completedBy = user._id || null;
+	sessionDoc.completedByName = completedByName;
+	if (sessionKind === 'plan') {
+		sessionDoc.workflowStatus = 'Completed';
+	} else {
+		sessionDoc.status = 'Completed';
+	}
+	await sessionDoc.save();
+
+	return {
+		ok: true,
+		data: {
+			id: String(sessionDoc._id),
+			_id: sessionDoc._id,
+			status: 'Completed',
+			workflowStatus: sessionKind === 'plan' ? 'Completed' : (sessionDoc.workflowStatus || 'Completed'),
+			completionRemark: remark,
+			completedAt,
+			completedByName,
+		},
+	};
+};
+
 router.post('/session-done', authorizeTrainingAccess, async (req, res) => {
 	try {
-		const user = req.user;
-		const sessionId = String(req.body?.sessionId || '').trim();
 		const remark = String(req.body?.remark || req.body?.completionRemark || '').trim();
+		const requestedIds = Array.isArray(req.body?.sessionIds) ? req.body.sessionIds : [req.body?.sessionId];
+		const sessionIds = [...new Set(requestedIds.map((id) => String(id || '').trim()).filter(Boolean))];
 
-		if (!sessionId) {
+		if (!sessionIds.length) {
 			return res.status(400).json({ status: false, message: 'sessionId is required' });
 		}
 		if (!remark) {
 			return res.status(400).json({ status: false, message: 'Remark is required' });
 		}
 
-		let sessionKind = 'training';
-		let sessionDoc = await TrainingSession.findById(sessionId);
-		if (!sessionDoc) {
-			sessionDoc = await SessionPlan.findOne({
-				_id: sessionId,
-				college: req.college._id,
-				isDeleted: false,
-			});
-			sessionKind = sessionDoc ? 'plan' : '';
+		const marked = [];
+		for (const sessionId of sessionIds) {
+			const result = await markOneSessionDone(req, res, sessionId, remark);
+			if (result.responded) return;
+			if (!result.ok) {
+				return res.status(result.statusCode || 400).json({
+					status: false,
+					message: marked.length
+						? `${marked.length} session${marked.length === 1 ? '' : 's'} marked done. ${result.message}`
+						: result.message,
+					data: { sessions: marked },
+				});
+			}
+			marked.push(result.data);
 		}
-
-		if (!sessionDoc) {
-			return res.status(404).json({ status: false, message: 'Session not found' });
-		}
-
-		if (String(sessionDoc.college) !== String(req.college._id)) {
-			return res.status(403).json({
-				status: false,
-				message: 'You do not have permission to update this session',
-			});
-		}
-
-		if (sessionDoc.batch) {
-			const batchDoc = await assertBatchTrainingAccess(req, res, sessionDoc.batch);
-			if (!batchDoc) return;
-		}
-
-		if (
-			sessionKind === 'plan'
-			&& user.role === 4
-			&& sessionDoc.fieldTrainer
-			&& String(sessionDoc.fieldTrainer) !== String(user._id)
-		) {
-			return res.status(403).json({
-				status: false,
-				message: 'This session is not assigned to you',
-			});
-		}
-
-		const markedCount = await SessionAttendance.countDocuments({
-			session: sessionId,
-			status: { $in: ['Present', 'Absent'] },
-		});
-		const present = Number(sessionDoc.presentCandidates) || 0;
-		const absent = Number(sessionDoc.absentCandidates) || 0;
-		if (!markedCount && present + absent <= 0) {
-			return res.status(400).json({
-				status: false,
-				message: 'Save attendance before marking this session done',
-			});
-		}
-
-		const completedAt = new Date();
-		const completedByName = user.name || '';
-		sessionDoc.completionRemark = remark;
-		sessionDoc.completedAt = completedAt;
-		sessionDoc.completedBy = user._id || null;
-		sessionDoc.completedByName = completedByName;
-		if (sessionKind === 'plan') {
-			sessionDoc.workflowStatus = 'Completed';
-		} else {
-			sessionDoc.status = 'Completed';
-		}
-		await sessionDoc.save();
 
 		return res.status(200).json({
 			status: true,
-			message: 'Session marked done',
-			data: {
-				id: String(sessionDoc._id),
-				_id: sessionDoc._id,
-				status: 'Completed',
-				workflowStatus: sessionKind === 'plan' ? 'Completed' : (sessionDoc.workflowStatus || 'Completed'),
-				completionRemark: remark,
-				completedAt,
-				completedByName,
-			},
+			message: marked.length > 1 ? `${marked.length} sessions marked done` : 'Session marked done',
+			data: marked.length === 1 ? marked[0] : { ...marked[marked.length - 1], sessions: marked },
 		});
 	} catch (error) {
 		console.error('Error marking session done:', error);

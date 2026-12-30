@@ -10,7 +10,7 @@ const sessionAttendanceSchema = new Schema(
 
     status: {
       type: String,
-      enum: ['Present', 'Absent', 'Not Marked'],
+      enum: ['Present', 'Absent', 'Not Marked', 'Dropout'],
       default: 'Not Marked',
     },
 

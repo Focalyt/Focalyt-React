@@ -1495,7 +1495,7 @@ module.exports.publicApply = async (req, res) => {
 
     if (kind === 'job') {
       const vacancy = await Vacancy.findById(id)
-        .select('_id _company collegeAcNo center ageMin ageMax _qualification _subQualification')
+        .select('_id title hr _jobCategory _company postedFrom collegeAcNo center ageMin ageMax _qualification _subQualification')
         .lean();
       if (!vacancy) {
         return res.send({ status: false, message: 'Job not found.' });

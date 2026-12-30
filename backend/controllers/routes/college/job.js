@@ -354,6 +354,7 @@ router.post("/edit/:id", async (req, res) => {
 
 		const { jobDetails } = await parseJobPayload(req);
 		jobDetails.isedited = true;
+		jobDetails.postedFrom = "college";
 
 		Object.assign(job, jobDetails);
 		await job.save();

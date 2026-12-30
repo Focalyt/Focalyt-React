@@ -165,6 +165,9 @@ export const applyBatchConfigToRows = (rows, config) => {
   }
 
   return rows.map((row) => {
+    if (row.status === 'Dropout') {
+      return { ...row, periods: [], status: 'Dropout' };
+    }
     const previous = Array.isArray(row.periods) ? row.periods : [];
     const periods = config.slots.map((slot) => {
       const saved = previous.find((period) => period.name === slot.name);

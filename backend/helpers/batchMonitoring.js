@@ -64,7 +64,8 @@ function summarizeAttendance(enrollments, records, sessions, period, today, incl
     const totals = { date: day, present: 0, absent: 0, unmarked: 0 };
     for (const { id, joined, left, dropout } of eligibility) {
       const status = marksByDay.get(`${day}/${id}`);
-      if (!status && ((joined && joined > day) || (left && left < day) || (dropout && !left))) continue;
+      if (status === 'Dropout') continue;
+      if (!status && ((joined && joined > day) || (left && left <= day) || (dropout && !left))) continue;
       const bucket = status ? status.toLowerCase() : 'unmarked';
       totals[bucket] += 1;
       attendance[bucket] += 1;

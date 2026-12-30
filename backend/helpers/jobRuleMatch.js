@@ -5,6 +5,9 @@ require('../controllers/models/vacancy');
 require('../controllers/models/users');
 require('../controllers/models/college');
 require('../controllers/models/company');
+require('../controllers/models/appliedJobs');
+
+const MATCH_FIELDS = '_id title hr _jobCategory collegeAcNo _company postedFrom center';
 
 const toIdString = (value) => {
   if (value == null || value === '') return null;
@@ -84,12 +87,94 @@ const companyHasRules = async (companyId) => {
   return count > 0;
 };
 
-const usesCompanyRules = async (vacancy) => {
+const missingPostedFromClause = () => ({
+  $or: [{ postedFrom: { $exists: false } }, { postedFrom: null }, { postedFrom: '' }],
+});
+
+const isCompanyVacancy = (vacancy) => {
   const companyId = toIdString(vacancy?._company);
   if (!companyId) return false;
   if (vacancy?.postedFrom === 'college') return false;
   if (vacancy?.postedFrom === 'company') return true;
-  return companyHasRules(companyId);
+  if (vacancy?.center) return false;
+  return true;
+};
+
+const collegeVacancyFilter = () => ({
+  postedFrom: { $ne: 'company' },
+});
+
+const companyVacancyFilter = (companyId) => ({
+  _company: companyId,
+  postedFrom: { $ne: 'college' },
+});
+
+const backfillVacancyPostedFrom = async () => {
+  const Vacancy = mongoose.model('Vacancy');
+  const User = mongoose.model('User');
+  const JobAssignmentRule = mongoose.model('JobAssignmentRule');
+
+  const missing = await Vacancy.find(missingPostedFromClause())
+    .select('_id _company center hr')
+    .lean();
+  if (!missing.length) return { college: 0, company: 0 };
+
+  const collegeHrIds = new Set(
+    (await User.find({ role: 2 }).select('_id').lean()).map((user) => String(user._id))
+  );
+  const collegeRules = await JobAssignmentRule.find(collegeRuleFilter()).select('jobName.values').lean();
+  const collegeRuledJobIds = new Set(collegeRules.flatMap((rule) => idList(rule.jobName?.values)));
+
+  const collegeIds = [];
+  const companyIds = [];
+  missing.forEach((job) => {
+    const hrId = toIdString(job.hr);
+    const isCollege = Boolean(job.center)
+      || Boolean(hrId && collegeHrIds.has(hrId))
+      || collegeRuledJobIds.has(String(job._id))
+      || !toIdString(job._company);
+    if (isCollege) collegeIds.push(job._id);
+    else companyIds.push(job._id);
+  });
+
+  if (collegeIds.length) {
+    await Vacancy.updateMany({ _id: { $in: collegeIds } }, { $set: { postedFrom: 'college' } });
+  }
+  if (companyIds.length) {
+    await Vacancy.updateMany({ _id: { $in: companyIds } }, { $set: { postedFrom: 'company' } });
+  }
+
+  console.log('[JobRule] backfilled postedFrom', {
+    college: collegeIds.length,
+    company: companyIds.length,
+  });
+  return { college: collegeIds.length, company: companyIds.length };
+};
+
+let postedFromBackfill = null;
+const ensureVacancyPostedFromOnce = () => {
+  if (!postedFromBackfill) {
+    postedFromBackfill = backfillVacancyPostedFrom().catch((error) => {
+      postedFromBackfill = null;
+      console.error('[JobRule] postedFrom backfill failed:', error);
+      return { college: 0, company: 0, error };
+    });
+  }
+  return postedFromBackfill;
+};
+
+const usesCompanyRules = async (vacancy) => {
+  await ensureVacancyPostedFromOnce();
+  if (vacancy?._id && !vacancy.postedFrom) {
+    const Vacancy = mongoose.model('Vacancy');
+    const fresh = await Vacancy.findById(vacancy._id).select('postedFrom center _company').lean();
+    if (fresh) {
+      vacancy.postedFrom = fresh.postedFrom;
+      vacancy.center = vacancy.center || fresh.center;
+      vacancy._company = vacancy._company || fresh._company;
+    }
+  }
+  return isCompanyVacancy(vacancy);
 };
 
 const loadActiveRulesForVacancy = async (vacancy) => {
@@ -142,6 +227,18 @@ const collegeFallbackHr = async (vacancy) => {
   return toIdString(fallback?._id);
 };
 
+const companyMemberIds = async (companyId) => {
+  if (!companyId) return new Set();
+  const Company = mongoose.model('Company');
+  const company = await Company.findById(companyId).select('_concernPerson companyUsers').lean();
+  const ids = new Set();
+  if (company?._concernPerson) ids.add(String(company._concernPerson));
+  (company?.companyUsers || []).forEach((entry) => {
+    if (entry?._id) ids.add(String(entry._id));
+  });
+  return ids;
+};
+
 const companyFallbackHr = async (vacancy) => {
   const companyId = toIdString(vacancy?._company);
   if (!companyId) return null;
@@ -182,17 +279,20 @@ const resolveWinningHr = async (vacancy, rules, usage = new Map()) => {
     };
   }
 
+  const companyScoped = await usesCompanyRules(vacancy);
   const stored = toIdString(vacancy?.hr);
   if (stored) {
-    return {
-      hrId: stored,
-      hrName: await hrNameFor(stored),
-      source: 'vacancy',
-      ruleId: null,
-    };
+    const keepStored = !companyScoped
+      || (await companyMemberIds(toIdString(vacancy._company))).has(stored);
+    if (keepStored) {
+      return {
+        hrId: stored,
+        hrName: await hrNameFor(stored),
+        source: 'vacancy',
+        ruleId: null,
+      };
+    }
   }
-
-  const companyScoped = await usesCompanyRules(vacancy);
   const fallback = companyScoped
     ? await companyFallbackHr(vacancy)
     : await collegeFallbackHr(vacancy);
@@ -208,26 +308,45 @@ const resolveWinningHr = async (vacancy, rules, usage = new Map()) => {
   return { hrId: null, hrName: null, source: 'none', ruleId: null };
 };
 
+const syncApplicationOwners = async (vacancyId, hrId, previousHr) => {
+  if (!vacancyId || !hrId) return;
+  const AppliedJobs = mongoose.model('AppliedJobs');
+  const ownerMatch = [
+    { leadOwner: { $exists: false } },
+    { leadOwner: null },
+  ];
+  if (previousHr) ownerMatch.push({ leadOwner: previousHr });
+  await AppliedJobs.updateMany(
+    { _job: vacancyId, $or: ownerMatch },
+    { $set: { leadOwner: hrId, assignedTo: hrId } }
+  );
+};
+
 const writeHrOntoVacancy = async (vacancyId, hrId, name) => {
   if (!vacancyId || !hrId) return;
   const Vacancy = mongoose.model('Vacancy');
+  const existing = await Vacancy.findById(vacancyId).select('hr').lean();
+  const previousHr = toIdString(existing?.hr);
   const hrName = name || await hrNameFor(hrId);
-  await Vacancy.updateOne(
-    { _id: vacancyId },
-    {
-      $set: {
-        hr: hrId,
-        hrAssignmentStatus: 1,
-      },
-      $push: {
-        hrAssignment: {
-          _hr: hrId,
-          hrName,
-          assignDate: new Date(),
+  if (previousHr !== String(hrId)) {
+    await Vacancy.updateOne(
+      { _id: vacancyId },
+      {
+        $set: {
+          hr: hrId,
+          hrAssignmentStatus: 1,
         },
-      },
-    }
-  );
+        $push: {
+          hrAssignment: {
+            _hr: hrId,
+            hrName,
+            assignDate: new Date(),
+          },
+        },
+      }
+    );
+  }
+  await syncApplicationOwners(vacancyId, hrId, previousHr);
 };
 
 const vacancyFilterForRule = (rule) => {
@@ -248,10 +367,9 @@ const vacancyFilterForRule = (rule) => {
   }
 
   if (companyId) {
-    filter._company = companyId;
-    filter.postedFrom = { $ne: 'college' };
+    Object.assign(filter, companyVacancyFilter(companyId));
   } else {
-    filter.postedFrom = { $ne: 'company' };
+    Object.assign(filter, collegeVacancyFilter());
   }
 
   return filter;
@@ -264,8 +382,10 @@ const applyRulesToVacancies = async (vacancies, rules) => {
   for (const vacancy of vacancies) {
     const activeRules = rules || await loadActiveRulesForVacancy(vacancy);
     const selected = await resolveWinningHr(vacancy, activeRules, usage);
-    if (!selected.hrId || toIdString(vacancy.hr) === selected.hrId) continue;
+    if (!selected.hrId) continue;
+    const changed = toIdString(vacancy.hr) !== selected.hrId;
     await writeHrOntoVacancy(vacancy._id, selected.hrId, selected.hrName);
+    if (!changed) continue;
     vacancy.hr = selected.hrId;
     updated += 1;
   }
@@ -276,6 +396,7 @@ const applyRulesToVacancies = async (vacancies, rules) => {
 const applyRuleScope = async (rule) => {
   if (!rule) return { updated: 0, checked: 0 };
 
+  await ensureVacancyPostedFromOnce();
   const filter = vacancyFilterForRule(rule);
   if (!filter) return { updated: 0, checked: 0 };
 
@@ -285,7 +406,7 @@ const applyRuleScope = async (rule) => {
     ? await loadCompanyActiveRules(companyId)
     : await loadCollegeActiveRules();
   const vacancies = await Vacancy.find(filter)
-    .select('_id title hr _jobCategory collegeAcNo _company postedFrom')
+    .select(MATCH_FIELDS)
     .lean();
   const updated = await applyRulesToVacancies(vacancies, rules);
 
@@ -300,7 +421,32 @@ const applyRuleScope = async (rule) => {
   return { updated, checked: vacancies.length };
 };
 
+const reapplyCompanyJobRules = async (companyId) => {
+  if (!companyId) return { updated: 0, checked: 0 };
+  await ensureVacancyPostedFromOnce();
+
+  const Vacancy = mongoose.model('Vacancy');
+  const rules = await loadCompanyActiveRules(companyId);
+  const vacancies = await Vacancy.find({
+    ...companyVacancyFilter(companyId),
+    status: true,
+  })
+    .select(MATCH_FIELDS)
+    .lean();
+  const updated = await applyRulesToVacancies(vacancies, rules);
+
+  console.log('[JobRule] reapplied company rules', {
+    company: String(companyId),
+    rules: rules.length,
+    checked: vacancies.length,
+    updated,
+  });
+
+  return { updated, checked: vacancies.length };
+};
+
 const reapplyActiveJobRules = async () => {
+  await ensureVacancyPostedFromOnce();
   const rules = await loadCollegeActiveRules();
   if (!rules.length) return { updated: 0, checked: 0 };
 
@@ -309,7 +455,7 @@ const reapplyActiveJobRules = async () => {
   let filter;
 
   if (hasCatchAll) {
-    filter = { status: true, postedFrom: { $ne: 'company' } };
+    filter = { status: true, ...collegeVacancyFilter() };
   } else {
     const ids = [];
     const categories = [];
@@ -325,13 +471,13 @@ const reapplyActiveJobRules = async () => {
     if (categories.length) or.push({ _jobCategory: { $in: categories }, status: true });
     if (!or.length) return { updated: 0, checked: 0 };
     filter = {
-      postedFrom: { $ne: 'company' },
+      ...collegeVacancyFilter(),
       ...(or.length === 1 ? or[0] : { $or: or }),
     };
   }
 
   const vacancies = await Vacancy.find(filter)
-    .select('_id title hr _jobCategory collegeAcNo _company postedFrom')
+    .select(MATCH_FIELDS)
     .lean();
   const updated = await applyRulesToVacancies(vacancies, rules);
 
@@ -364,28 +510,33 @@ const leadOwnerFromVacancy = (vacancy) => {
 };
 
 const ensureLeadOwnerOnApply = async (vacancy) => {
-  if (!vacancy) return {};
-  let hrId = toIdString(vacancy.hr);
-  if (!hrId) {
-    const selected = await resolveWinningHr(vacancy);
-    if (selected.hrId) {
-      await writeHrOntoVacancy(vacancy._id, selected.hrId, selected.hrName);
-      hrId = selected.hrId;
-      vacancy.hr = selected.hrId;
-    }
+  if (!vacancy?._id) return {};
+  await ensureVacancyPostedFromOnce();
+
+  const Vacancy = mongoose.model('Vacancy');
+  const full = await Vacancy.findById(vacancy._id).select(MATCH_FIELDS).lean();
+  if (!full) return {};
+
+  const selected = await resolveWinningHr(full);
+  if (selected.hrId) {
+    await writeHrOntoVacancy(full._id, selected.hrId, selected.hrName);
+    vacancy.hr = selected.hrId;
   }
-  return hrId ? { leadOwner: hrId, assignedTo: hrId } : {};
+  return selected.hrId ? { leadOwner: selected.hrId, assignedTo: selected.hrId } : {};
 };
 
 module.exports = {
   toIdString,
   collegeRuleFilter,
   companyRuleFilter,
+  isCompanyVacancy,
   resolveWinningHr,
   writeHrOntoVacancy,
   applyRuleScope,
   reapplyActiveJobRules,
   reapplyActiveJobRulesOnce,
+  reapplyCompanyJobRules,
+  ensureVacancyPostedFromOnce,
   leadOwnerFromVacancy,
   ensureLeadOwnerOnApply,
 };
