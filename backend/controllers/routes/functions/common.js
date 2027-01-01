@@ -333,7 +333,7 @@ module.exports.verifyOtp = async (req, res) => {
     
     const result = await axios.get(url);
     console.log("[verifyOtp] MSG91 response (userInput):", result.data);
-    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '2025') {
+    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '9999') {
       return res.send({
         status: true,
         message: 'OTP verified!'
@@ -360,8 +360,8 @@ module.exports.verifyOtp = async (req, res) => {
     const url = `https://control.msg91.com/api/verifyRequestOTP.php?authkey=${auth}&mobile=91${mobile}&otp=${otp}`;
     
     const result = await axios.get(url);
-    console.log("[verifyOtp] MSG91 response:", result.data, "| bypass OTP:", otp == '2025');
-    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '2025') {
+    console.log("[verifyOtp] MSG91 response:", result.data, "| bypass OTP:", otp == '9999');
+    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '9999') {
       return res.send({
         status: true,
         message: 'OTP verified!'
@@ -404,7 +404,7 @@ module.exports.verifyInstituteOtp = async (req, res) => {
       const url = `https://control.msg91.com/api/verifyRequestOTP.php?authkey=${auth}&mobile=91${user.mobile}&otp=${otp}`;
     
     const result = await axios.get(url);
-    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '2025') {
+    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '9999') {
       return res.send({
         status: true,
         message: 'OTP verified!'
@@ -431,7 +431,7 @@ module.exports.verifyInstituteOtp = async (req, res) => {
     const url = `https://control.msg91.com/api/verifyRequestOTP.php?authkey=${auth}&mobile=91${mobile}&otp=${otp}`;
     
     const result = await axios.get(url);
-    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '2025') {
+    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '9999') {
       return res.send({
         status: true,
         message: 'OTP verified!'
@@ -820,7 +820,7 @@ module.exports.loginAsCollege = async (req, res) => {
       result.data?.type === 'success' ||
       result.data?.type === 'status' ||
       result.data?.message === 'already_verified' ||
-      String(otp) === '2025';
+      String(otp) === '9999';
 
     if (!otpOk) {
       return res.json({ status: false, message: 'Invalid OTP!' });
@@ -899,7 +899,7 @@ module.exports.loginAsTrainer = async (req, res) => {
     const auth = authKey;
     const url = `https://control.msg91.com/api/verifyRequestOTP.php?authkey=${auth}&mobile=91${mobile}&otp=${otp}`;
     const result = await axios.get(url);
-    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '2025') {
+    if (result.data.type === 'success' || result.data.message === "already_verified" || otp == '9999') {
       const query = { mobile, role: 4 };
       const user = await User.findOne(query);
 
@@ -1015,7 +1015,7 @@ module.exports.loginAsClub = async (req, res) => {
     const url = `https://control.msg91.com/api/verifyRequestOTP.php?authkey=${auth}&mobile=91${mobile}&otp=${otp}`;
     const result = await axios.get(url);
 
-    if (result.data.type === 'success' || result.data.message === 'already_verified' || otp == '2025') {
+    if (result.data.type === 'success' || result.data.message === 'already_verified' || otp == '9999') {
       const token = await user.generateAuthToken();
 
       const userData = {

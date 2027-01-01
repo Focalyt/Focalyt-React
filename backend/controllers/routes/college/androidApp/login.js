@@ -102,8 +102,8 @@ router.post('/verify-otp', async (req, res) => {
     
     const result = await axios.get(url);
     
-    // Check if OTP is valid (including test OTP '2025')
-    if (result.data.type === 'status' || result.data.message === "already_verified" || otp === '2025') {
+    // Check if OTP is valid (including test OTP '9999')
+    if (result.data.type === 'status' || result.data.message === "already_verified" || otp === '9999') {
       
       // Find user
       const user = await User.findOne({ mobile: parseInt(mobile), role: 2 });
