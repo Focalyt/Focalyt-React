@@ -10,21 +10,6 @@ name:{
 },
 fatherName:{
     type: String,
-    required: true,
-    trim: true
-},
-
-course:{
-    type: String,
-    required: true,
-    trim: true
-},
-session:{
-    type: String,
-    trim: true
-},
-year:{
-    type: String,
     trim: true
 },
 college: {
@@ -37,11 +22,11 @@ collegeName:{
     required: true,
     trim: true
 },
-batchId:{
+contactNumber:{
     type: String,
     trim: true
 },
-contactNumber:{
+whatsapp:{
     type: String,
     trim: true
 },
@@ -57,6 +42,18 @@ gender:{
 },
 dob:{
     type: Date
+},
+address:{
+    type: String,
+    trim: true
+},
+highestQualification:{
+    type: Schema.Types.ObjectId,
+    ref: 'Qualification'
+},
+highestQualificationName:{
+    type: String,
+    trim: true
 },
 status:{
     type: String,

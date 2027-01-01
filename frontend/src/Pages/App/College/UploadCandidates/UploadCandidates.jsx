@@ -141,6 +141,8 @@ const UploadCandidates = () => {
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const [qualifications, setQualifications] = useState([]);
+  const [selectedQualification, setSelectedQualification] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   
@@ -167,90 +169,38 @@ const UploadCandidates = () => {
   // Filter states
   const [searchTerm, setSearchTerm] = useState('');
   const [appliedSearchTerm, setAppliedSearchTerm] = useState('');
-  const [courseOptions, setCourseOptions] = useState([]);
-  const [yearOptions, setYearOptions] = useState([
-    { value: '1st', label: '1st Year' },
-    { value: '2nd', label: '2nd Year' },
-    { value: '3rd', label: '3rd Year' },
-    { value: '4th', label: '4th Year' }
-  ]);
-  const [sessionOptions, setSessionOptions] = useState([]);
-  
-  // Form data for multi-select filters
-  const [filterData, setFilterData] = useState({
-    course: {
-      type: "includes",
-      values: []
-    },
-    year: {
-      type: "includes",
-      values: []
-    },
-    session: {
-      type: "includes",
-      values: []
-    }
-  });
+  const [showAddCandidateModal, setShowAddCandidateModal] = useState(false);
+  const [isSubmittingCandidate, setIsSubmittingCandidate] = useState(false);
+  const emptyCandidateForm = {
+    name: '',
+    contactNumber: '',
+    whatsapp: '',
+    email: '',
+    gender: '',
+    dob: '',
+    address: '',
+    highestQualification: ''
+  };
+  const [candidateForm, setCandidateForm] = useState(emptyCandidateForm);
 
-  const [dropdownStates, setDropdownStates] = useState({
-    course: false,
-    year: false,
-    session: false
-  });
-
-  const [showFilterModal, setShowFilterModal] = useState(false);
-
-  // Fetch filter options
   useEffect(() => {
-    const fetchFilterOptions = async () => {
+    const fetchQualifications = async () => {
       try {
-        const res = await axios.get(`${backendUrl}/college/filters-data`, {
+        const response = await axios.get(`${backendUrl}/candidate/api/highestQualifications`, {
           headers: { 'x-auth': token }
         });
-        if (res.data.status) {
-          setCourseOptions(res.data.courses.map(c => ({ value: c._id, label: c.name })));
-          
-          // Extract unique sessions from candidates
-          fetchUniqueSessions();
+        if (response.data?.status) {
+          setQualifications(response.data.data || []);
         }
-      } catch (err) {
-        console.error('Failed to fetch filter options:', err);
+      } catch (error) {
+        console.error('Failed to fetch qualifications:', error);
       }
     };
-    fetchFilterOptions();
-  }, []);
+    fetchQualifications();
+  }, [backendUrl, token]);
 
-  // Fetch unique sessions from candidates
-  const fetchUniqueSessions = async () => {
-    try {
-      const response = await axios.get(`${backendUrl}/college/uploaded-candidates?page=1&limit=1000`, {
-        headers: { 'x-auth': token }
-      });
-      if (response.data && response.data.status) {
-        const candidates = response.data.candidates || [];
-        const uniqueSessions = [...new Set(candidates.map(c => c.session).filter(Boolean))];
-        setSessionOptions(uniqueSessions.map(s => ({ value: s, label: s })));
-      }
-    } catch (error) {
-      console.error('Error fetching sessions:', error);
-    }
-  };
-
-  const toggleDropdown = (filterName) => {
-    setDropdownStates(prev => ({
-      ...prev,
-      [filterName]: !prev[filterName]
-    }));
-  };
-
-  const handleCriteriaChange = (criteria, values) => {
-    setFilterData((prevState) => ({
-      ...prevState,
-      [criteria]: {
-        type: "includes",
-        values: values
-      }
-    }));
+  const handleCandidateFormChange = (field, value) => {
+    setCandidateForm((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleSearch = () => {
@@ -278,43 +228,18 @@ const UploadCandidates = () => {
     }
   };
 
-  // Handle click outside to close dropdowns and modal
   useEffect(() => {
-    const handleClickOutside = (event) => {
-      // Close dropdowns if clicking outside multi-select containers
-      if (!event.target.closest('.multi-select-container-new')) {
-        setDropdownStates({
-          course: false,
-          year: false,
-          session: false
-        });
-      }
-
-      // Close modal if clicking on the backdrop (outside modal content)
-      if (showFilterModal) {
-        const modalContent = event.target.closest('.modal-content');
-        const modalDialog = event.target.closest('.modal-dialog');
-        if (!modalContent && !modalDialog && event.target.classList.contains('modal')) {
-          setShowFilterModal(false);
-        }
-      }
-    };
-
-    // Handle Escape key to close modal
     const handleEscapeKey = (event) => {
-      if (event.key === 'Escape' && showFilterModal) {
-        setShowFilterModal(false);
+      if (event.key === 'Escape' && showAddCandidateModal) {
+        setShowAddCandidateModal(false);
       }
     };
 
-    document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleEscapeKey);
-    
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEscapeKey);
     };
-  }, [showFilterModal]);
+  }, [showAddCandidateModal]);
 
   useEffect(() => {
     if (activeTab === 'imports') {
@@ -327,7 +252,7 @@ const UploadCandidates = () => {
       fetchInactiveCandidates();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPage, candidatesPage, activePage, inactivePage, activeTab, appliedSearchTerm, filterData]);
+  }, [currentPage, candidatesPage, activePage, inactivePage, activeTab, appliedSearchTerm]);
 
   const fetchImports = async () => {
     try {
@@ -356,17 +281,6 @@ const UploadCandidates = () => {
       // Add search parameter
       if (appliedSearchTerm) {
         params.search = appliedSearchTerm;
-      }
-
-      // Add filter parameters
-      if (filterData.course.values.length > 0) {
-        params.course = JSON.stringify(filterData.course.values);
-      }
-      if (filterData.year.values.length > 0) {
-        params.year = JSON.stringify(filterData.year.values);
-      }
-      if (filterData.session.values.length > 0) {
-        params.session = JSON.stringify(filterData.session.values);
       }
 
       const response = await axios.get(`${backendUrl}/college/uploaded-candidates`, {
@@ -402,15 +316,6 @@ const UploadCandidates = () => {
       if (appliedSearchTerm) {
         params.search = appliedSearchTerm;
       }
-      if (filterData.course.values.length > 0) {
-        params.course = JSON.stringify(filterData.course.values);
-      }
-      if (filterData.year.values.length > 0) {
-        params.year = JSON.stringify(filterData.year.values);
-      }
-      if (filterData.session.values.length > 0) {
-        params.session = JSON.stringify(filterData.session.values);
-      }
 
       const response = await axios.get(`${backendUrl}/college/uploaded-candidates`, {
         headers: { 'x-auth': token },
@@ -445,15 +350,6 @@ const UploadCandidates = () => {
       if (appliedSearchTerm) {
         params.search = appliedSearchTerm;
       }
-      if (filterData.course.values.length > 0) {
-        params.course = JSON.stringify(filterData.course.values);
-      }
-      if (filterData.year.values.length > 0) {
-        params.year = JSON.stringify(filterData.year.values);
-      }
-      if (filterData.session.values.length > 0) {
-        params.session = JSON.stringify(filterData.session.values);
-      }
 
       const response = await axios.get(`${backendUrl}/college/uploaded-candidates`, {
         headers: { 'x-auth': token },
@@ -477,6 +373,11 @@ const UploadCandidates = () => {
   };
 
   const handleFileChange = (e) => {
+    if (!selectedQualification) {
+      setMessage('Please select Highest Qualification first');
+      e.target.value = '';
+      return;
+    }
     const selectedFile = e.target.files[0];
     if (selectedFile) {
       // Validate file type
@@ -509,6 +410,10 @@ const UploadCandidates = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!selectedQualification) {
+      setMessage('Please select Highest Qualification');
+      return;
+    }
     if (!file) {
       setMessage('Please select a file');
       return;
@@ -518,6 +423,7 @@ const UploadCandidates = () => {
     setMessage(''); // Clear previous messages
     const formData = new FormData();
     formData.append('filename', file);
+    formData.append('highestQualification', selectedQualification);
 
     try {
       const response = await axios.post(`${backendUrl}/college/uploadfiles`, formData, {
@@ -597,6 +503,73 @@ const UploadCandidates = () => {
       console.error('Error downloading sample:', error);
       const errorMessage = error.response?.data?.message || error.message || 'Error downloading sample file';
       setMessage(errorMessage);
+    }
+  };
+
+  const refreshCandidateLists = async () => {
+    await Promise.all([
+      fetchUploadedCandidates(),
+      fetchActiveCandidates(),
+      fetchInactiveCandidates()
+    ]);
+  };
+
+  const handleAddCandidate = async (e) => {
+    e.preventDefault();
+    const errors = [];
+    const name = (candidateForm.name || '').trim();
+    const contactNumber = String(candidateForm.contactNumber || '').trim();
+    const whatsapp = String(candidateForm.whatsapp || '').trim();
+    const email = (candidateForm.email || '').trim();
+    const gender = (candidateForm.gender || '').trim();
+    const dob = candidateForm.dob;
+    const highestQualification = candidateForm.highestQualification || '';
+
+    if (!name) errors.push('Please enter Name');
+    if (!contactNumber) errors.push('Please enter Mobile number');
+    if (contactNumber && !/^\d{10}$/.test(contactNumber)) errors.push('Mobile number must be 10 digits');
+    if (!whatsapp) errors.push('Please enter WhatsApp number');
+    if (whatsapp && !/^\d{10}$/.test(whatsapp)) errors.push('WhatsApp number must be 10 digits');
+    if (!gender) errors.push('Please select Gender');
+    if (!dob) errors.push('Please select Date of Birth');
+    if (!highestQualification) errors.push('Please select Highest Qualification');
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) errors.push('Please enter a valid Email');
+
+    if (errors.length > 0) {
+      setMessage(errors.join(', '));
+      return;
+    }
+
+    try {
+      setIsSubmittingCandidate(true);
+      const response = await axios.post(`${backendUrl}/college/upload-candidate`, {
+        name,
+        contactNumber,
+        whatsapp,
+        email,
+        gender,
+        dob,
+        address: (candidateForm.address || '').trim(),
+        highestQualification
+      }, {
+        headers: {
+          'x-auth': token,
+          'Content-Type': 'application/json'
+        }
+      });
+
+      if (response.data?.status) {
+        setMessage(response.data.message || 'Candidate added successfully');
+        setCandidateForm(emptyCandidateForm);
+        setShowAddCandidateModal(false);
+        await refreshCandidateLists();
+      } else {
+        setMessage(response.data?.message || 'Failed to add candidate');
+      }
+    } catch (error) {
+      setMessage(error.response?.data?.message || 'Failed to add candidate');
+    } finally {
+      setIsSubmittingCandidate(false);
     }
   };
 
@@ -796,11 +769,6 @@ const UploadCandidates = () => {
     );
   };
 
-  const totalActiveFilters =
-    filterData.course.values.length +
-    filterData.year.values.length +
-    filterData.session.values.length;
-
   const tabConfig = {
     imports: {
       title: 'Import History',
@@ -810,7 +778,7 @@ const UploadCandidates = () => {
     },
     candidates: {
       title: 'Uploaded Candidates',
-      subtitle: 'Browse every imported candidate with search and academic filters.',
+      subtitle: 'Browse every imported candidate with search.',
       icon: 'fas fa-user-graduate',
       count: uploadedCandidates.length
     },
@@ -842,7 +810,7 @@ const UploadCandidates = () => {
               </span>
               <h1>Upload Candidates</h1>
               <p>
-                Import candidate spreadsheets, review upload history, and manage candidate records from one organized workspace.
+                Select qualification, then add one candidate or import a spreadsheet.
               </p>
             </div>
             {/* <div className="upload-hero-metrics compact">
@@ -887,16 +855,17 @@ const UploadCandidates = () => {
             </div>
 
             <div className="toolbar-actions-row">
-              {/* <button
+              <button
                 type="button"
                 className="toolbar-action-pill"
-                onClick={() => setShowFilterModal(true)}
+                onClick={() => {
+                  setCandidateForm(emptyCandidateForm);
+                  setShowAddCandidateModal(true);
+                }}
               >
-                <i className="fas fa-sliders"></i>
-                Filters
-                {totalActiveFilters > 0 && <span className="toolbar-count">{totalActiveFilters}</span>}
-              </button> */}
-
+                <i className="fas fa-user-plus"></i>
+                Add Candidate
+              </button>
               <button
                 type="button"
                 className="toolbar-action-pill success"
@@ -929,7 +898,7 @@ const UploadCandidates = () => {
                   <div>
                     <span className="section-kicker">Bulk Upload</span>
                     <h3>Import candidate spreadsheet</h3>
-                    <p>Accepted formats: `.xlsx`, `.xls`, `.csv` up to 10MB. Use the sample file to keep columns aligned.</p>
+                    <p>Select qualification, choose the sheet, then upload. Accepted formats: `.xlsx`, `.xls`, `.csv` up to 10MB.</p>
                   </div>
                   <span className="soft-badge">
                     <i className="fas fa-shield-check"></i>
@@ -937,47 +906,60 @@ const UploadCandidates = () => {
                   </span>
                 </div>
 
-                <form onSubmit={handleSubmit} id="candidateUpload" encType="multipart/form-data" className="upload-form-shell upload-form-row">
-                  <div className="file-drop-shell compact">
-                    <div className="file-drop-icon">
-                      <i className="fas fa-file-import"></i>
+                <form onSubmit={handleSubmit} id="candidateUpload" encType="multipart/form-data" className="upload-form-shell">
+                  <div className="upload-inline-row">
+                    <div className="upload-inline-field">
+                      <label className="form-label fw-semibold" htmlFor="uploadQualification">
+                        Highest Qualification <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        id="uploadQualification"
+                        className="form-select"
+                        value={selectedQualification}
+                        onChange={(e) => setSelectedQualification(e.target.value)}
+                        required
+                      >
+                        <option value="">Select Highest Qualification</option>
+                        {qualifications.map((qualification) => (
+                          <option key={qualification._id} value={qualification._id}>{qualification.name}</option>
+                        ))}
+                      </select>
                     </div>
-                    <div className="file-drop-copy">
-                      <h4>{file ? file.name : 'Choose candidate file'}</h4>
-                      <p>{file ? `${(file.size / (1024 * 1024)).toFixed(2)} MB selected` : 'Browse and upload your source sheet.'}</p>
-                    </div>
-                    <input
-                      type="file"
-                      id="myFile"
-                      name="filename"
-                      onChange={handleFileChange}
-                      className="stylish-file-input"
-                    />
-                  </div>
 
-                  <div className="upload-side-actions">
-                    <div className="upload-hints">
-                      <span><i className="fas fa-circle-info"></i> Keep headers aligned with the sample file.</span>
-                      <span><i className="fas fa-bolt"></i> Import history refreshes automatically after upload.</span>
+                    <div className={`upload-inline-field ${selectedQualification ? '' : 'is-disabled'}`}>
+                      <label className="form-label fw-semibold" htmlFor="myFile">
+                        Candidate File <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        type="file"
+                        id="myFile"
+                        name="filename"
+                        onChange={handleFileChange}
+                        className="stylish-file-input"
+                        disabled={!selectedQualification}
+                      />
                     </div>
-                    <button
-                      type="submit"
-                      className="primary-gradient-btn upload-submit-btn"
-                      id="submitBtn"
-                      disabled={loading}
-                    >
-                      {loading ? (
-                        <>
-                          <span className="mini-spinner"></span>
-                          Uploading...
-                        </>
-                      ) : (
-                        <>
-                          <i className="fas fa-cloud-arrow-up"></i>
-                          Upload File
-                        </>
-                      )}
-                    </button>
+
+                    <div className="upload-inline-action">
+                      <button
+                        type="submit"
+                        className="primary-gradient-btn upload-submit-btn"
+                        id="submitBtn"
+                        disabled={loading || !selectedQualification || !file}
+                      >
+                        {loading ? (
+                          <>
+                            <span className="mini-spinner"></span>
+                            Uploading...
+                          </>
+                        ) : (
+                          <>
+                            <i className="fas fa-cloud-arrow-up"></i>
+                            Upload File
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </form>
               </div>
@@ -1076,14 +1058,12 @@ const UploadCandidates = () => {
                                 <tr>
                                   <th>Sr. No.</th>
                                   <th>Candidate Name</th>
-                                  <th>Father Name</th>
-                                  <th>Course</th>
-                                  <th>Year</th>
                                   <th>Contact Number</th>
+                                  <th>WhatsApp</th>
                                   <th>Email</th>
                                   <th>Gender</th>
                                   <th>DOB</th>
-                                  <th>Session/Semester</th>
+                                  <th>Highest Qualification</th>
                                   <th>Upload Date</th>
                                 </tr>
                               </thead>
@@ -1092,14 +1072,12 @@ const UploadCandidates = () => {
                                   <tr key={candidate._id}>
                                     <td>{(candidatesPage - 1) * 50 + index + 1}</td>
                                     <td className="text-capitalize fw-semibold">{candidate.name || 'N/A'}</td>
-                                    <td className="text-capitalize">{candidate.fatherName || 'N/A'}</td>
-                                    <td>{candidate.course || 'N/A'}</td>
-                                    <td>{candidate.year || 'N/A'}</td>
                                     <td>{candidate.contactNumber || 'N/A'}</td>
+                                    <td>{candidate.whatsapp || 'N/A'}</td>
                                     <td>{candidate.email || 'N/A'}</td>
                                     <td>{candidate.gender || 'N/A'}</td>
                                     <td>{candidate.dob ? moment(candidate.dob).format('Do MMMM, YYYY') : 'N/A'}</td>
-                                    <td>{candidate.session || 'N/A'}</td>
+                                    <td>{candidate.highestQualificationName || 'N/A'}</td>
                                     <td>{candidate.createdAt ? moment(candidate.createdAt).format('Do MMMM, YYYY HH:mm') : 'N/A'}</td>
                                   </tr>
                                 ))}
@@ -1131,14 +1109,12 @@ const UploadCandidates = () => {
                                 <tr>
                                   <th>Sr. No.</th>
                                   <th>Candidate Name</th>
-                                  <th>Father Name</th>
                                   <th>Contact Number</th>
+                                  <th>WhatsApp</th>
                                   <th>Email</th>
                                   <th>Gender</th>
                                   <th>DOB</th>
-                                  <th>Course</th>
-                                  <th>Year</th>
-                                  <th>Session/Semester</th>
+                                  <th>Highest Qualification</th>
                                   <th>Upload Date</th>
                                 </tr>
                               </thead>
@@ -1147,14 +1123,12 @@ const UploadCandidates = () => {
                                   <tr key={candidate._id}>
                                     <td>{(activePage - 1) * 50 + index + 1}</td>
                                     <td className="text-capitalize fw-semibold">{candidate.name || 'N/A'}</td>
-                                    <td className="text-capitalize">{candidate.fatherName || 'N/A'}</td>
                                     <td>{candidate.contactNumber || 'N/A'}</td>
+                                    <td>{candidate.whatsapp || 'N/A'}</td>
                                     <td>{candidate.email || 'N/A'}</td>
                                     <td>{candidate.gender || 'N/A'}</td>
                                     <td>{candidate.dob ? moment(candidate.dob).format('Do MMMM, YYYY') : 'N/A'}</td>
-                                    <td>{candidate.course || 'N/A'}</td>
-                                    <td>{candidate.year || 'N/A'}</td>
-                                    <td>{candidate.session || 'N/A'}</td>
+                                    <td>{candidate.highestQualificationName || 'N/A'}</td>
                                     <td>{candidate.createdAt ? moment(candidate.createdAt).format('Do MMMM, YYYY HH:mm') : 'N/A'}</td>
                                   </tr>
                                 ))}
@@ -1186,14 +1160,12 @@ const UploadCandidates = () => {
                                 <tr>
                                   <th>Sr. No.</th>
                                   <th>Candidate Name</th>
-                                  <th>Father Name</th>
                                   <th>Contact Number</th>
+                                  <th>WhatsApp</th>
                                   <th>Email</th>
                                   <th>Gender</th>
                                   <th>DOB</th>
-                                  <th>Course</th>
-                                  <th>Year</th>
-                                  <th>Session/Semester</th>
+                                  <th>Highest Qualification</th>
                                   <th>Upload Date</th>
                                 </tr>
                               </thead>
@@ -1202,14 +1174,12 @@ const UploadCandidates = () => {
                                   <tr key={candidate._id}>
                                     <td>{(inactivePage - 1) * 50 + index + 1}</td>
                                     <td className="text-capitalize fw-semibold">{candidate.name || 'N/A'}</td>
-                                    <td className="text-capitalize">{candidate.fatherName || 'N/A'}</td>
                                     <td>{candidate.contactNumber || 'N/A'}</td>
+                                    <td>{candidate.whatsapp || 'N/A'}</td>
                                     <td>{candidate.email || 'N/A'}</td>
                                     <td>{candidate.gender || 'N/A'}</td>
                                     <td>{candidate.dob ? moment(candidate.dob).format('Do MMMM, YYYY') : 'N/A'}</td>
-                                    <td>{candidate.course || 'N/A'}</td>
-                                    <td>{candidate.year || 'N/A'}</td>
-                                    <td>{candidate.session || 'N/A'}</td>
+                                    <td>{candidate.highestQualificationName || 'N/A'}</td>
                                     <td>{candidate.createdAt ? moment(candidate.createdAt).format('Do MMMM, YYYY HH:mm') : 'N/A'}</td>
                                   </tr>
                                 ))}
@@ -1233,14 +1203,14 @@ const UploadCandidates = () => {
         </div>
       </div>
 
-      {showFilterModal && (
+      {showAddCandidateModal && (
         <div
           className="modal show d-block filter-modal-shell"
           tabIndex="-1"
           style={{ backgroundColor: 'rgba(15,23,42,0.55)' }}
           onClick={(e) => {
             if (e.target.classList.contains('modal')) {
-              setShowFilterModal(false);
+              setShowAddCandidateModal(false);
             }
           }}
         >
@@ -1249,71 +1219,68 @@ const UploadCandidates = () => {
               <div className="modal-header modern-modal-header">
                 <div>
                   <h5 className="modal-title">
-                    <i className="fas fa-filter me-2"></i>
-                    Refine Candidate Results
+                    <i className="fas fa-user-plus me-2"></i>
+                    Add Candidate
                   </h5>
-                  <p className="modal-subtitle mb-0">Mix course, year, and session filters to narrow the current table instantly.</p>
                 </div>
-                <button type="button" className="btn-close" onClick={() => setShowFilterModal(false)}></button>
+                <button type="button" className="btn-close" onClick={() => setShowAddCandidateModal(false)}></button>
               </div>
-              <div className="modal-body">
-                <div className="row g-3">
-                  <div className="col-md-4">
-                    <MultiSelectCheckbox
-                      title="Course"
-                      options={courseOptions}
-                      selectedValues={filterData.course.values}
-                      onChange={(values) => handleCriteriaChange('course', values)}
-                      icon="fas fa-graduation-cap"
-                      isOpen={dropdownStates.course}
-                      onToggle={() => toggleDropdown('course')}
-                    />
-                  </div>
-                  <div className="col-md-4">
-                    <MultiSelectCheckbox
-                      title="Year"
-                      options={yearOptions}
-                      selectedValues={filterData.year.values}
-                      onChange={(values) => handleCriteriaChange('year', values)}
-                      icon="fas fa-calendar-alt"
-                      isOpen={dropdownStates.year}
-                      onToggle={() => toggleDropdown('year')}
-                    />
-                  </div>
-                  <div className="col-md-4">
-                    <MultiSelectCheckbox
-                      title="Session/Semester"
-                      options={sessionOptions}
-                      selectedValues={filterData.session.values}
-                      onChange={(values) => handleCriteriaChange('session', values)}
-                      icon="fas fa-calendar"
-                      isOpen={dropdownStates.session}
-                      onToggle={() => toggleDropdown('session')}
-                    />
+              <form onSubmit={handleAddCandidate}>
+                <div className="modal-body">
+                  <div className="row g-3">
+                    <div className="col-md-6">
+                      <label className="form-label fw-semibold">Candidate Name <span className="text-danger">*</span></label>
+                      <input className="form-control" value={candidateForm.name} onChange={(e) => handleCandidateFormChange('name', e.target.value)} required />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label fw-semibold">Mobile <span className="text-danger">*</span></label>
+                      <input className="form-control" maxLength="10" value={candidateForm.contactNumber} onChange={(e) => handleCandidateFormChange('contactNumber', e.target.value.replace(/[^0-9]/g, '').slice(0, 10))} required />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label fw-semibold">WhatsApp <span className="text-danger">*</span></label>
+                      <input className="form-control" maxLength="10" value={candidateForm.whatsapp} onChange={(e) => handleCandidateFormChange('whatsapp', e.target.value.replace(/[^0-9]/g, '').slice(0, 10))} required />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label fw-semibold">Email</label>
+                      <input type="email" className="form-control" value={candidateForm.email} onChange={(e) => handleCandidateFormChange('email', e.target.value)} />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label fw-semibold">Gender <span className="text-danger">*</span></label>
+                      <select className="form-select" value={candidateForm.gender} onChange={(e) => handleCandidateFormChange('gender', e.target.value)} required>
+                        <option value="">Select Gender</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label fw-semibold">Date of Birth <span className="text-danger">*</span></label>
+                      <input type="date" className="form-control" value={candidateForm.dob} onChange={(e) => handleCandidateFormChange('dob', e.target.value)} required />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label fw-semibold">Highest Qualification <span className="text-danger">*</span></label>
+                      <select className="form-select" value={candidateForm.highestQualification} onChange={(e) => handleCandidateFormChange('highestQualification', e.target.value)} required>
+                        <option value="">Select Highest Qualification</option>
+                        {qualifications.map((qualification) => (
+                          <option key={qualification._id} value={qualification._id}>{qualification.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="col-12">
+                      <label className="form-label fw-semibold">Address</label>
+                      <input className="form-control" value={candidateForm.address} onChange={(e) => handleCandidateFormChange('address', e.target.value)} />
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="modal-footer modern-modal-footer">
-                <button
-                  type="button"
-                  className="toolbar-btn toolbar-btn-ghost danger"
-                  onClick={() => {
-                    setFilterData({
-                      course: { type: "includes", values: [] },
-                      year: { type: "includes", values: [] },
-                      session: { type: "includes", values: [] }
-                    });
-                    setSearchTerm('');
-                    setAppliedSearchTerm('');
-                  }}
-                >
-                  <i className="fas fa-times me-1"></i>
-                  Clear All Filters
-                </button>
-                <button type="button" className="primary-gradient-btn" onClick={() => setShowFilterModal(false)}>
-                  Apply Filters
-                </button>
-              </div>
+                <div className="modal-footer modern-modal-footer">
+                  <button type="button" className="toolbar-btn toolbar-btn-ghost" onClick={() => setShowAddCandidateModal(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="primary-gradient-btn" disabled={isSubmittingCandidate}>
+                    {isSubmittingCandidate ? 'Saving...' : 'Add Candidate'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </div>
@@ -1627,11 +1594,48 @@ const UploadCandidates = () => {
 .upload-form-shell {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .upload-panel-head {
   margin-bottom: 12px;
+}
+
+.upload-inline-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.9fr) minmax(220px, 1.2fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.upload-inline-field {
+  min-width: 0;
+}
+
+.upload-inline-field .form-label {
+  margin-bottom: 8px;
+  color: var(--upload-ink);
+}
+
+.upload-inline-field .form-select,
+.upload-inline-field .stylish-file-input {
+  min-height: 48px;
+  border-radius: 12px;
+  border-color: var(--upload-border);
+}
+
+.upload-inline-field.is-disabled {
+  opacity: 0.62;
+}
+
+.stylish-file-input:disabled {
+  cursor: not-allowed;
+  background: #f8f9fc;
+}
+
+.upload-inline-action {
+  display: flex;
+  align-items: flex-end;
 }
 
 .upload-form-row {
@@ -1754,9 +1758,16 @@ const UploadCandidates = () => {
 }
 
 .upload-submit-btn {
-  width: 100%;
+  width: auto;
+  min-width: 150px;
   border-radius: 14px;
   font-size: 0.94rem;
+  white-space: nowrap;
+}
+
+.upload-submit-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .mini-spinner {
@@ -2215,8 +2226,14 @@ const UploadCandidates = () => {
     width: 100%;
   }
 
-  .upload-form-row {
+  .upload-form-row,
+  .upload-inline-row {
     grid-template-columns: 1fr;
+  }
+
+  .upload-inline-action,
+  .upload-submit-btn {
+    width: 100%;
   }
 
   .file-drop-shell.compact {

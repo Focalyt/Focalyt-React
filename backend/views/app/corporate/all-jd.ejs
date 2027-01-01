@@ -17,17 +17,27 @@
                   <div class="card mt-1 mb-5">
                     <div class="card-header border border-top-0 border-left-0 border-right-0">
                       <h1 class="card-title mb-0">Jobs &amp; responses</h1>
-                      <% if(canAdd && isExist) {%>
-                        <a href="<%= process.env.MIPIE_BACKEND_URL %>/company/addjobs" class="btn btn-primary">+ Post a job</a>
-                      <%} else if(!canAdd&&isExist){%>
-                        <a href="javascript:;" class="btn btn-primary" data-toggle="modal" data-target="#popup" data-dismiss="modal">+ Post a job</a>
-                      <%}%>
+                      <div class="recruiter-job-header-actions">
+                        <% if (isExist) { %>
+                          <label class="recruiter-expired-toggle" for="showExpiredJobs">
+                            <input type="checkbox" id="showExpiredJobs" <%= typeof showExpired !== 'undefined' && showExpired ? 'checked' : '' %>>
+                            Show expired jobs
+                          </label>
+                        <% } %>
+                        <% if(canAdd && isExist) {%>
+                          <a href="<%= process.env.MIPIE_BACKEND_URL %>/company/addjobs" class="btn btn-primary">+ Post a job</a>
+                        <%} else if(!canAdd&&isExist){%>
+                          <a href="javascript:;" class="btn btn-primary" data-toggle="modal" data-target="#popup" data-dismiss="modal">+ Post a job</a>
+                        <%}%>
+                      </div>
                     </div>
                     <div class="card-content">
                       <div class="table-responsive">
                         <div class="recruiter-job-list" id="table-body">
+                          <% const expiredView = typeof showExpired !== 'undefined' && showExpired; %>
+                          <% const pageQuery = expiredView ? '&expired=1' : ''; %>
                           <% if(jd?.length) { jd.forEach(function(job, index) {
-                            const expired = moment(job.validity).utcOffset('+05:30') < moment().startOf('day');
+                            const expired = moment(job.validity).utcOffset('+05:30') < moment().utcOffset('+05:30').startOf('day');
                             const shortlistedCount = shortlistedCandCount.find(function(item) { return String(item._id?.job) === String(job._id); })?.count || 0;
                           %>
                             <article class="recruiter-jobrow">
@@ -53,7 +63,7 @@
                               </div>
                             </article>
                           <% }); } else { %>
-                            <div class="recruiter-empty"><i class="feather icon-file-text" aria-hidden="true"></i><h3>No job postings yet</h3><p>Your job requirements will appear here.</p></div>
+                            <div class="recruiter-empty"><i class="feather icon-file-text" aria-hidden="true"></i><h3><%= expiredView ? 'No expired jobs' : 'No active jobs' %></h3><p><%= expiredView ? 'Expired job requirements will appear here.' : 'Your active job requirements will appear here.' %></p></div>
                           <% } %>
                         </div>
                         <% if (totalPages> 1) { %>
@@ -67,7 +77,7 @@
                                         %> <% } %>
                                           <% if (first> 1) { %>
                                             <li class="page-item">
-                                              <a class="pageAnchor page-link" href="jobs?page=<%= 1 %>">First</a>
+                                              <a class="pageAnchor page-link" href="/company/list/jobs?page=1<%= pageQuery %>">First</a>
                                             </li>
                                             <% } %>
                                               <% for (let i=first; i <=last; i +=1) { %>
@@ -79,7 +89,7 @@
                                                   </li>
                                                   <% } else { %>
                                                     <li class="page-item">
-                                                      <a class="page-link pageAnchor" href="jobs?page=<%= i %>">
+                                                      <a class="page-link pageAnchor" href="/company/list/jobs?page=<%= i %><%= pageQuery %>">
                                                         <%= i %>
                                                       </a>
                                                     </li>
@@ -90,11 +100,11 @@
                                                           { %>
                                                           <li class="page-item">
                                                             <a class="pageAnchor page-link"
-                                                              href="jobs?page=<%= last + 1 %>">...</a>
+                                                              href="/company/list/jobs?page=<%= last + 1 %><%= pageQuery %>">...</a>
                                                           </li>
                                                           <li class="page-item">
                                                             <a class="pageAnchor page-link"
-                                                              href="jobs?page=<%= totalPages %>">Last</a>
+                                                              href="/company/list/jobs?page=<%= totalPages %><%= pageQuery %>">Last</a>
                                                           </li>
                                                           <% } %>
                           </ul>
@@ -149,6 +159,9 @@
       </div>
 
         <script>
+          document.getElementById('showExpiredJobs')?.addEventListener('change', function () {
+            window.location.href = this.checked ? '/company/list/jobs?expired=1' : '/company/list/jobs';
+          });
           function myOnOffFunc(id, status) {
             let myStatus = true;
             if (status === true || status === "true") {

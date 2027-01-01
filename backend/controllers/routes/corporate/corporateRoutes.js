@@ -1694,8 +1694,9 @@ router.get("/list/jobs", isCompany, async (req, res) => {
     let count;
     let jd;
     let totalPages;
+    const showExpired = req.query.expired === "1";
     if (!company) {
-      res.render(`${req.vPath}/app/corporate/all-jd`, { menu, jd, totalPages, page, shortlistedCandCount, canAdd, company, isExist: false });
+      res.render(`${req.vPath}/app/corporate/all-jd`, { menu, jd, totalPages, page, shortlistedCandCount, canAdd, company, isExist: false, showExpired });
     }
     shortlistedCandCount = await HiringStatus.aggregate([
       {
@@ -1724,18 +1725,22 @@ router.get("/list/jobs", isCompany, async (req, res) => {
       canAdd = true
     }
 
-    count = await Vacancy.find({ _company: company, validity: { $gte: moment().utcOffset('+05:30') } }).countDocuments()
-    jd = await Vacancy.find({ _company: company }).select("title experience _qualification createdAt status validity displayCompanyName")
+    const todayStart = moment().utcOffset("+05:30").startOf("day").toDate();
+    const jobFilter = showExpired
+      ? { _company: company, validity: { $lt: todayStart } }
+      : { _company: company, validity: { $gte: todayStart } };
+    count = await Vacancy.find(jobFilter).countDocuments()
+    jd = await Vacancy.find(jobFilter).select("title experience _qualification createdAt status validity displayCompanyName")
       .populate(populate)
       .sort({ createdAt: -1 })
       .skip(perPage * page - perPage)
-      .limit(perPage)
+      .limit(perPage);
 
     if (!jd) {
       return res.send({ status: false, message: "No job description yet" });
     }
     totalPages = Math.ceil(count / perPage);
-    res.render(`${req.vPath}/app/corporate/all-jd`, { menu, jd, totalPages, page, shortlistedCandCount, canAdd, company, isExist: true });
+    res.render(`${req.vPath}/app/corporate/all-jd`, { menu, jd, totalPages, page, shortlistedCandCount, canAdd, company, isExist: true, showExpired });
   }
   catch (err) {
     console.log(err)

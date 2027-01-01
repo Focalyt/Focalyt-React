@@ -17,6 +17,14 @@ const { applyHumanRemarksToDoc, humanRemarksSetPayload } = require("../../../hel
 const { assertCourseMembers, toIdString, TrainingTeamError, applyBatchListScope, isSeniorTrainer, seesAllTrainingBatches } = require("../../../helpers/trainingTeam");
 const { findLeadsBlockedForStatus } = require("../../../helpers/b2cStatusAssignment");
 const { ensureMilestonePositions } = require("../../../helpers/b2cMilestoneAssignment");
+const {
+	parseUploadCandidateDob,
+	findDuplicateUploadCandidate,
+	createUploadCandidateRecord,
+	normalizePhone,
+	normalizeGender,
+	resolveQualification,
+} = require("../../../helpers/uploadCandidateService");
 const { AppliedCourses, StatusLogs, User, College, State, University, City, Qualification, Industry, Vacancy, CandidateImport,
 	Skill, CollegeDocuments, CandidateProfile, SubQualification, Import, CoinsAlgo, AppliedJobs, HiringStatus, Company, Vertical, Project, Batch, Status, StatusB2b, Center, Courses, B2cFollowup, B2cMilestone, B2cMilestoneAssignment, TrainerTimeTable, Curriculum, DailyDiary, AssignmentQuestions, AssignmentSubmission, WhatsAppMessage, UploadCandidates, Placement, PlacementStatus, BatchMonitor, Source } = require("../../models");
 const { ReEnquire } = require("../../models");
@@ -6857,6 +6865,13 @@ router.post('/uploadfiles', [isCollege], async (req, res) => {
 		if (!college) {
 			return res.status(400).json({ status: false, message: "College not found" });
 		}
+		const selectedQualificationValue = Array.isArray(req.body?.highestQualification)
+			? req.body.highestQualification[0]
+			: req.body?.highestQualification;
+		const selectedQualification = await resolveQualification(selectedQualificationValue);
+		if (!selectedQualification) {
+			return res.status(400).json({ status: false, message: "Please select Highest Qualification" });
+		}
 		var checkFileError = true;
 		let extension = req.files.filename.name.split(".").pop();
 		if (extension !== "ods" && extension !== "xlsx" && extension !== "xls" && extension !== "xl") {
@@ -6870,73 +6885,55 @@ router.post('/uploadfiles', [isCollege], async (req, res) => {
 				return res.status(500).json({ status: false, message: "Error saving file" });
 			});
 		let errorMessages = []
-		let actualHeadersFound = []; // Store original headers for error message
-		let columnMap = {}; // Map to store column indices
+		let actualHeadersFound = [];
+		let columnMap = {};
 
 		await readXlsxFile(
 			path.join(__dirname, "../../../public/" + filename)
 		).then((rows) => {
-			// Normalize headers - trim, convert to lowercase, and remove spaces/special chars
 			const headerRow = rows[0] || [];
-			actualHeadersFound = headerRow.map(h => h ? h.toString().trim() : ''); // Store original headers
+			actualHeadersFound = headerRow.map(h => h ? h.toString().trim() : '');
 			const normalizedHeaders = headerRow.map(h => h ? h.toString().trim().toLowerCase().replace(/\s+/g, '').replace(/[\/\(\)]/g, '') : '');
 
-			// Build column map dynamically
 			normalizedHeaders.forEach((header, index) => {
 				const normalized = header.replace(/[\/\(\)]/g, '');
-				// Skip Sr. No. column
 				if (normalized.includes('srno') || normalized.includes('serial') || normalized === 'sr.') {
-					return; // Skip this column
+					return;
 				}
-				// Map various header name variations to standard names
 				if (normalized.includes('candidatename') || normalized === 'name') {
 					columnMap['name'] = index;
-				} else if (normalized.includes('fathername') || normalized === 'father') {
+				} else if (normalized.includes('fathername') || normalized === 'father' || normalized.includes('guardianname')) {
 					columnMap['fatherName'] = index;
-				} else if (normalized === 'course') {
-					columnMap['course'] = index;
-				} else if (normalized === 'year' || normalized.includes('year')) {
-					columnMap['year'] = index;
+				} else if (normalized.includes('mothername') || normalized === 'mother') {
+					columnMap['motherName'] = index;
+				} else if (normalized.includes('guardianmobile') || normalized.includes('guardiannumber') || normalized.includes('guardianphone')) {
+					columnMap['guardianMobile'] = index;
+				} else if (normalized.includes('whatsapp')) {
+					columnMap['whatsapp'] = index;
 				} else if (normalized.includes('contactnumber') || normalized.includes('contact') || normalized.includes('phone') || normalized.includes('mobile')) {
 					columnMap['contactNumber'] = index;
 				} else if (normalized === 'email') {
 					columnMap['email'] = index;
-				} else if (normalized === 'gender') {
+				} else if (normalized === 'gender' || normalized === 'sex') {
 					columnMap['gender'] = index;
 				} else if (normalized === 'dob' || normalized.includes('dateofbirth') || normalized.includes('birthdate')) {
 					columnMap['dob'] = index;
-				} else if (normalized === 'session' || normalized.includes('semester')) {
-					columnMap['session'] = index;
-				} else if (normalized.includes('collegename') || normalized === 'college') {
-					columnMap['collegeName'] = index;
-				} else if (normalized.includes('batchid') || normalized.includes('batch') || normalized === 'batchid') {
-					columnMap['batchId'] = index;
+				} else if (normalized === 'address' || normalized.includes('fulladdress') || normalized.includes('currentaddress')) {
+					columnMap['address'] = index;
+				} else if (normalized.includes('highestqualification') || normalized === 'qualification') {
+					columnMap['highestQualification'] = index;
 				}
 			});
 
-			// Required headers (College is optional - will use logged-in college if not provided)
-			const requiredHeaders = ['name', 'fatherName', 'course'];
-
-			// Check if minimum required headers are present
+			const requiredHeaders = ['name', 'contactNumber', 'gender'];
 			let headersMatch = true;
-			let mismatchDetails = [];
-
-			// Check for required headers
 			for (let reqHeader of requiredHeaders) {
 				if (!columnMap[reqHeader] && columnMap[reqHeader] !== 0) {
 					headersMatch = false;
-					mismatchDetails.push(`Required column "${reqHeader}" not found`);
 				}
 			}
 
-			if (!headersMatch) {
-				checkFileError = false;
-				// console.log('Header mismatch details:', mismatchDetails);
-				// console.log('Column map:', columnMap);
-			} else {
-				checkFileError = true;
-			}
-
+			checkFileError = headersMatch;
 		}).catch(err => {
 			console.error('Error reading file:', err);
 			return res.status(400).json({ status: false, message: "Caught error while reading file: " + err.message });
@@ -6946,440 +6943,108 @@ router.post('/uploadfiles', [isCollege], async (req, res) => {
 			await fs.promises.unlink("public/" + filename).catch(() => { });
 			return res.status(400).json({
 				status: false,
-				message: "Please upload right pattern file. Expected columns: Name (or Candidate Name), Father Name, Course, Year, Contact Number, Email, Gender, DOB, Session/Semester. " +
+				message: "Please upload right pattern file. Expected columns: Candidate Name, Mobile, WhatsApp, Email, Gender, DOB, Address. " +
 					(actualHeadersFound.length > 0 ? `Found columns: ${actualHeadersFound.join(', ')}` : '')
 			});
 		} else {
-			let allRows = []
 			let successCount = 0;
+			const seenMobiles = new Set();
+			const seenEmails = new Set();
 			await readXlsxFile(
 				path.join(__dirname, "../../../public/" + filename)
 			).then(async (rowsList) => {
-				rowsList.shift(); // Remove header row
+				rowsList.shift();
 				for (let [index, rows] of rowsList.entries()) {
-					let message = "";
-					// Map columns dynamically based on columnMap
+					const excelRow = index + 2;
 					let name = columnMap['name'] !== undefined && rows[columnMap['name']] ? rows[columnMap['name']].toString().trim() : '';
 					let fatherName = columnMap['fatherName'] !== undefined && rows[columnMap['fatherName']] ? rows[columnMap['fatherName']].toString().trim() : '';
-					let course = columnMap['course'] !== undefined && rows[columnMap['course']] ? rows[columnMap['course']].toString().trim() : '';
-					let year = columnMap['year'] !== undefined && rows[columnMap['year']] ? rows[columnMap['year']].toString().trim() : '';
+					let motherName = columnMap['motherName'] !== undefined && rows[columnMap['motherName']] ? rows[columnMap['motherName']].toString().trim() : '';
 					let contactNumber = columnMap['contactNumber'] !== undefined && rows[columnMap['contactNumber']] ? rows[columnMap['contactNumber']].toString().trim() : '';
+					let whatsapp = columnMap['whatsapp'] !== undefined && rows[columnMap['whatsapp']] ? rows[columnMap['whatsapp']].toString().trim() : '';
+					let guardianMobile = columnMap['guardianMobile'] !== undefined && rows[columnMap['guardianMobile']] ? rows[columnMap['guardianMobile']].toString().trim() : '';
 					let email = columnMap['email'] !== undefined && rows[columnMap['email']] ? rows[columnMap['email']].toString().trim() : '';
 					let gender = columnMap['gender'] !== undefined && rows[columnMap['gender']] ? rows[columnMap['gender']].toString().trim() : '';
-					// Extract DOB - handle Date objects, numbers (Excel serial), and strings
+					let address = columnMap['address'] !== undefined && rows[columnMap['address']] ? rows[columnMap['address']].toString().trim() : '';
 					let dob = null;
 					if (columnMap['dob'] !== undefined && rows[columnMap['dob']] !== null && rows[columnMap['dob']] !== undefined && rows[columnMap['dob']] !== '') {
-						const dobValue = rows[columnMap['dob']];
-						// If it's already a Date object, use it directly
-						if (dobValue instanceof Date) {
-							dob = dobValue;
-						}
-						// If it's a number (Excel serial), keep it as number
-						else if (typeof dobValue === 'number') {
-							dob = dobValue;
-						}
-						// Otherwise, convert to string and trim
-						else {
-							dob = dobValue.toString().trim();
-						}
-					}
-					let session = columnMap['session'] !== undefined && rows[columnMap['session']] ? rows[columnMap['session']].toString().trim() : '';
-					// College is optional - use logged-in college if not provided
-					let collegeName = columnMap['collegeName'] !== undefined && rows[columnMap['collegeName']] ? rows[columnMap['collegeName']].toString().trim() : '';
-
-					// If college name not provided, use logged-in college name
-					if (!collegeName && college && college.name) {
-						collegeName = college.name;
+						dob = rows[columnMap['dob']];
 					}
 
-					// Read batchId from Excel
-					let batchId = columnMap['batchId'] !== undefined && rows[columnMap['batchId']] ? rows[columnMap['batchId']].toString().trim() : '';
+					const cleanMobile = normalizePhone(contactNumber);
+					const cleanWhatsapp = normalizePhone(whatsapp) || cleanMobile;
+					const cleanEmail = email ? email.toLowerCase().trim() : '';
 
-					// Validation for required fields
-					if (!name) {
-						message += `Name `
+					if (!name || !cleanMobile || !normalizeGender(gender)) {
+						errorMessages.push(`Row ${excelRow}: Missing required fields (Name, Mobile, Gender)`);
+						continue;
 					}
-					if (!fatherName) {
-						message += `Father Name `
+					if (cleanMobile && !/^\d{10}$/.test(cleanMobile)) {
+						errorMessages.push(`Row ${excelRow}: Invalid mobile number format (should be 10 digits)`);
+						continue;
 					}
-					if (!course) {
-						message += `Course `
+					if (cleanWhatsapp && !/^\d{10}$/.test(cleanWhatsapp)) {
+						errorMessages.push(`Row ${excelRow}: Invalid WhatsApp number format (should be 10 digits)`);
+						continue;
 					}
-
-					if (message) {
-						message += `not populated for row ${index + 2}` // +2 because index is 0-based and we removed header
-						errorMessages.push(message)
+					if (cleanEmail && !/^\S+@\S+\.\S+$/.test(cleanEmail)) {
+						errorMessages.push(`Row ${excelRow}: Invalid email address`);
+						continue;
+					}
+					if (dob && !parseUploadCandidateDob(dob)) {
+						errorMessages.push(`Row ${excelRow}: Invalid DOB format`);
 						continue;
 					}
 
-					// Parse DOB if provided
-					let dobDate = null;
-					if (dob) {
-						let parsedDate = null;
-
-						if (dob instanceof Date) {
-							parsedDate = dob;
-						}
-						else if (typeof dob === 'number' || (!isNaN(dob) && !isNaN(parseFloat(dob)) && parseFloat(dob) > 0 && parseFloat(dob) < 100000)) {
-							const excelSerialNumber = typeof dob === 'number' ? dob : parseFloat(dob);
-							const excelEpoch = new Date(1899, 11, 30); // December 30, 1899 (day before Jan 1, 1900)
-							parsedDate = new Date(excelEpoch.getTime() + excelSerialNumber * 24 * 60 * 60 * 1000);
-						}
-						else if (typeof dob === 'string' && dob.trim()) {
-							const dobStr = dob.trim();
-							const ddmmyyyy = dobStr.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-							if (ddmmyyyy) {
-								const day = parseInt(ddmmyyyy[1], 10);
-								const month = parseInt(ddmmyyyy[2], 10) - 1; // Month is 0-indexed
-								const year = parseInt(ddmmyyyy[3], 10);
-								parsedDate = new Date(year, month, day);
-							}
-							// Format: YYYY-MM-DD (ISO format)
-							else {
-								const yyyymmdd = dobStr.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
-								if (yyyymmdd) {
-									const year = parseInt(yyyymmdd[1], 10);
-									const month = parseInt(yyyymmdd[2], 10) - 1;
-									const day = parseInt(yyyymmdd[3], 10);
-									parsedDate = new Date(year, month, day);
-								}
-								// Try standard Date parsing (handles most formats)
-								else {
-									parsedDate = new Date(dobStr);
-								}
-							}
-						}
-
-						// Validate the parsed date
-						if (parsedDate && !isNaN(parsedDate.getTime())) {
-							// Check if date is reasonable (not too far in past or future)
-							const year = parsedDate.getFullYear();
-							const currentYear = new Date().getFullYear();
-							if (year >= 1950 && year <= currentYear + 5) {
-								dobDate = parsedDate;
-							}
-						}
-					}
-
-					// Check for duplicate candidate - prioritize contact number or email, then fall back to name + fatherName
-					let isExistCandidate = null;
-					let duplicateReason = '';
-
-					// First check by contact number (most unique identifier)
-					if (contactNumber && contactNumber.trim()) {
-						const cleanMobile = String(contactNumber).replace(/^\+91/, '').replace(/^91/, '').replace(/\s/g, '').trim();
-
-						if (cleanMobile.length >= 10) {
-							// Try to find by exact match first
-							isExistCandidate = await UploadCandidates.findOne({
-								college: college._id,
-								$or: [
-									{ contactNumber: cleanMobile },
-									{ contactNumber: `+91${cleanMobile}` },
-									{ contactNumber: `91${cleanMobile}` },
-									{ contactNumber: contactNumber.trim() }
-								]
-							});
-
-							// If not found, check with regex (for partial matches with different formatting)
-							if (!isExistCandidate) {
-								const allCandidates = await UploadCandidates.find({
-									college: college._id,
-									contactNumber: { $exists: true, $ne: null, $ne: '' }
-								}).lean();
-
-								isExistCandidate = allCandidates.find(candidate => {
-									if (!candidate.contactNumber) return false;
-									const storedMobile = String(candidate.contactNumber).replace(/^\+91/, '').replace(/^91/, '').replace(/\s/g, '').trim();
-									return storedMobile === cleanMobile;
-								});
-							}
-
-							if (isExistCandidate) {
-								duplicateReason = `Contact Number "${contactNumber}"`;
-							}
-						}
-					}
-
-					// If not found by contact number, check by email
-					if (!isExistCandidate && email && email.trim()) {
-						const cleanEmail = email.toLowerCase().trim();
-						isExistCandidate = await UploadCandidates.findOne({
-							email: cleanEmail,
-							college: college._id
-						});
-
-						if (isExistCandidate) {
-							duplicateReason = `Email "${email}"`;
-						}
-					}
-
-					// If still not found, check by name + fatherName + college (fallback)
-					if (!isExistCandidate) {
-						isExistCandidate = await UploadCandidates.findOne({
-							name: name,
-							fatherName: fatherName,
-							college: college._id
-						});
-
-						if (isExistCandidate) {
-							duplicateReason = `Name "${name}" and Father Name "${fatherName}"`;
-						}
-					}
-
-					if (isExistCandidate) {
-						errorMessages.push(`Candidate with ${duplicateReason} already exists for row ${index + 2}.`)
+					if (seenMobiles.has(cleanMobile)) {
+						errorMessages.push(`Row ${excelRow}: Mobile ${cleanMobile} is duplicate in the uploaded file`);
 						continue;
 					}
+					seenMobiles.add(cleanMobile);
+					if (cleanEmail) {
+						if (seenEmails.has(cleanEmail)) {
+							errorMessages.push(`Row ${excelRow}: Email ${cleanEmail} is duplicate in the uploaded file`);
+							continue;
+						}
+						seenEmails.add(cleanEmail);
+					}
 
-					// Check for duplicate in current upload batch
-					let dup = allRows.find(can => {
-						// Check by contact number first (most unique)
-						if (contactNumber && contactNumber.trim() && can.contactNumber) {
-							const cleanMobile1 = String(contactNumber).replace(/^\+91/, '').replace(/^91/, '').replace(/\s/g, '').trim();
-							const cleanMobile2 = String(can.contactNumber).replace(/^\+91/, '').replace(/^91/, '').replace(/\s/g, '').trim();
-							if (cleanMobile1.length >= 10 && cleanMobile2.length >= 10 && cleanMobile1 === cleanMobile2) return true;
-						}
-						// Check by email (second most unique)
-						if (email && email.trim() && can.email) {
-							if (email.toLowerCase().trim() === can.email.toLowerCase().trim()) return true;
-						}
-						return false;
+					const duplicate = await findDuplicateUploadCandidate({
+						collegeId: college._id,
+						contactNumber: cleanMobile,
+						email: cleanEmail,
+						name,
+						fatherName,
 					});
-
-					if (dup) {
-						// Find which field matched to give better error message
-						let dupReason = '';
-						if (contactNumber && contactNumber.trim() && dup.contactNumber) {
-							const cleanMobile1 = String(contactNumber).replace(/^\+91/, '').replace(/^91/, '').replace(/\s/g, '').trim();
-							const cleanMobile2 = String(dup.contactNumber).replace(/^\+91/, '').replace(/^91/, '').replace(/\s/g, '').trim();
-							if (cleanMobile1.length >= 10 && cleanMobile2.length >= 10 && cleanMobile1 === cleanMobile2) {
-								dupReason = `Contact Number "${contactNumber}"`;
-							}
-						}
-						if (!dupReason && email && email.trim() && dup.email) {
-							if (email.toLowerCase().trim() === dup.email.toLowerCase().trim()) {
-								dupReason = `Email "${email}"`;
-							}
-						}
-						if (dupReason) {
-							errorMessages.push(`Duplicate candidate with ${dupReason} found in the same file for row ${index + 2}.`);
-							continue;
-						}
+					if (duplicate) {
+						errorMessages.push(`Candidate with ${duplicate.reason} already exists for row ${excelRow}.`);
+						continue;
 					}
 
-					if (!isExistCandidate && !dup) {
-						allRows.push({ name, fatherName, collegeName, contactNumber, email })
-
-						// Check if user account already exists (role 3 - student/candidate)
-						let existingUser = null;
-						let candidateStatus = 'inactive'; // Default status
-
-						// Check by mobile number (User model has mobile as Number type)
-						if (contactNumber && contactNumber.trim()) {
-							const cleanMobile = String(contactNumber).replace(/^\+91/, '').replace(/^91/, '').replace(/\s/g, '');
-							const mobileNumber = parseInt(cleanMobile);
-
-							// console.log(`🔍 Checking for user with mobile: ${mobileNumber} (original: ${contactNumber})`);
-
-							if (!isNaN(mobileNumber) && mobileNumber > 0) {
-								// Try to find user - check both Number and String format for role (as used in candidateRoutes.js)
-								existingUser = await User.findOne({
-									mobile: mobileNumber,
-									role: 3
-								});
-
-								// If not found, try String format (as used in candidateRoutes.js)
-								if (!existingUser) {
-									existingUser = await User.findOne({
-										mobile: mobileNumber,
-										role: "3"
-									});
-								}
-
-								if (existingUser) {
-									candidateStatus = 'active';
-									// console.log(`✅ User account found for mobile ${mobileNumber}, setting status to 'active' | User ID: ${existingUser._id}`);
-								} else {
-									// console.log(`ℹ️ No user account found for mobile ${mobileNumber} with role 3`);
-								}
-							} else {
-								// console.log(`⚠️ Invalid mobile number format: ${contactNumber}`);
-							}
-						}
-
-
-						if (!existingUser && email && email.trim()) {
-							const cleanEmail = email.toLowerCase().trim();
-							// console.log(`🔍 Checking for user with email: ${cleanEmail}`);
-
-							existingUser = await User.findOne({
+					try {
+						await createUploadCandidateRecord({
+							req,
+							college,
+							requireQualification: true,
+							payload: {
+								name,
+								fatherName,
+								motherName,
+								contactNumber: cleanMobile,
+								whatsapp: cleanWhatsapp,
+								guardianMobile,
 								email: cleanEmail,
-								role: 3
-							});
-
-
-							if (!existingUser) {
-								existingUser = await User.findOne({
-									email: cleanEmail,
-									role: "3"
-								});
-							}
-
-							if (existingUser) {
-								candidateStatus = 'active';
-								// console.log(`✅ User account found for email ${cleanEmail}, setting status to 'active' | User ID: ${existingUser._id}`);
-							} else {
-								// console.log(`ℹ️ No user account found for email ${cleanEmail} with role 3`);
-							}
-						}
-
-						// console.log(`📊 Candidate status for ${name} (${contactNumber || email || 'N/A'}): ${candidateStatus}`);
-
-						// Create UploadCandidates record with all fields
-						const uploadCandidateData = {
-							name: name,
-							fatherName: fatherName,
-							course: course,
-							year: year || undefined,
-							contactNumber: contactNumber || undefined,
-							email: email || undefined,
-							gender: gender || undefined,
-							dob: dobDate || undefined,
-							session: session || undefined,
-							college: college._id,
-							collegeName: collegeName,
-							batchId: batchId || undefined,
-							status: candidateStatus, // 'active' if user exists, else 'inactive'
-						};
-
-						// Link user if exists
-						if (existingUser) {
-							uploadCandidateData.user = existingUser._id;
-						}
-
-
-
-						const uploadCandidate = await UploadCandidates.create(uploadCandidateData);
-
-						if (!uploadCandidate) {
-							errorMessages.push(`Candidate not created for row ${index + 2}.`)
-							continue;
-						}
-
-						// Create Placement record with "Untouch Leads" status for uploaded candidate
-						try {
-							// Find "Untouch Leads" status (it should already exist)
-							let untouchLeadsStatus = await PlacementStatus.findOne({
-								title: { $regex: /^untouch\s*leads$/i },
-								$or: [
-									{ college: college._id },
-									{ college: null }
-								]
-							});
-
-							// If status doesn't exist, create it with "Untouch Lead" substatus
-							if (!untouchLeadsStatus) {
-								// Get the highest index for this college
-								const highestIndexStatus = await PlacementStatus.findOne({
-									$or: [
-										{ college: college._id },
-										{ college: null }
-									]
-								}).sort('-index').exec();
-								const newIndex = highestIndexStatus ? highestIndexStatus.index + 1 : 0;
-
-								untouchLeadsStatus = await PlacementStatus.create({
-									title: 'Untouch Leads',
-									description: 'Candidates uploaded but not yet contacted',
-									index: newIndex,
-									college: college._id,
-									substatuses: [{
-										title: 'Untouch Lead',
-										description: 'Candidate uploaded but not yet contacted',
-										hasRemarks: false,
-										hasFollowup: false,
-										hasAttachment: false
-									}]
-								});
-							}
-
-							// Find "Untouch Lead" substatus from existing status (it should already be there)
-							let untouchSubstatus = null;
-							if (untouchLeadsStatus && untouchLeadsStatus.substatuses && untouchLeadsStatus.substatuses.length > 0) {
-								untouchSubstatus = untouchLeadsStatus.substatuses.find(sub =>
-									sub.title && (sub.title.toLowerCase() === 'untouch lead' || sub.title.toLowerCase() === 'untouch leads')
-								);
-							}
-
-							// Check if placement already exists for this upload candidate
-							const existingPlacement = await Placement.findOne({
-								uploadCandidate: uploadCandidate._id,
-								college: college._id
-							});
-
-							// Create placement record if it doesn't exist
-							if (!existingPlacement) {
-								await Placement.create({
-									companyName: 'Not Assigned',
-									dateOfJoining: new Date(),
-									location: 'Not Assigned',
-									college: college._id,
-									uploadCandidate: uploadCandidate._id,
-									status: untouchLeadsStatus._id,
-									subStatus: untouchSubstatus ? untouchSubstatus._id : null,
-									addedBy: req.user._id,
-									logs: [{
-										user: req.user._id,
-										timestamp: new Date(),
-										action: 'Candidate Uploaded',
-										remarks: 'Candidate uploaded via bulk upload and automatically added to Untouch Leads'
-									}]
-								});
-							}
-						} catch (placementError) {
-							// Log error but don't fail the upload
-							console.error(`Error creating placement for uploaded candidate ${uploadCandidate._id}:`, placementError);
-						}
-
-						if (contactNumber && contactNumber.trim() && candidateStatus === 'inactive') {
-							try {
-								const sendTemplateData = {
-									templateName: 'registration_link_copy_copy',
-									to: contactNumber,
-									collegeId: college._id.toString(),
-									variableValues: []
-								};
-
-								// Get token from request headers
-								const authToken = req.headers['x-auth'] || token;
-
-								const protocol = req.protocol || 'http';
-								const host = req.get('host');
-								const baseUrl = `${protocol}://${host}`;
-
-								await axios.post(`${baseUrl}/college/whatsapp/send-template`, sendTemplateData, {
-									headers: {
-										'x-auth': authToken,
-										'Content-Type': 'application/json'
-									},
-									timeout: 10000
-								});
-
-								// console.log(`✅ WhatsApp template 'registration_link' sent to ${contactNumber}`);
-							} catch (whatsappError) {
-
-								console.error(`⚠️ Failed to send WhatsApp template for row ${index + 2}:`, whatsappError.response?.data?.message || whatsappError.message);
-							}
-						}
-
+								gender,
+								dob,
+								address,
+								highestQualification: selectedQualification._id,
+							},
+						});
 						successCount++;
-					} else {
-						errorMessages.push(`Duplicate candidate found in upload: Name "${name}" and Father Name "${fatherName}" for row ${index + 2}.`)
+					} catch (createErr) {
+						errorMessages.push(`Row ${excelRow}: ${createErr.message || 'Candidate not created'}`);
 					}
 				}
 
-				// Create import record
 				var imports = {
 					name: req.files.filename.name,
 					message: errorMessages.length <= 0 ? "success" : errorMessages.join('</br>'),
@@ -7389,7 +7054,6 @@ router.post('/uploadfiles', [isCollege], async (req, res) => {
 
 				await CandidateImport.create(imports);
 
-				// Clean up file
 				await fs.promises.unlink("public/" + filename).catch((err) => {
 					console.log("Error deleting file:", err);
 				});
@@ -7411,6 +7075,44 @@ router.post('/uploadfiles', [isCollege], async (req, res) => {
 	} catch (err) {
 		console.log(err)
 		return res.status(500).json({ status: false, message: err.message || "Something went wrong!" });
+	}
+})
+
+router.post('/upload-candidate', [isCollege], async (req, res) => {
+	try {
+		const college = req.college;
+		if (!college) {
+			return res.status(400).json({ status: false, message: 'College not found' });
+		}
+
+		const uploadCandidate = await createUploadCandidateRecord({
+			req,
+			college,
+			requireDob: true,
+			requireQualification: true,
+			payload: {
+				name: req.body?.name,
+				contactNumber: req.body?.contactNumber || req.body?.mobile,
+				whatsapp: req.body?.whatsapp,
+				email: req.body?.email,
+				gender: req.body?.gender || req.body?.sex,
+				dob: req.body?.dob,
+				address: req.body?.address,
+				highestQualification: req.body?.highestQualification,
+			},
+		});
+
+		return res.status(200).json({
+			status: true,
+			message: 'Candidate added successfully',
+			data: uploadCandidate,
+		});
+	} catch (err) {
+		console.error('Error adding upload candidate:', err);
+		return res.status(err.statusCode || 500).json({
+			status: false,
+			message: err.message || 'Failed to add candidate',
+		});
 	}
 })
 
@@ -7465,9 +7167,6 @@ router.get("/uploaded-candidates", isCollege, async (req, res) => {
 		const page = p || 1;
 		const status = req.query.status;
 		const search = req.query.search;
-		const course = req.query.course;
-		const year = req.query.year;
-		const session = req.query.session;
 
 		const collegeId = mongoose.Types.ObjectId.isValid(college._id)
 			? new mongoose.Types.ObjectId(college._id)
@@ -7479,85 +7178,25 @@ router.get("/uploaded-candidates", isCollege, async (req, res) => {
 			matchCondition.status = status;
 		}
 
-		// Add search functionality - search by name, fatherName, email, or contactNumber
+		// Add search functionality - search by name, fatherName, email, contactNumber, or whatsapp
 		if (search && search.trim()) {
 			const searchRegex = new RegExp(search.trim(), 'i');
 			matchCondition.$or = [
 				{ name: searchRegex },
 				{ fatherName: searchRegex },
+				{ motherName: searchRegex },
 				{ email: searchRegex },
-				{ contactNumber: searchRegex }
+				{ contactNumber: searchRegex },
+				{ whatsapp: searchRegex }
 			];
-		}
-
-		// Add course filter
-		if (course) {
-			try {
-				const courseArray = JSON.parse(course);
-				if (Array.isArray(courseArray) && courseArray.length > 0) {
-					// Check if values are ObjectIds (course IDs) or strings (course names)
-					const courseIds = courseArray.filter(c => mongoose.Types.ObjectId.isValid(c));
-					const courseNames = courseArray.filter(c => !mongoose.Types.ObjectId.isValid(c));
-
-					// If we have course IDs, fetch course names from database
-					if (courseIds.length > 0) {
-						const courses = await Courses.find({
-							_id: { $in: courseIds.map(id => new mongoose.Types.ObjectId(id)) }
-						}).select('name');
-						const namesFromIds = courses.map(c => c.name);
-						courseNames.push(...namesFromIds);
-					}
-
-					// Filter by course names (since course is stored as string in UploadCandidates)
-					if (courseNames.length > 0) {
-						matchCondition.course = { $in: courseNames };
-					}
-				}
-			} catch (e) {
-				// If JSON parse fails, treat as single value
-				if (mongoose.Types.ObjectId.isValid(course)) {
-					// If it's an ObjectId, fetch course name
-					const courseDoc = await Courses.findById(course).select('name');
-					if (courseDoc) {
-						matchCondition.course = courseDoc.name;
-					}
-				} else {
-					// If it's already a string (course name), use as is
-					matchCondition.course = course;
-				}
-			}
-		}
-
-		// Add year filter
-		if (year) {
-			try {
-				const yearArray = JSON.parse(year);
-				if (Array.isArray(yearArray) && yearArray.length > 0) {
-					matchCondition.year = { $in: yearArray };
-				}
-			} catch (e) {
-				matchCondition.year = year;
-			}
-		}
-
-		// Add session filter
-		if (session) {
-			try {
-				const sessionArray = JSON.parse(session);
-				if (Array.isArray(sessionArray) && sessionArray.length > 0) {
-					matchCondition.session = { $in: sessionArray };
-				}
-			} catch (e) {
-				matchCondition.session = session;
-			}
 		}
 
 		let candidates = await UploadCandidates.aggregate([
 			{ $match: matchCondition },
-			{ $sort: { createdAt: -1 } }, // Sort by creation date (newest first)
+			{ $sort: { createdAt: -1 } },
 			{ $skip: perPage * page - perPage },
 			{ $limit: perPage },
-			{ $project: { collegeName: 0, batchId: 0 } } // Exclude collegeName and batchId from response
+			{ $project: { collegeName: 0 } }
 		]);
 
 		let count = await UploadCandidates.countDocuments(matchCondition);
@@ -7910,16 +7549,12 @@ router.route("/single").get(isCollege, function (req, res) {
 		// Define headers matching the table structure
 		const headers = [
 			'Candidate Name',
-			'Father Name',
-			'Course',
-			'Session/Semester',
-			'Year (1st/2nd/3rd/4th)',
-			'Contact Number',
+			'Mobile',
+			'WhatsApp',
 			'Email',
 			'Gender',
 			'DOB',
-
-
+			'Address',
 		];
 
 		// Create worksheet data with headers only (sample template)
