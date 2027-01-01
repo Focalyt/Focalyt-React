@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { AppliedJobs, Company, HiringStatus } = require('../../models');
+const { leadScopeFor } = require('../../../helpers/companyLeadScope');
 
 const followupDate = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
@@ -24,7 +25,7 @@ module.exports = async function candidateApplicationHistory(req, res) {
     if (!company) return res.status(404).json({ message: 'Application not found.' });
 
     const application = await AppliedJobs.findOne({
-      _id: applicationId, _company: company._id, isDeleted: { $ne: true },
+      _id: applicationId, _company: company._id, isDeleted: { $ne: true }, ...(await leadScopeFor(req)),
     }).select('_candidate _job createdAt logs companyFollowups')
       .populate({ path: '_job', match: { _company: company._id }, select: 'title' }).lean();
     if (!application || !application._candidate) {

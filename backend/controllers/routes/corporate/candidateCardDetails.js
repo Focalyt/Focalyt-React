@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { Company, Candidate, CandidateProfile, HiringStatus, AppliedJobs } = require('../../models');
 const { getBucketBaseUrl } = require('../../../helpers/s3Storage');
+const { leadScopeFor } = require('../../../helpers/companyLeadScope');
 
 function textValue(value) {
   const text = value == null ? '' : String(value).trim();
@@ -57,7 +58,7 @@ module.exports = async function candidateCardDetails(req, res) {
       .select('_id name unmasked').lean();
     if (!company) return res.status(404).json({ message: 'Company not found.' });
 
-    const applicationFilter = { _company: company._id, _candidate: candidateId, isDeleted: { $ne: true } };
+    const applicationFilter = { _company: company._id, _candidate: candidateId, isDeleted: { $ne: true }, ...(await leadScopeFor(req)) };
     if (applicationId) applicationFilter._id = applicationId;
     const applications = await AppliedJobs.find(applicationFilter)
       .select('_id _job resume documents createdAt updatedAt remark companyFollowups logs leadOwner')

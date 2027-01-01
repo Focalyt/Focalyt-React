@@ -82,6 +82,7 @@ const uuid = require("uuid/v1");
 const puppeteer = require("puppeteer");
 const path = require("path");
 const { authenti, isCompany, getDistanceFromLatLonInKm, sendSms, isCandidate, companyUserMatch, findCompanyByUserId } = require("../../../helpers");
+const { leadScopeFor, backfillCompanyLeadOwners } = require("../../../helpers/companyLeadScope");
 const candidate = require("../../models/candidateProfile");
 const { urlencoded } = require("body-parser");
 const skills = require("../../models/skills");
@@ -266,7 +267,9 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       ...job,
       label: `${job.title || 'Job requirement'}${job.displayCompanyName || company.name ? ` (${job.displayCompanyName || company.name})` : ''}`,
     }));
-    const applicationCount = await AppliedJobs.countDocuments({ _company: company._id, isDeleted: false });
+    await backfillCompanyLeadOwners(company._id);
+    const leadBase = { _company: company._id, isDeleted: false, ...(await leadScopeFor(req)) };
+    const applicationCount = await AppliedJobs.countDocuments(leadBase);
 
     const allowedExperience = ['0', '1', '3', '5'];
     const allowedDates = ['today', 'yesterday', 'prev3days', 'thisMonth', 'custom'];
@@ -320,7 +323,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       filters.followupBucket = '';
     }
 
-    const applicationQuery = { _company: company._id, isDeleted: false };
+    const applicationQuery = { ...leadBase };
     // Aggregate $match does not cast strings → ObjectIds (unlike Model.find).
     if (filters.job) applicationQuery._job = new mongoose.Types.ObjectId(filters.job);
     if (filters.sector) {
@@ -387,7 +390,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       } else if (filters.experience) {
         candidateQuery.totalExperience = { $gte: Number(filters.experience) };
       }
-      const appliedCandidateIds = await AppliedJobs.distinct('_candidate', { _company: company._id, isDeleted: false });
+      const appliedCandidateIds = await AppliedJobs.distinct('_candidate', leadBase);
       candidateQuery._id = { $in: appliedCandidateIds };
       const [matchingProfiles, matchingCandidates] = await Promise.all([
         CandidateProfile.find(candidateQuery).select('_id'),
@@ -403,7 +406,7 @@ router.route("/dashboard").get(isCompany, async (req, res) => {
       const searchRx = new RegExp(escapedSearch, 'i');
       const appliedIds = applicationQuery._candidate && applicationQuery._candidate.$in
         ? applicationQuery._candidate.$in
-        : await AppliedJobs.distinct('_candidate', { _company: company._id, isDeleted: false });
+        : await AppliedJobs.distinct('_candidate', leadBase);
       const personMatch = {
         _id: { $in: appliedIds },
         $or: [
@@ -1825,7 +1828,8 @@ router.get("/jobs/:id", isCompany, async (req, res) => {
     }
   ];
 
-  let appliedCandidates = await AppliedJobs.find({ _job: req.params.id }).populate(populateForCandidate)
+  await backfillCompanyLeadOwners(req.company._id);
+  let appliedCandidates = await AppliedJobs.find({ _job: req.params.id, _company: req.company._id, ...(await leadScopeFor(req)) }).populate(populateForCandidate)
   let qualifications = await Qualification.find({ status: true }).select('_id name').sort({ level: 1, name: 1 });
   console.log('appliedCandidates', appliedCandidates)
   res.render(`${req.vPath}/app/corporate/view-jd`, { menu, jd, appliedCandidates, qualifications });
@@ -3327,9 +3331,12 @@ router.get('/interested-candidates', isCompany, async (req, res) => {
     const page = p || 1;
     const perPage = 20;
 
+    await backfillCompanyLeadOwners(company._id);
+    const leadScope = await leadScopeFor(req);
+
     // Unique students (one card each), newest application first.
     const uniqueCandidates = await AppliedJobs.aggregate([
-      { $match: { _company: company._id, isDeleted: { $ne: true } } },
+      { $match: { _company: company._id, isDeleted: { $ne: true }, ...leadScope } },
       ...withExistingCandidateStages,
       { $sort: { createdAt: -1 } },
       {

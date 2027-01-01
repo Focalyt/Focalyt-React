@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { Company, AppliedJobs, User } = require('../../models');
 const { createGoogleCalendarEvent } = require('../services/googleservice');
 const { companyUserMatch } = require('../../../helpers');
+const { leadScopeFor } = require('../../../helpers/companyLeadScope');
 
 function serializeApplication(application) {
   return {
@@ -89,7 +90,7 @@ exports.list = async (req, res) => {
   try {
     const company = await companyFor(req);
     if (!company) return res.status(404).json({ message: 'Company not found.' });
-    const applications = await AppliedJobs.find({ _company: company._id, _candidate: req.params.candidateId, isDeleted: { $ne: true } })
+    const applications = await AppliedJobs.find({ _company: company._id, _candidate: req.params.candidateId, isDeleted: { $ne: true }, ...(await leadScopeFor(req)) })
       .select('_id _job companyFollowups')
       .populate({ path: '_job', match: { _company: company._id }, select: 'title' }).lean();
     return res.json({ applications: applications.filter(application => application._job).map(serializeApplication) });
@@ -111,7 +112,7 @@ exports.create = async (req, res) => {
     if (!company) return res.status(404).json({ message: 'Company not found.' });
     const followupId = new mongoose.Types.ObjectId();
     const application = await AppliedJobs.findOneAndUpdate(
-      { _id: applicationId, _company: company._id, _candidate: candidateId, isDeleted: { $ne: true } },
+      { _id: applicationId, _company: company._id, _candidate: candidateId, isDeleted: { $ne: true }, ...(await leadScopeFor(req)) },
       {
         $push: {
           companyFollowups: {
@@ -168,7 +169,7 @@ exports.complete = async (req, res) => {
     const company = await companyFor(req);
     if (!company) return res.status(404).json({ message: 'Company not found.' });
     const application = await AppliedJobs.findOneAndUpdate({
-      _id: applicationId, _company: company._id, _candidate: candidateId, isDeleted: { $ne: true },
+      _id: applicationId, _company: company._id, _candidate: candidateId, isDeleted: { $ne: true }, ...(await leadScopeFor(req)),
       companyFollowups: { $elemMatch: { _id: followupId, status: { $in: ['planned', 'missed'] } } },
     }, { $set: { 'companyFollowups.$.status': 'done', 'companyFollowups.$.completedAt': new Date(), 'companyFollowups.$.completedBy': req.companyUser } },
     { new: true, runValidators: true }).select('_id _job companyFollowups')

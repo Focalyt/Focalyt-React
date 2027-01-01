@@ -5,6 +5,7 @@ const { Company, AppliedJobs } = require('../../models');
 const CompanyStatus = require('../../models/companyStatus');
 const CompanyMilestone = require('../../models/companyMilestone');
 const { clearCompanyDefaultSubstatuses } = require('./companyLeadDefaults');
+const { leadScopeFor } = require('../../../helpers/companyLeadScope');
 
 const router = express.Router();
 
@@ -307,7 +308,7 @@ router.post('/application/:id/lead-milestone', isCompany, async (req, res) => {
     const submilestone = subMilestoneId ? milestone.submilestones.id(subMilestoneId) : null;
     if (subMilestoneId && !submilestone) return res.status(400).json({ message: 'Selected sub-milestone does not belong to this milestone.' });
     if (!submilestone && milestone.submilestones.length) return res.status(400).json({ message: 'Please select a sub-milestone.' });
-    const application = await AppliedJobs.findOne({ _id: req.params.id, _company: company._id, isDeleted: { $ne: true } });
+    const application = await AppliedJobs.findOne({ _id: req.params.id, _company: company._id, isDeleted: { $ne: true }, ...(await leadScopeFor(req)) });
     if (!application) return res.status(404).json({ message: 'Application not found.' });
     application.leadMilestone = milestone._id;
     application.leadSubmilestone = submilestone ? submilestone._id : null;
@@ -364,7 +365,7 @@ router.post('/application/:id/lead-status', isCompany, async (req, res) => {
     if (!substatus && status.substatuses.length) return res.status(400).json({ message: 'Please select a sub-status.' });
     const remark = cleanText(req.body.remark, 2000);
     if (substatus && substatus.hasRemarks && !remark) return res.status(400).json({ message: 'Remarks are mandatory for this sub-status.' });
-    const application = await AppliedJobs.findOne({ _id: req.params.id, _company: company._id, isDeleted: { $ne: true } });
+    const application = await AppliedJobs.findOne({ _id: req.params.id, _company: company._id, isDeleted: { $ne: true }, ...(await leadScopeFor(req)) });
     if (!application) return res.status(404).json({ message: 'Application not found.' });
     if (substatus && substatus.hasFollowup) {
       const followupDate = req.body.followupDate ? new Date(req.body.followupDate) : null;

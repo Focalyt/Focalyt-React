@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { mapCollegeOwnerToCompanyMember } = require('./companyLeadOwnerMap');
 
 require('../controllers/models/jobAssignmentRule');
 require('../controllers/models/vacancy');
@@ -349,6 +350,47 @@ const writeHrOntoVacancy = async (vacancyId, hrId, name) => {
   await syncApplicationOwners(vacancyId, hrId, previousHr);
 };
 
+// Give unowned applications on company-posted jobs the HR chosen by the job rules.
+const assignUnownedCompanyLeads = async (companyId) => {
+  if (!companyId) return 0;
+  const AppliedJobs = mongoose.model('AppliedJobs');
+  const Vacancy = mongoose.model('Vacancy');
+  const unowned = { _company: companyId, leadOwner: null, isDeleted: { $ne: true } };
+  const jobIds = (await AppliedJobs.distinct('_job', unowned)).filter(Boolean);
+  if (!jobIds.length) return 0;
+
+  await ensureVacancyPostedFromOnce();
+  const vacancies = (await Vacancy.find({ _id: { $in: jobIds }, ...companyVacancyFilter(companyId) })
+    .select(MATCH_FIELDS)
+    .lean()).filter(isCompanyVacancy);
+  if (!vacancies.length) return 0;
+
+  const rules = await loadCompanyActiveRules(companyId);
+  const usage = new Map();
+  let assigned = 0;
+  for (const vacancy of vacancies) {
+    const selected = await resolveWinningHr(vacancy, rules, usage);
+    if (!selected.hrId) continue;
+    if (!toIdString(vacancy.hr)) {
+      await Vacancy.updateOne(
+        { _id: vacancy._id },
+        {
+          $set: { hr: selected.hrId, hrAssignmentStatus: 1 },
+          $push: { hrAssignment: { _hr: selected.hrId, hrName: selected.hrName, assignDate: new Date() } },
+        }
+      );
+    }
+    const companyOwnerId = await mapCollegeOwnerToCompanyMember(companyId, selected.hrId);
+    const result = await AppliedJobs.updateMany(
+      { ...unowned, _job: vacancy._id },
+      { $set: { leadOwner: companyOwnerId, assignedTo: companyOwnerId } },
+      { timestamps: false }
+    );
+    assigned += result.modifiedCount ?? result.nModified ?? 0;
+  }
+  return assigned;
+};
+
 const vacancyFilterForRule = (rule) => {
   const jobNameType = rule?.jobName?.type || 'any';
   const jobNameIds = idList(rule?.jobName?.values);
@@ -522,7 +564,11 @@ const ensureLeadOwnerOnApply = async (vacancy) => {
     await writeHrOntoVacancy(full._id, selected.hrId, selected.hrName);
     vacancy.hr = selected.hrId;
   }
-  return selected.hrId ? { leadOwner: selected.hrId, assignedTo: selected.hrId } : {};
+  if (!selected.hrId) return {};
+  const companyOwnerId = full._company
+    ? await mapCollegeOwnerToCompanyMember(full._company, selected.hrId)
+    : selected.hrId;
+  return { leadOwner: companyOwnerId, assignedTo: companyOwnerId };
 };
 
 module.exports = {
@@ -539,4 +585,5 @@ module.exports = {
   ensureVacancyPostedFromOnce,
   leadOwnerFromVacancy,
   ensureLeadOwnerOnApply,
+  assignUnownedCompanyLeads,
 };
