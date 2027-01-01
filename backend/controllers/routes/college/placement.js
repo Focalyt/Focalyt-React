@@ -1013,8 +1013,13 @@ router.get('/candidates', isCollege, async (req, res) => {
           // Try to find candidate profile if user is linked
           let candidateProfile = null;
           if (uploadCandidate.user) {
-            candidateProfile = await CandidateProfile.findOne({ 
-              email: uploadCandidate.email || uploadCandidate.user.email 
+            candidateProfile = await CandidateProfile.findOne({
+              $or: [
+                { mobile: Number(uploadCandidate.contactNumber) },
+                { mobile: uploadCandidate.contactNumber },
+                ...(uploadCandidate.email ? [{ email: uploadCandidate.email }] : []),
+                ...(uploadCandidate.user?.email ? [{ email: uploadCandidate.user.email }] : []),
+              ],
             }).lean();
           }
 
@@ -1057,8 +1062,13 @@ router.get('/candidates', isCollege, async (req, res) => {
         // Try to find candidate profile if user is linked
         let candidateProfile = null;
         if (uploadCandidate.user) {
-          candidateProfile = await CandidateProfile.findOne({ 
-            email: uploadCandidate.email || uploadCandidate.user.email 
+          candidateProfile = await CandidateProfile.findOne({
+            $or: [
+              { mobile: Number(uploadCandidate.contactNumber) },
+              { mobile: uploadCandidate.contactNumber },
+              ...(uploadCandidate.email ? [{ email: uploadCandidate.email }] : []),
+              ...(uploadCandidate.user?.email ? [{ email: uploadCandidate.user.email }] : []),
+            ],
           }).lean();
         }
 
@@ -1098,34 +1108,38 @@ router.get('/candidates', isCollege, async (req, res) => {
             name: candidateProfile.name || uploadCandidate.name,
             email: candidateProfile.email || uploadCandidate.email,
             mobile: candidateProfile.mobile || uploadCandidate.contactNumber,
-            personalInfo: candidateProfile.personalInfo || {},
+            personalInfo: candidateProfile.personalInfo || (uploadCandidate.address ? { currentAddress: { fullAddress: uploadCandidate.address } } : {}),
             sex: candidateProfile.sex || uploadCandidate.gender,
-            dob: candidateProfile.dob || uploadCandidate.dob
+            dob: candidateProfile.dob || uploadCandidate.dob,
+            whatsapp: candidateProfile.whatsapp || uploadCandidate.whatsapp
           } : {
             _id: uploadCandidate.user?._id || null,
             name: uploadCandidate.name,
             email: uploadCandidate.email,
             mobile: uploadCandidate.contactNumber,
-            personalInfo: {},
+            personalInfo: uploadCandidate.address ? { currentAddress: { fullAddress: uploadCandidate.address } } : {},
             sex: uploadCandidate.gender,
-            dob: uploadCandidate.dob
+            dob: uploadCandidate.dob,
+            whatsapp: uploadCandidate.whatsapp
           },
           _student: candidateProfile ? {
             _id: candidateProfile._id,
             name: candidateProfile.name || uploadCandidate.name,
             email: candidateProfile.email || uploadCandidate.email,
             mobile: candidateProfile.mobile || uploadCandidate.contactNumber,
-            personalInfo: candidateProfile.personalInfo || {},
+            personalInfo: candidateProfile.personalInfo || (uploadCandidate.address ? { currentAddress: { fullAddress: uploadCandidate.address } } : {}),
             sex: candidateProfile.sex || uploadCandidate.gender,
-            dob: candidateProfile.dob || uploadCandidate.dob
+            dob: candidateProfile.dob || uploadCandidate.dob,
+            whatsapp: candidateProfile.whatsapp || uploadCandidate.whatsapp
           } : {
             _id: uploadCandidate.user?._id || null,
             name: uploadCandidate.name,
             email: uploadCandidate.email,
             mobile: uploadCandidate.contactNumber,
-            personalInfo: {},
+            personalInfo: uploadCandidate.address ? { currentAddress: { fullAddress: uploadCandidate.address } } : {},
             sex: uploadCandidate.gender,
-            dob: uploadCandidate.dob
+            dob: uploadCandidate.dob,
+            whatsapp: uploadCandidate.whatsapp
           },
           status: placementStatus ? {
             _id: placementStatus._id,
@@ -1148,9 +1162,9 @@ router.get('/candidates', isCollege, async (req, res) => {
           location: placementRecord.location || null,
           remark: placementRecord.remark || null,
           remarks: placementRecord.remark || null,
-          _course: uploadCandidate.course ? {
-            _id: null,
-            name: uploadCandidate.course,
+          _course: uploadCandidate.highestQualificationName ? {
+            _id: uploadCandidate.highestQualification || null,
+            name: uploadCandidate.highestQualificationName,
             sectors: null,
             project: null
           } : null,
@@ -1178,8 +1192,10 @@ router.get('/candidates', isCollege, async (req, res) => {
           isUploadCandidate: true, 
           uploadCandidateData: {
             fatherName: uploadCandidate.fatherName,
-            year: uploadCandidate.year,
-            session: uploadCandidate.session
+            motherName: uploadCandidate.motherName,
+            whatsapp: uploadCandidate.whatsapp,
+            guardianMobile: uploadCandidate.guardianMobile,
+            highestQualification: uploadCandidate.highestQualificationName || null
           }
         };
       })
