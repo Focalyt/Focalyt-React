@@ -1005,8 +1005,10 @@
                 })
               }).catch(
                 (error) => {
-                  if (error.response.status == 400) {
+                  if (error.response && error.response.status == 400) {
                     $('#addCoins').modal()
+                  } else {
+                    alert((error.response && error.response.data && (error.response.data.msg || error.response.data.message)) || 'Unable to unmask this candidate.')
                   }
                 })
             }

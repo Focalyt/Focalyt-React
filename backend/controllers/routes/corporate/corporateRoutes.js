@@ -1320,14 +1320,15 @@ router.get(
         return res.status(400).send({ status: false, msg: 'Invalid candidate.' });
       }
       const candidateObjectId = new mongoose.Types.ObjectId(userId);
-      const candidates = await CandidateProfile.findOne({ _id: candidateObjectId });
+      const candidates = await CandidateProfile.findOne({ _id: candidateObjectId })
+        || await Candidate.findOne({ _id: candidateObjectId });
       if (!candidates) {
         return res.status(404).send({ status: false, msg: 'Candidate not found!' });
       }
 
-      const concernedPersonId = req.user._id;
+      const companyUserId = req.companyUser || req.user._id;
       const companyDetails = await Company.findOne({
-        _concernPerson: concernedPersonId,
+        ...companyUserMatch(companyUserId),
         status: true,
         isDeleted: false,
       });
@@ -1384,7 +1385,7 @@ router.get(
 
       const shortlist = await Company.findOneAndUpdate(
         {
-          _concernPerson: concernedPersonId,
+          _id: companyDetails._id,
           creditLeft: { $gte: coins.shortlist },
         },
         {
