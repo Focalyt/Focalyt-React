@@ -303,7 +303,7 @@ const ensureUntouchPlacement = async ({ college, uploadCandidate, addedBy }) => 
 		await Placement.create({
 			companyName: 'Not Assigned',
 			dateOfJoining: new Date(),
-			location: 'Not Assigned',
+			location: 'N/A',
 			college: college._id,
 			uploadCandidate: uploadCandidate._id,
 			status: untouchLeadsStatus._id,
@@ -451,4 +451,5 @@ module.exports = {
 	findExistingCandidateUser,
 	validateUploadCandidateInput,
 	createUploadCandidateRecord,
+	ensureUntouchPlacement,
 };

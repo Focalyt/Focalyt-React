@@ -15,6 +15,7 @@ import {
 import { resolveMediaUrl } from "../../utils/resolveMediaUrl";
 import { parseAddressComponents, getCoordinates, isValidPlace } from "../../utils/addressUtils";
 import { trackMetaConversion, trackPixelEvent } from "../../utils/conversionTrakingRoutes";
+import CollegeSearchSelect from "../CollegeSearchSelect/CollegeSearchSelect";
 
 const THUMB_FALLBACK = "/Assets/public_assets/images/newjoblisting/course_img.svg";
 
@@ -239,6 +240,16 @@ function PublicApplyModal() {
   const fieldCheckRef = useRef({ dob: 0, qualification: 0 });
   const [applied, setApplied] = useState(false);
   const [mobileTab, setMobileTab] = useState("apply");
+  const [onboardedColleges, setOnboardedColleges] = useState([]);
+  const [selectedCollegeId, setSelectedCollegeId] = useState("");
+  const [collegeNotListed, setCollegeNotListed] = useState(false);
+  const [openCollegeName, setOpenCollegeName] = useState("");
+  const [openCollegeCity, setOpenCollegeCity] = useState("");
+  const [openCollegeState, setOpenCollegeState] = useState("");
+  const [openCollegeAddress, setOpenCollegeAddress] = useState("");
+  const [openCollegeLat, setOpenCollegeLat] = useState("");
+  const [openCollegeLng, setOpenCollegeLng] = useState("");
+  const instituteNameRef = useRef(null);
 
   const resetForm = useCallback(() => {
     setFullName("");
@@ -258,6 +269,14 @@ function PublicApplyModal() {
     setLongitude("");
     setConfirmed(false);
     setQualification("");
+    setSelectedCollegeId("");
+    setCollegeNotListed(false);
+    setOpenCollegeName("");
+    setOpenCollegeCity("");
+    setOpenCollegeState("");
+    setOpenCollegeAddress("");
+    setOpenCollegeLat("");
+    setOpenCollegeLng("");
     setJobRules(null);
     setRulesLoading(false);
     setDocFiles({});
@@ -371,6 +390,21 @@ function PublicApplyModal() {
   }, [target, backendUrl]);
 
   useEffect(() => {
+    if (!target || target.kind !== "job") return undefined;
+    let cancelled = false;
+    axios.get(`${backendUrl}/api/onboarded-colleges`)
+      .then((res) => {
+        if (!cancelled) setOnboardedColleges(Array.isArray(res.data?.data) ? res.data.data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setOnboardedColleges([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target, backendUrl]);
+
+  useEffect(() => {
     if (!showProfileFields) return undefined;
     let autocomplete;
     let timer;
@@ -407,6 +441,44 @@ function PublicApplyModal() {
       }
     };
   }, [showProfileFields]);
+
+  useEffect(() => {
+    if (!collegeNotListed) return undefined;
+    let autocomplete;
+    let timer;
+    let cancelled = false;
+    const bind = () => {
+      if (cancelled) return;
+      if (!instituteNameRef.current || !window.google?.maps?.places) {
+        timer = window.setTimeout(bind, 200);
+        return;
+      }
+      autocomplete = new window.google.maps.places.Autocomplete(instituteNameRef.current, {
+        types: ["establishment"],
+        componentRestrictions: { country: "in" },
+      });
+      autocomplete.addListener("place_changed", () => {
+        const place = autocomplete.getPlace();
+        if (!place?.geometry?.location) return;
+        const coordinates = getCoordinates(place);
+        const addressData = parseAddressComponents(place);
+        setOpenCollegeName(place.name || instituteNameRef.current.value || "");
+        setOpenCollegeCity(addressData.city || "");
+        setOpenCollegeState(addressData.state || "");
+        setOpenCollegeAddress(addressData.fullAddress || place.formatted_address || "");
+        setOpenCollegeLat(String(coordinates[1] || ""));
+        setOpenCollegeLng(String(coordinates[0] || ""));
+      });
+    };
+    bind();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (autocomplete && window.google?.maps?.event) {
+        window.google.maps.event.clearInstanceListeners(autocomplete);
+      }
+    };
+  }, [collegeNotListed]);
 
   if (!target) return null;
 
@@ -619,6 +691,15 @@ function PublicApplyModal() {
       id: target.id,
       source: "Website Apply",
       isNewUser: !treatAsExisting,
+      collegeId: target.kind === "job" && !collegeNotListed ? selectedCollegeId : "",
+      openCollege: target.kind === "job" && collegeNotListed ? {
+        name: openCollegeName.trim(),
+        latitude: openCollegeLat,
+        longitude: openCollegeLng,
+        city: openCollegeCity,
+        state: openCollegeState,
+        fullAddress: openCollegeAddress,
+      } : undefined,
     });
     if (!applyRes.data?.status) {
       throw new Error(applyRes.data?.message || "Failed to submit application.");
@@ -698,6 +779,10 @@ function PublicApplyModal() {
       }
       if (!jobRules) {
         setError("Could not load this job's requirements. Please close and try again.");
+        return;
+      }
+      if (collegeNotListed && (!openCollegeName.trim() || !openCollegeLat || !openCollegeLng)) {
+        setError("Please select your institute name from Google.");
         return;
       }
       const docs = Array.isArray(jobRules.docs) ? jobRules.docs : [];
@@ -1167,6 +1252,60 @@ function PublicApplyModal() {
             </Field>
           </label>
           </>
+          ) : null}
+
+          {otpPassed && mobileChecked && target.kind === "job" ? (
+            <div className="pam-line">
+              <span>College / School</span>
+              <div className="pam-control">
+                <CollegeSearchSelect
+                  colleges={onboardedColleges}
+                  value={collegeNotListed ? "" : selectedCollegeId}
+                  disabled={collegeNotListed}
+                  onChange={setSelectedCollegeId}
+                  onNotListedChange={(checked) => {
+                    setCollegeNotListed(checked);
+                    if (checked) setSelectedCollegeId("");
+                  }}
+                />
+                <label className="pam-check">
+                  <input
+                    type="checkbox"
+                    checked={collegeNotListed}
+                    onChange={(e) => {
+                      setCollegeNotListed(e.target.checked);
+                      if (e.target.checked) setSelectedCollegeId("");
+                      if (!e.target.checked) {
+                        setOpenCollegeName("");
+                        setOpenCollegeCity("");
+                        setOpenCollegeState("");
+                        setOpenCollegeAddress("");
+                        setOpenCollegeLat("");
+                        setOpenCollegeLng("");
+                      }
+                    }}
+                  />
+                  <span>My college / school is not in the list</span>
+                </label>
+                {collegeNotListed ? (
+                  <Field icon={MapPin}>
+                    <input
+                      ref={instituteNameRef}
+                      id="public-apply-institute-name"
+                      type="text"
+                      placeholder="Institute Name"
+                      value={openCollegeName}
+                      onChange={(e) => {
+                        setOpenCollegeName(e.target.value);
+                        setOpenCollegeLat("");
+                        setOpenCollegeLng("");
+                      }}
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+              </div>
+            </div>
           ) : null}
 
           {otpPassed && mobileChecked && target.kind === "job" ? (
@@ -1708,6 +1847,10 @@ function PublicApplyModal() {
   color: #475569 !important;
 }
 .pam-check input { margin-top: 3px; }
+.pam-control .pam-check {
+  letter-spacing: 0;
+  text-transform: none;
+}
 .pam-job-rules { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 4px; }
 .pam-rules-note, .pam-docs p { margin: 0; color: #64748b; font-size: 13px; }
 .pam-docs { display: flex; flex-direction: column; gap: 10px; }

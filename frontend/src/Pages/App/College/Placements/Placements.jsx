@@ -606,6 +606,12 @@ const useScrollBlur = (navbarHeight = 140) => {
 
   return { isScrolled, scrollY, contentRef };
 };
+const displayPlaceValue = (value) => {
+  const text = String(value || '').trim();
+  if (!text || /^not assigned$/i.test(text) || /^not set$/i.test(text)) return 'N/A';
+  return text;
+};
+
 const Placements = () => {
 
   const candidateRef = useRef();
@@ -835,7 +841,7 @@ const Placements = () => {
     }));
 
 
-    const candidateId = placement._candidate?._id || placement._candidate || placement._student?._id || placement._student;
+    const candidateId = placement._candidate?._id || placement._student?._id || null;
     if (tabIndex === 2 && candidateId) {
       fetchJobHistory(candidateId);
     } else if (tabIndex === 3 && candidateId) {
@@ -5038,7 +5044,7 @@ console.log("response.data",response.data)
                                             <div className="info-card">
                                               <div className="info-group">
                                                 <div className="info-label">STATE</div>
-                                                <div className="info-value">{placement.state || (placement.location ? placement.location.split(',')[placement.location.split(',').length - 1]?.trim() : null) || 'N/A'}</div>
+                                                <div className="info-value">{displayPlaceValue(placement.state || (placement.location ? placement.location.split(',')[placement.location.split(',').length - 1]?.trim() : ''))}</div>
                                               </div>
                                               <div className="info-group">
                                                 <div className="info-label">Sector</div>
@@ -5072,7 +5078,7 @@ console.log("response.data",response.data)
                                             <div className="info-card">
                                               <div className="info-group">
                                                 <div className="info-label">CITY</div>
-                                                <div className="info-value">{placement.city || (placement.location ? placement.location.split(',')[0]?.trim() : null) || 'N/A'}</div>
+                                                <div className="info-value">{displayPlaceValue(placement.city || (placement.location ? placement.location.split(',')[0]?.trim() : ''))}</div>
                                               </div>
                                               <div className="info-group">
                                                 <div className="info-label">COURSE / JOB NAME</div>
@@ -5137,14 +5143,14 @@ console.log("response.data",response.data)
                                             <div className="col-xl-3 col-3">
                                               <div className="info-group">
                                                 <div className="info-label">STATE</div>
-                                                <div className="info-value">{placement.state || (placement.location ? placement.location.split(',')[placement.location.split(',').length - 1]?.trim() : null) || 'N/A'}</div>
+                                                <div className="info-value">{displayPlaceValue(placement.state || (placement.location ? placement.location.split(',')[placement.location.split(',').length - 1]?.trim() : ''))}</div>
                                               </div>
                                             </div>
 
                                             <div className="col-xl-3 col-3">
                                               <div className="info-group">
                                                 <div className="info-label">CITY</div>
-                                                <div className="info-value">{placement.city || (placement.location ? placement.location.split(',')[0]?.trim() : null) || 'N/A'}</div>
+                                                <div className="info-value">{displayPlaceValue(placement.city || (placement.location ? placement.location.split(',')[0]?.trim() : ''))}</div>
                                               </div>
                                             </div>
 

@@ -78,6 +78,7 @@ const {
 
 const Candidate = require("../../models/candidateProfile")
 const { jobProfileMatchMessage } = require("../../../helpers/jobProfileMatch");
+const { attachCollegeAndPlacementOnApply } = require("../../../helpers/applyCollegePlacement");
 const {
   applyCandidateEligibility,
   qualificationEligibilityMessage,
@@ -2533,6 +2534,13 @@ router.post("/job/:jobId/apply", [isCandidate, authenti], async (req, res) => {
     if (defaultMilestone.leadMilestone) data.leadMilestone = defaultMilestone.leadMilestone;
     if (defaultMilestone.leadSubmilestone) data.leadSubmilestone = defaultMilestone.leadSubmilestone;
     Object.assign(data, await require('../../../helpers/jobRuleMatch').ensureLeadOwnerOnApply(vacancy));
+
+    const applyCollege = await attachCollegeAndPlacementOnApply({
+      candidate,
+      selectedCollegeId: req.body?.collegeId,
+      openCollege: req.body?.openCollege,
+    });
+    if (applyCollege?._id) data.college = applyCollege._id;
    
     const appliedData = await AppliedJobs.create(data);
 

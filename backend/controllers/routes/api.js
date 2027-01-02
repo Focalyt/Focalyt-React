@@ -4,7 +4,7 @@ const { google } = require('googleapis')
 const multer  = require('multer')
 var multipleUpload = multer().array('file');
 const { authenti, authCollege, authCommon, isCandidate, isAdmin, authentiAdmin, auth1 } = require("../../helpers");
-const { User, TrainerTimeTable, AppRelease } = require("../models");
+const { User, TrainerTimeTable, AppRelease, College } = require("../models");
 const {
 	commonFunc,
 	educationlist,
@@ -169,6 +169,17 @@ commonRoutes.post("/clubRegister", commonFunc.clubRegister);
 commonRoutes.post("/sendCandidateOtp", commonFunc.sendCandidateOtp);
 commonRoutes.post("/checkCandidateMobile", commonFunc.checkCandidateMobile);
 commonRoutes.post("/publicApply", commonFunc.publicApply);
+commonRoutes.get("/onboarded-colleges", async (req, res) => {
+  try {
+    const colleges = await College.find({
+      status: true,
+      isDeleted: { $ne: true },
+    }).select("_id name").sort({ name: 1 }).lean();
+    return res.json({ status: true, data: colleges });
+  } catch (error) {
+    return res.status(500).json({ status: false, message: "Internal server error" });
+  }
+});
 commonRoutes.get("/sectorList", commonFunc.sectorList);
 commonRoutes.get("/centerList", commonFunc.centerList);
 commonRoutes.get("/boards", commonFunc.educationBoardList);

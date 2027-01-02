@@ -89,6 +89,14 @@
 												<% if (data.Profile=='false' ) { %> selected <% }%> >Due</option>
 											</select>
 										</div>
+										<div class="col-xl-2 ml-1 mt-1">
+											<label>Institute Type</label>
+											<select class="form-control" name="onboardStatus" id="onboardStatus">
+												<option value="">All</option>
+												<option value="onboarded" <% if (data.onboardStatus=='onboarded') { %> selected <% } %>>Onboarded</option>
+												<option value="open" <% if (data.onboardStatus=='open') { %> selected <% } %>>Open</option>
+											</select>
+										</div>
 				
 											<input type="hidden" class="form-control" name="status" value="<%- isChecked=='true' ? false : true%>">
 										
@@ -112,6 +120,7 @@
 												<tr>
 													<th>Date OF JOINING</th>
 													<th>Name</th>
+													<th>Institute Type</th>
 													<th>University</th>
 													<!--th>No of Students</th!-->
 													<th>Website</th>
@@ -124,6 +133,9 @@
 											<tbody>
 												<% let count=0 %>
 													<% colleges.forEach((l, i)=> {
+														const concernUser = Array.isArray(l._concernPerson)
+															? l._concernPerson[0]?._id
+															: l._concernPerson;
 														%>
 														<tr>
 															<td class="text-capitalize">
@@ -131,6 +143,9 @@
 															</td>
 															<td class="text-capitalize">
 																<%= l.name %>
+															</td>
+															<td class="text-capitalize">
+																<%= l.onboardStatus === 'open' ? 'Open' : 'Onboarded' %>
 															</td>
 															<td class="">
 																<%= l._university !=null ? l._university.name : "NA" %>
@@ -142,10 +157,10 @@
 															</td>
 
 															<td class="text-capitalize">
-																<%= l?._concernPerson?.name %>
+																<%= concernUser?.name || '' %>
 															</td>
 															<td class="">
-																<%= l?._concernPerson?.email %>
+																<%= concernUser?.email || '' %>
 															</td>
 															<% if (view === true) { %>
 																<td><%= l.status ? 'True' : 'False' %></td>
@@ -187,11 +202,18 @@
 																			<i
 																				class="feather icon-eye fa-lg primary"></i>
 																		</a>
+																		<% if (l.onboardStatus === 'open') { %>
+																			<a style="padding-left: 7px"
+																				href="<%= process.env.MIPIE_BACKEND_URL %>/admin/college/onboard/<%= l._id %>"
+																				title="Onboard Institute">
+																				<i class="feather icon-user-plus fa-lg success"></i>
+																			</a>
+																		<% } %>
 
-																		<% if (l._concernPerson?._id ){ %>
+																		<% if (concernUser?._id ){ %>
 																			<i class="fa fa-sign-in fa-lg ml-1 primary cursor-pointer"
 																				title="Login as College"
-																				onclick="loginAs('<%=l._concernPerson?._id%>')"></i>
+																				onclick="loginAs('<%= concernUser._id %>')"></i>
 
 																			<%}};%>
 															</td>

@@ -64,15 +64,24 @@ router.route("/").get(async (req, res) => {
 		if(data.Profile && data.Profile !=='All'){
 		    filter["isProfileCompleted"]=data.Profile
 	    }
+		if (data.onboardStatus === 'open') {
+			filter.onboardStatus = 'open';
+		} else if (data.onboardStatus === 'onboarded') {
+			filter.$or = [
+				{ onboardStatus: 'onboarded' },
+				{ onboardStatus: { $exists: false } },
+				{ onboardStatus: null },
+			];
+		}
 	    
 		const perPage = 20;
 		const p = parseInt(req.query.page, 10);
 		const page = p || 1;
 		const count = await College.countDocuments(filter);
 		const colleges = await College.find(filter)
-			.populate({ path: "_concernPerson", select: "name email" })
+			.populate({ path: "_concernPerson._id", select: "name email" })
 			.populate({ path: "_university", select: "name" })
-			.select("name website status university isDeleted createdAt")
+			.select("name website status university isDeleted createdAt onboardStatus location _concernPerson")
 			.sort({ createdAt: -1 })
 			.skip(perPage * page - perPage)
 			.limit(perPage);
@@ -208,6 +217,7 @@ router
 				...req.body,
 				name: collegeName,
 				_concernPerson: usr._id,
+				onboardStatus: 'onboarded',
 			});
 			if (!college) throw req.ykError("College not create!");
 
@@ -479,6 +489,99 @@ router
 			if (!cmpyUpdate) throw req.ykError("Company not updated!");
 
 			req.flash("success", "College updated successfully!");
+			return res.redirect("/admin/college");
+		} catch (err) {
+			req.flash("error", err.message || "Something went wrong!");
+			return res.redirect("back");
+		}
+	});
+
+router
+	.route("/onboard/:id")
+	.get(async (req, res) => {
+		try {
+			const college = await College.findOne({
+				_id: req.params.id,
+				isDeleted: { $ne: true },
+			});
+			if (!college) throw req.ykError("college not found!");
+			if (college.onboardStatus !== "open") {
+				req.flash("error", "This institute is already onboarded.");
+				return res.redirect("/admin/college");
+			}
+			return res.render(`${req.vPath}/admin/college/onboard`, {
+				college,
+				formData: {},
+				menu: "college",
+			});
+		} catch (err) {
+			req.flash("error", err.message || "Something went wrong!");
+			return res.redirect("back");
+		}
+	})
+	.post(async (req, res) => {
+		try {
+			const college = await College.findOne({
+				_id: req.params.id,
+				isDeleted: { $ne: true },
+			});
+			if (!college) throw req.ykError("college not found!");
+			if (college.onboardStatus !== "open") {
+				req.flash("error", "This institute is already onboarded.");
+				return res.redirect("/admin/college");
+			}
+
+			const formData = req.body;
+			const name = String(req.body.name || "").trim();
+			const designation = String(req.body.designation || "").trim();
+			const email = String(req.body.email || "").trim().toLowerCase();
+			const mobile = String(req.body.mobile || "").trim();
+
+			const renderForm = (message) =>
+				res.render(`${req.vPath}/admin/college/onboard`, {
+					college,
+					formData,
+					error: [message],
+					menu: "college",
+				});
+
+			if (!name || !designation || !email || !mobile) {
+				return renderForm("Please fill concerned person name, designation, email and mobile.");
+			}
+
+			const userCheck = await User.findOne({ email, isDeleted: false });
+			if (userCheck) return renderForm("Email is already registered with us!");
+
+			const userCheckM = await User.findOne({ mobile, isDeleted: false });
+			if (userCheckM) return renderForm("Mobile is already registered with us!");
+
+			const pass = await generatePassword();
+			const usr = await User.create({
+				name,
+				mobile,
+				email,
+				designation,
+				role: 2,
+				password: pass,
+				permissions: { permission_type: "Admin" },
+			});
+			if (!usr) throw req.ykError("College user not created!");
+
+			college._concernPerson = [{ _id: usr._id, defaultAdmin: true }];
+			college.onboardStatus = "onboarded";
+			await college.save();
+
+			const subject = "Welcome to College Panel!";
+			const message = `<html lang="en"><body>
+				<p>Dear ${name},</p>
+				<p>Welcome to Focalyt Portal. Your institute ${college.name} is now onboarded.</p>
+				<p>Email: ${email}</p>
+				<p>Temporary Password: ${pass}</p>
+				<p><a href="${baseUrl}/college/login">Click here to login</a></p>
+			</body></html>`;
+			sendMail(subject, message, email);
+
+			req.flash("success", "Institute onboarded successfully!");
 			return res.redirect("/admin/college");
 		} catch (err) {
 			req.flash("error", err.message || "Something went wrong!");

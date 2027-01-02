@@ -1,0 +1,104 @@
+.college-search-select {
+  position: relative;
+  width: 100%;
+}
+.college-search-select__control {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  padding: 0 36px 0 12px;
+  box-sizing: border-box;
+  text-align: left;
+  cursor: pointer;
+  color: #061426;
+  font-size: 0.88rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  background-image: linear-gradient(45deg, transparent 50%, #94a3b8 50%), linear-gradient(135deg, #94a3b8 50%, transparent 50%);
+  background-position: calc(100% - 16px) center, calc(100% - 10px) center;
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
+}
+.college-search-select__control span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.college-search-select.is-disabled .college-search-select__control {
+  background-color: #f8fafc;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.college-search-select__menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgb(15 23 42 / 12%);
+  padding: 8px;
+}
+.college-search-select__menu input[type="search"] {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  outline: none;
+  font-size: 0.86rem;
+}
+.college-search-select__list {
+  max-height: 180px;
+  overflow: auto;
+  margin-top: 8px;
+}
+.college-search-select__list button {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: #061426;
+  font-size: 0.86rem;
+}
+.college-search-select__list button:hover,
+.college-search-select__list button.is-selected {
+  background: #eff6ff;
+}
+.college-search-select__list p {
+  margin: 8px 4px 4px;
+  color: #64748b;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+.college-search-select label.college-search-select__not-listed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 4px 6px;
+  color: #061426;
+  font-size: 0.86rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.college-search-select__not-listed input {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  flex: 0 0 auto;
+}

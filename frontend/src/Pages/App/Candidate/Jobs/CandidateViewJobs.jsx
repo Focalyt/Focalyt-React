@@ -1552,6 +1552,7 @@ import "@fancyapps/ui/dist/fancybox/fancybox.css";
 import { Fancybox } from '@fancyapps/ui';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import { resolveMediaUrl } from '../../../../utils/resolveMediaUrl';
+import CollegeSearchSelect from '../../../../Component/CollegeSearchSelect/CollegeSearchSelect';
 
 
 
@@ -1589,6 +1590,15 @@ const CandidateViewJobs = () => {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [showApplyModal, setShowApplyModal] = useState(false);
+  const [onboardedColleges, setOnboardedColleges] = useState([]);
+  const [selectedCollegeId, setSelectedCollegeId] = useState('');
+  const [collegeNotListed, setCollegeNotListed] = useState(false);
+  const [openCollegeName, setOpenCollegeName] = useState('');
+  const [openCollegeCity, setOpenCollegeCity] = useState('');
+  const [openCollegeState, setOpenCollegeState] = useState('');
+  const [openCollegeAddress, setOpenCollegeAddress] = useState('');
+  const [openCollegeLat, setOpenCollegeLat] = useState('');
+  const [openCollegeLng, setOpenCollegeLng] = useState('');
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [showAfterApplyModal, setShowAfterApplyModal] = useState(false);
@@ -1694,6 +1704,61 @@ const CandidateViewJobs = () => {
       }, 100); // Delay thoda dena zaroori hota hai modal ke open hone ke baad DOM render ke liye
     }
   }, [showApplyModal]);
+
+  useEffect(() => {
+    if (!showApplyModal) return;
+    axios.get(`${backendUrl}/api/onboarded-colleges`)
+      .then((response) => {
+        setOnboardedColleges(Array.isArray(response.data?.data) ? response.data.data : []);
+      })
+      .catch(() => setOnboardedColleges([]));
+  }, [showApplyModal, backendUrl]);
+
+  useEffect(() => {
+    if (!showApplyModal || !collegeNotListed) return undefined;
+    let autocomplete;
+    let timer;
+    let cancelled = false;
+    const bind = () => {
+      if (cancelled) return;
+      const input = document.getElementById('apply-institute-name');
+      if (!input || !window.google?.maps?.places) {
+        timer = window.setTimeout(bind, 200);
+        return;
+      }
+      autocomplete = new window.google.maps.places.Autocomplete(input, {
+        types: ['establishment'],
+        componentRestrictions: { country: 'in' },
+      });
+      autocomplete.addListener('place_changed', () => {
+        const place = autocomplete.getPlace();
+        if (!place?.geometry?.location) return;
+        const lat = place.geometry.location.lat();
+        const lng = place.geometry.location.lng();
+        let city = '', state = '';
+        place.address_components?.forEach((component) => {
+          const types = component.types.join(',');
+          if (types.includes('locality')) city = component.long_name;
+          if (types.includes('administrative_area_level_1')) state = component.long_name;
+          if (!city && types.includes('sublocality_level_1')) city = component.long_name;
+        });
+        setOpenCollegeName(place.name || input.value || '');
+        setOpenCollegeCity(city);
+        setOpenCollegeState(state);
+        setOpenCollegeAddress(place.formatted_address || '');
+        setOpenCollegeLat(String(lat));
+        setOpenCollegeLng(String(lng));
+      });
+    };
+    bind();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (autocomplete && window.google?.maps?.event) {
+        window.google.maps.event.clearInstanceListeners(autocomplete);
+      }
+    };
+  }, [showApplyModal, collegeNotListed]);
 
 
 
@@ -1898,7 +1963,22 @@ const CandidateViewJobs = () => {
         setShowReferralKycModal(true);
         return;
       }
+      if (collegeNotListed && (!openCollegeName.trim() || !openCollegeLat || !openCollegeLng)) {
+        alert('Please select your institute name from Google.');
+        return;
+      }
       const requestBody = refCode ? { refCode } : {};
+      if (!collegeNotListed && selectedCollegeId) requestBody.collegeId = selectedCollegeId;
+      if (collegeNotListed) {
+        requestBody.openCollege = {
+          name: openCollegeName.trim(),
+          latitude: openCollegeLat,
+          longitude: openCollegeLng,
+          city: openCollegeCity,
+          state: openCollegeState,
+          fullAddress: openCollegeAddress,
+        };
+      }
       
       const response = await axios.post(`${backendUrl}/candidate/job/${JobId}/apply`, requestBody, {
         headers: {
@@ -2806,7 +2886,57 @@ const CandidateViewJobs = () => {
             onClick={canApply ? applyJob : handleProfileSubmit}>{canApply ? 'Apply' : 'Update and apply'}</button>
         </>}>
         {showApplyModal && (canApply ? (
-          <p>Review the job details before submitting your application for {jobDetails.title}.</p>
+          <div className="candidate-profile-fields">
+            <p>Review the job details before submitting your application for {jobDetails.title}.</p>
+            <label>College / School
+              <CollegeSearchSelect
+                colleges={onboardedColleges}
+                value={collegeNotListed ? '' : selectedCollegeId}
+                disabled={collegeNotListed}
+                onChange={setSelectedCollegeId}
+                onNotListedChange={checked => {
+                  setCollegeNotListed(checked);
+                  if (checked) setSelectedCollegeId('');
+                }}
+              />
+            </label>
+            <label className="candidate-college-not-listed">
+              <input
+                type="checkbox"
+                checked={collegeNotListed}
+                onChange={event => {
+                  setCollegeNotListed(event.target.checked);
+                  if (event.target.checked) setSelectedCollegeId('');
+                  if (!event.target.checked) {
+                    setOpenCollegeName('');
+                    setOpenCollegeCity('');
+                    setOpenCollegeState('');
+                    setOpenCollegeAddress('');
+                    setOpenCollegeLat('');
+                    setOpenCollegeLng('');
+                  }
+                }}
+              />
+              <span>My college / school is not in the list</span>
+            </label>
+            {collegeNotListed ? (
+              <label>Institute Name
+                <input
+                  id="apply-institute-name"
+                  className="form-control"
+                  type="text"
+                  placeholder="Institute Name"
+                  value={openCollegeName}
+                  onChange={event => {
+                    setOpenCollegeName(event.target.value);
+                    setOpenCollegeLat('');
+                    setOpenCollegeLng('');
+                  }}
+                  autoComplete="off"
+                />
+              </label>
+            ) : null}
+          </div>
         ) : (
           <div className="candidate-profile-fields">
             <p>Complete your profile before applying for this job.</p>

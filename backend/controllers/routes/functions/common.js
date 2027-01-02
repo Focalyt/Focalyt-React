@@ -46,6 +46,7 @@ const { mobileLookupValues, markLeadDuplicateOnReapply, ensureCandidateUser } = 
 const { jobProfileMatchMessage, jobFieldMessage } = require('../../../helpers/jobProfileMatch');
 const { qualificationEligibilityMessage } = require('../../../helpers/qualificationEligibility');
 const { getDefaultCompanyLeadStatus, getDefaultCompanyLeadMilestone } = require('../corporate/companyLeadDefaults');
+const { attachCollegeAndPlacementOnApply } = require('../../../helpers/applyCollegePlacement');
 
 module.exports.getProfileDetail = async (req, res) => {
   try {
@@ -1465,7 +1466,7 @@ module.exports.jobFieldCheck = async (req, res) => {
 
 module.exports.publicApply = async (req, res) => {
   try {
-    const { mobile, kind, id, source, isNewUser } = req.body || {};
+    const { mobile, kind, id, source, isNewUser, collegeId, openCollege } = req.body || {};
     const applySource = source || 'Website Apply';
     const digits = String(mobile || '').replace(/\D/g, '').slice(-10);
     if (!/^[6-9]\d{9}$/.test(digits)) {
@@ -1522,26 +1523,16 @@ module.exports.publicApply = async (req, res) => {
         });
       }
 
-      const accountNo = Array.isArray(vacancy.collegeAcNo) && vacancy.collegeAcNo[0]
-        ? String(vacancy.collegeAcNo[0]).trim()
-        : '';
-      let collegeId = mongoose.Types.ObjectId.isValid(accountNo) ? accountNo : undefined;
-      if (!collegeId && vacancy.center) {
-        const center = await Center.findById(vacancy.center).select('college').lean();
-        if (center?.college && mongoose.Types.ObjectId.isValid(String(center.college))) {
-          collegeId = center.college;
-        }
-      }
+      const applyCollege = await attachCollegeAndPlacementOnApply({
+        candidate,
+        selectedCollegeId: collegeId,
+        openCollege,
+      });
+      const resolvedCollegeId = applyCollege?._id;
 
-      const candidateUpdate = {
-        $addToSet: { appliedJobs: { jobId: vacancy._id } },
-      };
-      if (collegeId && !candidate.college) {
-        candidateUpdate.$set = { college: collegeId };
-      }
       await Candidate.findOneAndUpdate(
         { _id: candidate._id },
-        candidateUpdate
+        { $addToSet: { appliedJobs: { jobId: vacancy._id } } }
       );
 
       const defaultLead = await getDefaultCompanyLeadStatus(vacancy._company);
@@ -1550,7 +1541,7 @@ module.exports.publicApply = async (req, res) => {
         _candidate: candidate._id,
         _job: vacancy._id,
         _company: vacancy._company,
-        college: collegeId,
+        college: resolvedCollegeId,
         source: applySource,
         logs: [leadLog],
         ...(defaultLead.leadStatus ? { leadStatus: defaultLead.leadStatus } : {}),

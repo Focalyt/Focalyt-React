@@ -1010,19 +1010,6 @@ router.get('/candidates', isCollege, async (req, res) => {
 
         // ✅ If Placement record doesn't exist, create one
         if (!placementRecord) {
-          // Try to find candidate profile if user is linked
-          let candidateProfile = null;
-          if (uploadCandidate.user) {
-            candidateProfile = await CandidateProfile.findOne({
-              $or: [
-                { mobile: Number(uploadCandidate.contactNumber) },
-                { mobile: uploadCandidate.contactNumber },
-                ...(uploadCandidate.email ? [{ email: uploadCandidate.email }] : []),
-                ...(uploadCandidate.user?.email ? [{ email: uploadCandidate.user.email }] : []),
-              ],
-            }).lean();
-          }
-
           // Create Placement record for UploadCandidate
           const newPlacement = new Placement({
             companyName: 'Not Set',
@@ -1059,18 +1046,17 @@ router.get('/candidates', isCollege, async (req, res) => {
           }
         }
 
-        // Try to find candidate profile if user is linked
-        let candidateProfile = null;
-        if (uploadCandidate.user) {
-          candidateProfile = await CandidateProfile.findOne({
-            $or: [
-              { mobile: Number(uploadCandidate.contactNumber) },
-              { mobile: uploadCandidate.contactNumber },
-              ...(uploadCandidate.email ? [{ email: uploadCandidate.email }] : []),
-              ...(uploadCandidate.user?.email ? [{ email: uploadCandidate.user.email }] : []),
-            ],
-          }).lean();
-        }
+        const mobileNumber = Number(uploadCandidate.contactNumber);
+        const profileLookup = [
+          ...(uploadCandidate.contactNumber ? [{ mobile: uploadCandidate.contactNumber }] : []),
+          ...(Number.isFinite(mobileNumber) ? [{ mobile: mobileNumber }] : []),
+          ...(uploadCandidate.email ? [{ email: uploadCandidate.email }] : []),
+          ...(uploadCandidate.user?.email ? [{ email: uploadCandidate.user.email }] : []),
+          ...(uploadCandidate.user?.mobile ? [{ mobile: uploadCandidate.user.mobile }, { mobile: String(uploadCandidate.user.mobile) }] : []),
+        ];
+        const candidateProfile = profileLookup.length
+          ? await CandidateProfile.findOne({ $or: profileLookup }).lean()
+          : null;
 
         // Get placement status
         let placementStatus = null;

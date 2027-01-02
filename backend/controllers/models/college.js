@@ -55,6 +55,12 @@ const collegeSchema = new Schema({
   flag: {
     type: Boolean
   },
+  onboardStatus: {
+    type: String,
+    enum: ['onboarded', 'open'],
+    default: 'onboarded',
+    trim: true
+  },
   location: {
     type: {
       type: String,

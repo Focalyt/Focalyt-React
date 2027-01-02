@@ -1,0 +1,90 @@
+<% include ../partials/header %>
+	<div class="content-header row d-xl-block d-lg-block d-md-none d-sm-none d-none">
+		<div class="content-header-left col-md-9 col-12 mb-2">
+			<div class="row breadcrumbs-top">
+				<div class="col-12">
+					<h3 class="content-header-title float-left mb-0">Onboard Institute</h3>
+					<div class="breadcrumb-wrapper col-12">
+						<ol class="breadcrumb">
+							<li class="breadcrumb-item"><a href="<%= process.env.MIPIE_BACKEND_URL %>/admin">Home</a></li>
+							<li class="breadcrumb-item"><a href="<%= process.env.MIPIE_BACKEND_URL %>/admin/college">Colleges</a></li>
+							<li class="breadcrumb-item active">Onboard Institute</li>
+						</ol>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+	<div class="content-body">
+		<% include ../partials/flash %>
+			<form class="form-horizontal" action="" method="post">
+				<section>
+					<div class="row">
+						<div class="col-xl-12 col-lg-12">
+							<div class="card">
+								<div class="card-header border border-top-0 border-left-0 border-right-0">
+									<h4 class="card-title pb-1">Institute Information</h4>
+								</div>
+								<div class="card-content">
+									<div class="card-body">
+										<div class="row">
+											<div class="col-xl-4 col-lg-4 col-md-6 col-sm-6 col-12 mb-1">
+												<label>Institute Name</label>
+												<input type="text" class="form-control" value="<%= college.name || '' %>" readonly />
+											</div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</section>
+				<section>
+					<div class="row">
+						<div class="col-xl-12 col-lg-12">
+							<div class="card">
+								<div class="card-header border border-top-0 border-left-0 border-right-0">
+									<h4 class="card-title pb-1">Concerned Person</h4>
+								</div>
+								<div class="card-content">
+									<div class="card-body">
+										<div class="row">
+											<div class="col-xl-3 col-lg-4 col-md-6 col-sm-6 col-12 mb-1">
+												<label>Name <span class="asterisk">*</span></label>
+												<input class="form-control text-capitalize" name="name" required type="text"
+													pattern="[a-zA-Z\s]+" maxlength="50" value="<%= formData.name || '' %>" />
+											</div>
+											<div class="col-xl-3 col-lg-4 col-md-6 col-sm-6 col-12 mb-1">
+												<label>Designation <span class="asterisk">*</span></label>
+												<input class="form-control text-capitalize" type="text" name="designation" required
+													maxlength="50" value="<%= formData.designation || '' %>" />
+											</div>
+											<div class="col-xl-3 col-lg-4 col-md-6 col-sm-6 col-12 mb-1">
+												<label>Email <span class="asterisk">*</span></label>
+												<input class="form-control" maxlength="50" type="email" name="email"
+													required value="<%= formData.email || '' %>" />
+											</div>
+											<div class="col-xl-3 col-lg-4 col-md-6 col-sm-6 col-12 mb-1">
+												<label>Contact Number <span class="asterisk">*</span></label>
+												<input class="form-control" type="text" name="mobile"
+													pattern="^[\+\d]?(?:[\d-.\s()]*)$" minlength="10" maxlength="13"
+													required value="<%= formData.mobile || '' %>" />
+											</div>
+										</div>
+										<div class="row">
+											<div class="col-12 mt-2 text-right">
+												<a href="<%= process.env.MIPIE_BACKEND_URL %>/admin/college" class="btn btn-danger">Cancel</a>
+												<button type="submit" class="btn btn-success px-lg-2 ml-1">Onboard</button>
+											</div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</section>
+			</form>
+			<% include ../partials/footer %>
+	</div>
+</body>
+</html>

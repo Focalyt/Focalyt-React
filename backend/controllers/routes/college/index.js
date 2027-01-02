@@ -1146,7 +1146,8 @@ router.route("/register")
 						_concernPerson: [{ _id: user._id, defaultAdmin: true }],
 						name: collegeName,
 						type: type,
-						location
+						location,
+						onboardStatus: 'onboarded'
 					};
 
 					// If type is "Private University", set the concerned person as default trainer
