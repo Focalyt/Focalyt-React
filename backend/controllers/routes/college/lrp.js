@@ -380,6 +380,7 @@ async function createLinkedB2BLead(req, body) {
 
     const qaItems = parseLeadSourceQA(body.leadSourceQA)?.items || [];
     const leadData = {
+      college: req.college?._id,
       leadCategory: leadCategoryId,
       typeOfB2B: typeOfB2BId,
       businessName,

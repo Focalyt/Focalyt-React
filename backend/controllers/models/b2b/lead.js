@@ -174,6 +174,7 @@ const B2BLeadSchema = new mongoose.Schema({
   followUpCall: { type: ObjectId, ref: 'FollowUp' },
   followUpVisit: { type: ObjectId, ref: 'FollowUp' },
   updatedBy: { type: ObjectId, ref: 'User' },
+  college: { type: ObjectId, ref: 'College', index: true },
 }, {
   timestamps: true // adds createdAt and updatedAt
 });
@@ -182,6 +183,7 @@ B2BLeadSchema.index({ mobile: 1 });
 B2BLeadSchema.index({ whatsapp: 1 });
 B2BLeadSchema.index({ _milestone: 1 });
 B2BLeadSchema.index({ 'milestoneHistory.milestone': 1 });
+B2BLeadSchema.index({ college: 1, createdAt: -1 });
 
 B2BLeadSchema.statics.normalizeApproval = normalizeB2BApproval;
 B2BLeadSchema.statics.approvalNeedsRepair = approvalNeedsRepair;

@@ -57,6 +57,7 @@ router.get('/', isCollege, async (req, res) => {
     const counted = await Lead.aggregate([
       {
         $match: {
+          college: collegeId,
           ...(ownerIds.length ? {
             $or: [
               { leadAddedBy: { $in: ownerIds } },

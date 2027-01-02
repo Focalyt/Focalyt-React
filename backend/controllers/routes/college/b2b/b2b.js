@@ -2301,7 +2301,7 @@ router.get('/leads/status-count', isCollege, async (req, res) => {
 			: {};
 
 		// Build filter conditions (follow-up bucket filters applied separately)
-		const filterConditions = [];
+		const filterConditions = [{ college: req.college._id }];
 		const followupBucketFilters = [];
 
 		if (referredByMeActive) {
@@ -2584,7 +2584,7 @@ const generateSupervisionReportData = async (req) => {
 			.map((id) => convertToObjectId(id))
 			.filter(Boolean);
 
-	const filterAnd = [];
+	const filterAnd = [{ college: req.college._id }];
 
 	// Date range filters (createdAt)
 	if (startDate || endDate) {
@@ -3203,6 +3203,7 @@ router.get('/leads', isCollege, async (req, res) => {
 		// Build the final query
 		const finalQuery = {
 			$and: [
+				{ college: req.college._id },
 				// Ownership condition (only if user doesn't have view all permission)
 				...(ownershipConditions.length > 0 ? [{ $or: ownershipConditions.flatMap(c => c.$or) }] : []),
 				...(referredByMeActive ? [getReferredByMeFilter(req.user._id)] : []),
@@ -3531,8 +3532,8 @@ router.get('/leads', isCollege, async (req, res) => {
 // Cross-sale: all project engagements for one business (same root)
 router.get('/leads/:id/cross-sales', isCollege, async (req, res) => {
 	try {
-		const source = await Lead.findById(req.params.id).select('_id parentLeadId crossSaleRootId');
-		if (!source) {
+		const source = await Lead.findById(req.params.id).select('_id parentLeadId crossSaleRootId college');
+		if (!source || String(source.college) !== String(req.college._id)) {
 			return res.status(404).json({ status: false, message: 'Lead not found' });
 		}
 
@@ -3579,7 +3580,7 @@ router.post('/leads/:id/cross-sale', isCollege, async (req, res) => {
 			subStatus: requestedPipelineSubStatus,
 		} = req.body || {};
 		const source = await Lead.findById(req.params.id);
-		if (!source) {
+		if (!source || String(source.college) !== String(req.college._id)) {
 			return res.status(404).json({ status: false, message: 'Lead not found' });
 		}
 
@@ -3660,6 +3661,7 @@ router.post('/leads/:id/cross-sale', isCollege, async (req, res) => {
 		}
 
 		const crossSaleLead = new Lead({
+			college: req.college._id,
 			leadCategory: leadCategory || source.leadCategory,
 			leadRanking: source.leadRanking || undefined,
 			sector: source.sector || undefined,
@@ -3762,7 +3764,7 @@ router.get('/leads/:id', isCollege, async (req, res) => {
 			.populate('leadCoOwner', 'name email')
 			.populate('remark.addedBy', 'name email');
 
-		if (!lead) {
+		if (!lead || String(lead.college) !== String(req.college._id)) {
 			return res.status(404).json({
 				status: false,
 				message: 'Lead not found'
@@ -3806,6 +3808,7 @@ router.get('/leads/:id/logs', isCollege, async (req, res) => {
 			{
 				$match: {
 					_id: new mongoose.Types.ObjectId(req.params.id),
+					college: req.college._id,
 				}
 			}, { $project: { logs: 1 } },
 
@@ -3898,6 +3901,7 @@ router.get('/check-mobile-duplicate', isCollege, async (req, res) => {
 		const ownerScope = concernIds.length > 0 ? concernIds : [req.user._id];
 
 		const mobileCandidates = await Lead.find({
+			college: req.college._id,
 			leadAddedBy: { $in: ownerScope },
 			mobile: { $regex: `${mobileLast10}$` },
 		})
@@ -4013,6 +4017,7 @@ router.post('/add-lead', isCollege, async (req, res) => {
 
 			// Check if email already exists (only when email is provided)
 			const existingLead = await Lead.findOne({
+				college: req.college._id,
 				email: normalizedEmail,
 				leadAddedBy: req.user._id
 			});
@@ -4042,6 +4047,7 @@ router.post('/add-lead', isCollege, async (req, res) => {
 			const ownerScope = concernIds.length > 0 ? concernIds : [req.user._id];
 
 			const mobileCandidates = await Lead.find({
+				college: req.college._id,
 				leadAddedBy: { $in: ownerScope },
 				mobile: { $regex: `${mobileLast10}$` },
 			})
@@ -4215,6 +4221,7 @@ router.post('/add-lead', isCollege, async (req, res) => {
 
 	
 		const leadData = {
+			college: req.college._id,
 			leadCategory,
 			b2bProject,
 			b2bDepartment,
@@ -4329,8 +4336,8 @@ router.put('/leads/:id/approval', isCollege, async (req, res) => {
 		}
 
 		const leadId = req.params.id;
-		const existing = await Lead.findById(leadId).select('status subStatus approval').lean();
-		if (!existing) return res.status(404).json({ status: false, message: 'Lead not found' });
+		const existing = await Lead.findById(leadId).select('status subStatus approval college').lean();
+		if (!existing || String(existing.college) !== String(req.college._id)) return res.status(404).json({ status: false, message: 'Lead not found' });
 
 		const now = new Date();
 		const approvalUpdate =
@@ -4437,7 +4444,7 @@ router.put('/leads/:id/approval', isCollege, async (req, res) => {
 router.post('/leads/:id/documents', isCollege, async (req, res) => {
 	try {
 		const lead = await Lead.findById(req.params.id);
-		if (!lead) return res.status(404).json({ status: false, message: 'Lead not found' });
+		if (!lead || String(lead.college) !== String(req.college._id)) return res.status(404).json({ status: false, message: 'Lead not found' });
 
 		if (!req.files?.file) {
 			return res.status(400).json({ status: false, message: 'file is required' });
@@ -4500,8 +4507,8 @@ router.post('/leads/:id/documents', isCollege, async (req, res) => {
 // List lead documents
 router.get('/leads/:id/documents', isCollege, async (req, res) => {
 	try {
-		const lead = await Lead.findById(req.params.id).select('documents').lean();
-		if (!lead) return res.status(404).json({ status: false, message: 'Lead not found' });
+		const lead = await Lead.findById(req.params.id).select('documents college').lean();
+		if (!lead || String(lead.college) !== String(req.college._id)) return res.status(404).json({ status: false, message: 'Lead not found' });
 		return res.json({ status: true, data: lead.documents || [], message: 'Documents fetched successfully' });
 	} catch (error) {
 		console.error('Error fetching B2B lead documents:', error);
@@ -4522,7 +4529,7 @@ router.put('/leads/:id/documents/:docId/status', isCollege, async (req, res) => 
 		}
 
 		const lead = await Lead.findById(req.params.id);
-		if (!lead) return res.status(404).json({ status: false, message: 'Lead not found' });
+		if (!lead || String(lead.college) !== String(req.college._id)) return res.status(404).json({ status: false, message: 'Lead not found' });
 
 		const doc = (lead.documents || []).id(req.params.docId);
 		if (!doc) return res.status(404).json({ status: false, message: 'Document not found' });
@@ -4591,7 +4598,7 @@ router.put('/leads/:id/status', isCollege, async (req, res) => {
 		const lead = await Lead.findById(id);
 		console.log('[B2B Update Status] Step 4: Lead lookup', { leadFound: !!lead, leadId: id });
 
-		if (!lead) {
+		if (!lead || String(lead.college) !== String(req.college._id)) {
 			console.log('[B2B Update Status] Step 5: Exiting - lead not found');
 			return res.status(404).json({
 				status: false,
@@ -4874,7 +4881,7 @@ router.put('/leads/:id/milestone', isCollege, async (req, res) => {
 		}
 
 		const lead = await Lead.findById(id);
-		if (!lead) {
+		if (!lead || String(lead.college) !== String(req.college._id)) {
 			return res.status(404).json({ status: false, message: 'Lead not found' });
 		}
 
@@ -5307,7 +5314,7 @@ router.put('/leads/:id', isCollege, async (req, res) => {
 		// Check if lead exists
 		const existingLead = await Lead.findById(req.params.id);
 
-		if (!existingLead) {
+		if (!existingLead || String(existingLead.college) !== String(req.college._id)) {
 			return res.status(404).json({
 				status: false,
 				message: 'Lead not found'
@@ -5559,7 +5566,7 @@ router.delete('/leads/:id', isCollege, async (req, res) => {
 		const isAdminUser = (req) => req.user?.permissions?.permission_type === 'Admin';
 		const lead = await Lead.findById(req.params.id);
 
-		if (!lead) {
+		if (!lead || String(lead.college) !== String(req.college._id)) {
 			return res.status(404).json({
 				status: false,
 				message: 'Lead not found'
@@ -5612,6 +5619,7 @@ router.post('/leads/:id/remarks', isCollege, async (req, res) => {
 
 		const lead = await Lead.findOne({
 			_id: req.params.id,
+			college: req.college._id,
 			leadAddedBy: req.user._id
 		});
 
@@ -5682,7 +5690,7 @@ router.post('/leads/flush-missed-followups', isCollege, async (req, res) => {
 				.map((id) => convertToObjectId(id))
 				.filter(Boolean);
 
-		const filterConditions = [];
+		const filterConditions = [{ college: req.college._id }];
 		if (b2bDepartment) filterConditions.push({ b2bDepartment: convertToObjectId(b2bDepartment) });
 		if (b2bProject) filterConditions.push({ b2bProject: convertToObjectId(b2bProject) });
 		if (typeOfB2BIn) {
@@ -5858,7 +5866,7 @@ router.post('/leads/:id/followup', isCollege, async (req, res) => {
 		// Check if lead exists (allow any visible lead; permission already handled elsewhere)
 		const lead = await Lead.findById(req.params.id);
 
-		if (!lead) {
+		if (!lead || String(lead.college) !== String(req.college._id)) {
 			return res.status(404).json({
 				status: false,
 				message: 'Lead not found'
@@ -5991,7 +5999,7 @@ router.put('/leads/:id/followup/:followUpId', isCollege, async (req, res) => {
 		// Check if lead exists (allow any visible lead; permission already handled elsewhere)
 		const lead = await Lead.findById(req.params.id);
 
-		if (!lead) {
+		if (!lead || String(lead.college) !== String(req.college._id)) {
 			return res.status(404).json({
 				status: false,
 				message: 'Lead not found'
@@ -6516,6 +6524,7 @@ router.post('/leads/import', isCollege, async (req, res) => {
 		const existingEmailSet = new Set();
 		if (fileMobiles.length || fileEmails.length) {
 			const existing = await Lead.find({
+				college: req.college._id,
 				leadAddedBy: req.user._id,
 				$or: [
 					...(fileMobiles.length ? [{ mobile: { $in: fileMobiles } }] : []),
@@ -6769,6 +6778,7 @@ router.post('/leads/import', isCollege, async (req, res) => {
 
 				// Create lead object
 				const leadData = {
+					college: req.college._id,
 					leadCategory: leadCategory._id,
 					b2bDepartment: defaultB2bDepartmentDoc._id,
 					b2bProject: defaultB2bProjectDoc._id,
@@ -7043,7 +7053,7 @@ router.get('/dashboard', isCollege, async (req, res) => {
 		}
 
 		
-		const andConditions = [];
+		const andConditions = [{ college: req.college._id }];
 
 		if (ownershipConditions.length > 0) {
 			andConditions.push({
@@ -7436,6 +7446,10 @@ router.get('/dashboard', isCollege, async (req, res) => {
 router.get('/leads/:leadId/followups', isCollege, async (req, res) => {
 	try {
 		const { leadId } = req.params;
+		const lead = await Lead.findById(leadId).select('college').lean();
+		if (!lead || String(lead.college) !== String(req.college._id)) {
+			return res.status(404).json({ status: false, message: 'Lead not found' });
+		}
 
 		const followups = await FollowUp.find({ leadId })
 			.populate('addedBy', 'name email')
@@ -7465,7 +7479,7 @@ router.post('/add-test-followup/:leadId', isCollege, async (req, res) => {
 
 		// Check if lead exists
 		const lead = await Lead.findById(leadId);
-		if (!lead) {
+		if (!lead || String(lead.college) !== String(req.college._id)) {
 			return res.status(404).json({
 				status: false,
 				message: 'Lead not found'
@@ -7516,8 +7530,8 @@ router.post('/refer-lead', isCollege, async (req, res) => {
 		}
 
 		const user = req.user;
-		const lead = await Lead.findById(leadId).select('leadOwner').lean();
-		if (!lead) {
+		const lead = await Lead.findById(leadId).select('leadOwner college').lean();
+		if (!lead || String(lead.college) !== String(req.college._id)) {
 			return res.status(404).json({
 				status: false,
 				message: 'Lead not found'
@@ -7610,7 +7624,7 @@ router.post('/refer-leads', isCollege, async (req, res) => {
 		}
 		const newName = newUser.name?.trim() || 'Unknown';
 
-		const leads = await Lead.find({ _id: { $in: validLeadIds } }).select('leadOwner').lean();
+		const leads = await Lead.find({ _id: { $in: validLeadIds }, college: req.college._id }).select('leadOwner college').lean();
 		if (!leads || leads.length === 0) {
 			return res.status(404).json({ status: false, message: 'No leads found' });
 		}
@@ -7715,7 +7729,7 @@ router.get('/followups-reminder-data', isCollege, async (req, res) => {
 
 		const isAdmin = () => req.user.permissions?.permission_type === 'Admin';
 
-		let leadFilter = {};
+		let leadFilter = { college: req.college._id };
 		if (!isAdmin()) {
 			const teamMembers = await getAllTeamMembers(req.user._id);
 			if (!teamMembers || teamMembers.length === 0) {
@@ -7725,7 +7739,7 @@ router.get('/followups-reminder-data', isCollege, async (req, res) => {
 				{ leadAddedBy: member },
 				{ leadOwner: member },
 			]);
-			leadFilter = { $or: or };
+			leadFilter = { $and: [{ college: req.college._id }, { $or: or }] };
 		}
 
 		const leads = await Lead.find(leadFilter).select('_id').lean();

@@ -6562,7 +6562,7 @@ router.post('/uploadfile', [isCollege], async (req, res) => {
 			req.flash("error", "Please select file ");
 			return res.redirect("/college/uploadCandidates");
 		}
-		const college = await College.findOne({ _concernPerson: req.session.user._id, status: true, isDeleted: false })
+		const college = await College.findOne({ '_concernPerson._id': req.session.user._id, status: true, isDeleted: false })
 		if (!college) {
 			req.flash("error", "College not found");
 			return res.redirect("/college/uploadCandidates");
@@ -6829,7 +6829,8 @@ router.post('/uploadfile', [isCollege], async (req, res) => {
 					name: req.files.filename.name,
 					message: errorMessages.length <= 0 ? "success" : errorMessages.join('</br>'),
 					status: "Completed",
-					record: allRows.length
+					record: allRows.length,
+					college: college._id
 				};
 
 				await CandidateImport.create(imports);
@@ -7049,7 +7050,8 @@ router.post('/uploadfiles', [isCollege], async (req, res) => {
 					name: req.files.filename.name,
 					message: errorMessages.length <= 0 ? "success" : errorMessages.join('</br>'),
 					status: "Completed",
-					record: successCount
+					record: successCount,
+					college: college._id
 				};
 
 				await CandidateImport.create(imports);
@@ -7130,13 +7132,13 @@ router.get("/imports", isCollege, async (req, res) => {
 		const p = parseInt(req.query.page, 10);
 		const page = p || 1;
 
-		let imports = await CandidateImport.find({ status: "Completed" })
+		let imports = await CandidateImport.find({ status: "Completed", college: college._id })
 			.sort({ createdAt: -1 })
 			.skip(perPage * page - perPage)
 			.limit(perPage)
 			.lean();
 
-		let count = await CandidateImport.countDocuments({ status: "Completed" });
+		let count = await CandidateImport.countDocuments({ status: "Completed", college: college._id });
 		const totalPages = Math.ceil(count / perPage);
 
 		return res.status(200).json({
@@ -7224,15 +7226,16 @@ router.get("/uploadcandidates", async (req, res) => {
 		const p = parseInt(req.query.page, 10);
 		const page = p || 1;
 
-		let imports = await CandidateImport.find({ status: "Completed" })
-			.sort({ createdAt: -1 }).skip(perPage * page - perPage).limit(perPage)
-
-		let count = await CandidateImport.countDocuments()
-		const totalPages = Math.ceil(count / perPage);
 		const college = await College.findOne({ _concernPerson: req.session.user._id, status: true, isDeleted: false })
 		if (!college) {
 			return res.status(400).send({ status: false, message: "College not found" })
 		}
+
+		let imports = await CandidateImport.find({ status: "Completed", college: college._id })
+			.sort({ createdAt: -1 }).skip(perPage * page - perPage).limit(perPage)
+
+		let count = await CandidateImport.countDocuments({ status: "Completed", college: college._id })
+		const totalPages = Math.ceil(count / perPage);
 
 		res.render(`${req.vPath}/app/college/uploadcandidates`, { menu: 'upload', perPage, totalPages, page, imports, isProfileCompleted: college.isProfileCompleted });
 	} else {

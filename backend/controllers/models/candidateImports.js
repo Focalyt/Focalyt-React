@@ -8,6 +8,11 @@ const candImportSchema = new Schema(
 		message: {
 			type: String,
 		},
+		college: {
+			type: ObjectId,
+			ref: 'College',
+			index: true,
+		},
 	},
 	{ timestamps: true }
 );
