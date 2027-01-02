@@ -85,6 +85,7 @@ const userSchema = new Schema(
 				can_be_academic_coordinator: { type: Boolean, default: false },
 				can_be_senior_trainer: { type: Boolean, default: false },
 				can_be_trainer: { type: Boolean, default: false },
+				can_be_mis: { type: Boolean, default: false },
 
 				// Club Management
 				can_view_clubs: { type: Boolean, default: false },

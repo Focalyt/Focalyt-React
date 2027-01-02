@@ -4,6 +4,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { Form } from 'react-bootstrap';
 import { Edit, Copy, Layers } from 'react-feather';
 import qs from 'query-string';
+import { canUseAcademicCoordinatorAccess } from '../../../../utils/trainingRoles';
 
 const labelStyle = {
   display: 'block',
@@ -73,10 +74,7 @@ const ViewCourses = () => {
   const [sectors, setSectors] = useState([]);
   const [status, setStatus] = useState(false);
   const [permissions, setPermissions] = useState();
-  const canBeAcademicCoordinator =
-    permissions?.permission_type === 'Admin' ||
-    (permissions?.permission_type === 'Custom' &&
-      permissions?.custom_permissions?.can_be_academic_coordinator === true);
+  const canBeAcademicCoordinator = canUseAcademicCoordinatorAccess(permissions);
   const [filterData, setFilterData] = useState({
     name: '',
     courseLevel: '',

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from "react"
 import { createPortal } from "react-dom";
 import axios from "axios";
 import { resolveMediaUrl } from "../../../../utils/resolveMediaUrl";
+import { hasAcademicCoordinatorFlag } from "../../../../utils/trainingRoles";
 
 /* ---------------------------------------------------------------
    Tokens (§7 of the design note)
@@ -1417,7 +1418,7 @@ const AcademicCoordinatorMockup = () => {
   const canOpenSessionScreen =
     permissions?.permission_type === "Admin" ||
     (isCustom && (
-      permissions?.custom_permissions?.can_be_academic_coordinator ||
+      hasAcademicCoordinatorFlag(permissions?.custom_permissions) ||
       permissions?.custom_permissions?.can_be_senior_trainer
     ));
 
@@ -1427,7 +1428,7 @@ const AcademicCoordinatorMockup = () => {
         <div style={{ fontSize: 32, marginBottom: 12 }}>🔒</div>
         <div style={{ ...display, fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Access denied</div>
         <div style={{ color: T.mute }}>
-          You need <strong>Academic Coordinator</strong> or <strong>Senior Trainer</strong> permission (or Admin) to use this module.
+          You need <strong>Academic Coordinator</strong>, <strong>MIS</strong>, or <strong>Senior Trainer</strong> permission (or Admin) to use this module.
         </div>
       </div>
     );

@@ -93,6 +93,7 @@ const EditUserModal = ({ onClose, onEditUser, users = [], entities = {}, editUse
           can_be_academic_coordinator: !!savedPermissions.can_be_academic_coordinator,
           can_be_senior_trainer: !!savedPermissions.can_be_senior_trainer,
           can_be_trainer: !!savedPermissions.can_be_trainer,
+          can_be_mis: !!savedPermissions.can_be_mis,
           can_view_clubs: !!savedPermissions.can_view_clubs,
           can_be_club_admin: !!savedPermissions.can_be_club_admin,
           can_be_club_sse: !!savedPermissions.can_be_club_sse,
@@ -257,6 +258,7 @@ const EditUserModal = ({ onClose, onEditUser, users = [], entities = {}, editUse
       can_be_academic_coordinator: false,
       can_be_senior_trainer: false,
       can_be_trainer: false,
+      can_be_mis: false,
 
       // Club Management
       can_view_clubs: false,
@@ -333,6 +335,7 @@ const EditUserModal = ({ onClose, onEditUser, users = [], entities = {}, editUse
         can_be_academic_coordinator: true,
         can_be_senior_trainer: true,
         can_be_trainer: true,
+        can_be_mis: true,
         can_view_clubs: true,
         can_be_club_admin: true,
         can_be_club_sse: true,
@@ -380,6 +383,7 @@ const EditUserModal = ({ onClose, onEditUser, users = [], entities = {}, editUse
         can_be_academic_coordinator: false,
         can_be_senior_trainer: false,
         can_be_trainer: false,
+        can_be_mis: false,
         can_view_clubs: true,
         can_be_club_admin: false,
         can_be_club_sse: false,
@@ -1262,7 +1266,8 @@ const EditUserModal = ({ onClose, onEditUser, users = [], entities = {}, editUse
                     {Object.entries({
                       can_be_academic_coordinator: '👔 Academic Coordinator',
                       can_be_senior_trainer: '🛡️ Senior Trainer',
-                      can_be_trainer: '👨‍🏫 Trainer'
+                      can_be_trainer: '👨‍🏫 Trainer',
+                      can_be_mis: '📊 MIS'
                     }).map(([permission, label]) => (
                       <div key={permission} className="col-md-6">
                         <div className="form-check">

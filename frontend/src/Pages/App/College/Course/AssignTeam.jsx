@@ -7,6 +7,7 @@ const ROLES = [
   { key: 'academic', label: 'Academic Coordinator', roleType: 'academic', member: 'Coordinator' },
   { key: 'senior', label: 'Senior Trainer', roleType: 'senior', member: 'Senior Trainer' },
   { key: 'trainer', label: 'Trainer', roleType: 'trainer_only', member: 'Trainer' },
+  { key: 'mis', label: 'MIS', roleType: 'mis', member: 'MIS' },
 ];
 
 const statusLabel = (member, key) => {
@@ -445,7 +446,7 @@ const AssignTeam = () => {
                     </td>
                     <td>
                       <div className="at-actions">
-                        {role.key !== 'academic' && (
+                        {role.key !== 'academic' && role.key !== 'mis' && (
                           <button type="button" className="at-action" title="Assign course" onClick={() => openAssign(person)}>
                             <svg viewBox="0 0 24 24" aria-hidden="true">
                               <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15.2" />

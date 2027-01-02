@@ -75,6 +75,7 @@ const AddUserModal = ({ onClose, onAddUser, users = [], entities = {} }) => {
       can_be_academic_coordinator: false,
       can_be_senior_trainer: false,
       can_be_trainer: false,
+      can_be_mis: false,
 
       // Club Management
       can_view_clubs: false,
@@ -224,6 +225,7 @@ const AddUserModal = ({ onClose, onAddUser, users = [], entities = {} }) => {
         can_be_academic_coordinator: true,
         can_be_senior_trainer: true,
         can_be_trainer: true,
+        can_be_mis: true,
         can_view_clubs: true,
         can_be_club_admin: true,
         can_be_club_sse: true,
@@ -272,6 +274,7 @@ const AddUserModal = ({ onClose, onAddUser, users = [], entities = {} }) => {
         can_be_academic_coordinator: false,
         can_be_senior_trainer: false,
         can_be_trainer: false,
+        can_be_mis: false,
         can_view_clubs: true,
         can_be_club_admin: false,
         can_be_club_sse: false,
@@ -1153,7 +1156,8 @@ const AddUserModal = ({ onClose, onAddUser, users = [], entities = {} }) => {
                     {Object.entries({
                       can_be_academic_coordinator: '👔 Academic Coordinator',
                       can_be_senior_trainer: '🛡️ Senior Trainer',
-                      can_be_trainer: '👨‍🏫 Trainer'
+                      can_be_trainer: '👨‍🏫 Trainer',
+                      can_be_mis: '📊 MIS'
                     }).map(([permission, label]) => (
                       <div key={permission} className="col-md-6">
                         <div className="form-check">
