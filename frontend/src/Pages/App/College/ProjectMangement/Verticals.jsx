@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Project from './Project';
 import axios from 'axios'
+import { canManageTrainingFlag } from '../../../../utils/trainingRoles';
 
 const CandidateManagementPortal = ({ stopAtCenter = false }) => {
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
@@ -347,7 +348,7 @@ const CandidateManagementPortal = ({ stopAtCenter = false }) => {
     );
   }
 
-  const canEditVertical = (permissions?.custom_permissions?.can_edit_vertical && permissions?.permission_type === 'Custom') || permissions?.permission_type === 'Admin';
+  const canEditVertical = canManageTrainingFlag(permissions, 'can_edit_vertical') || canManageTrainingFlag(permissions, 'can_add_vertical');
 
   // Default verticals view
   return (
@@ -358,7 +359,7 @@ const CandidateManagementPortal = ({ stopAtCenter = false }) => {
             <p className="vt-kicker">Training</p>
             <h4>Department</h4>
           </div>
-          {((permissions?.custom_permissions?.can_add_vertical && permissions?.permission_type === 'Custom') || permissions?.permission_type === 'Admin') && (
+          {canManageTrainingFlag(permissions, 'can_add_vertical') && (
             <button type="button" className="vt-add" onClick={handleAdd}>+ Department</button>
           )}
         </div>

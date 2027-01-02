@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import axios from 'axios';
+import { canUseAcademicCoordinatorAccess } from '../../../../utils/trainingRoles';
 import '../ProjectMangement/listView.css';
 import { BLUE, GREEN, AC_SESSIONS_STORAGE_PREFIX, WORKFLOW_STATUS, getOptionLabel, mapApiOptions, getLinkedCourseOptions, formatSessionDate, fetchCoordinatorSessionsApi, patchCoordinatorSessionApi, loadCoordinatorSessions, filterSessionsForSeniorTrainer, applyPathFilters, parseSessionDateKey, isTotSession, appearsOnStudentCalendar, mapSessionForTotCalendar, resolveSessionSelectionId, sortSessionsByDate, ST_CSS, fetchTimetableTemplatesApi, createTimetableTemplateApi, updateTimetableTemplateApi, deleteTimetableTemplateApi, defaultTimetableTemplateApi, ensureTimetableDayApi, updateTimetableDayApi, rebuildTimetableDayApi, fetchTimetableBookingsApi, createTimetableBookingApi, updateTimetableBookingApi, clearTimetableBookingApi, fetchTimetableSessionsApi } from './seniorTrainer/seniorTrainerShared';
 import TrainingCalendar from './seniorTrainer/TrainingCalendar';
@@ -1032,8 +1033,8 @@ const SeniorTrainerModule = () => {
   }, []);
 
   const canBeSeniorTrainerPermission =
-    (permissions?.custom_permissions?.can_be_senior_trainer && permissions?.permission_type === 'Custom') ||
-    permissions?.permission_type === 'Admin';
+    canUseAcademicCoordinatorAccess(permissions) ||
+    (permissions?.custom_permissions?.can_be_senior_trainer && permissions?.permission_type === 'Custom');
   const canBeTrainerPermission =
     (permissions?.custom_permissions?.can_be_trainer && permissions?.permission_type === 'Custom') ||
     permissions?.permission_type === 'Admin';
@@ -1653,7 +1654,7 @@ const SeniorTrainerModule = () => {
           <i className="fas fa-lock" style={{ fontSize: 32, color: '#94a3b8', marginBottom: 12 }} />
           <h3 style={{ margin: '0 0 8px' }}>Access denied</h3>
           <p style={{ margin: 0, color: '#64748b' }}>
-            You need <strong>Senior Trainer</strong> permission (or Admin) to use this module.
+            You need <strong>Academic Coordinator</strong>, <strong>MIS</strong>, or <strong>Senior Trainer</strong> permission (or Admin) to use this module.
           </p>
         </div>
       </div>
