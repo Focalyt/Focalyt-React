@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Course from './Course';
 import axios from 'axios';
 import './listView.css';
+import { canManageTrainingFlag } from '../../../../utils/trainingRoles';
 const Center = ({ selectedProject = null, onBackToProjects = null, onBackToVerticals = null, selectedVertical = null, stopAtCenter = false }) => {
 
     const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
@@ -570,7 +571,7 @@ const updatedPermission = async () => {
         );
     }
 
-    const canEditCenter = (permissions?.custom_permissions?.can_add_center && permissions?.permission_type === 'Custom') || permissions?.permission_type === 'Admin';
+    const canEditCenter = canManageTrainingFlag(permissions, 'can_add_center');
 
     return (
         <div className="container py-4 vt-page vt-screen-enter">

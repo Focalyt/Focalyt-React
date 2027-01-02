@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Project from '../../../../Component/Layouts/App/College/ProjectManagement/Project';
 import axios from 'axios'
+import { canManageTrainingFlag } from '../../../../utils/trainingRoles';
 
 const CandidateManagementPortal = () => {
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
@@ -353,7 +354,7 @@ const CandidateManagementPortal = () => {
             <i className={`bi ${viewMode === 'grid' ? 'bi-list' : 'bi-grid'}`}></i>
           </button>
 
-          {((permissions?.custom_permissions?.can_add_vertical && permissions?.permission_type === 'Custom') || permissions?.permission_type === 'Admin') && (
+          {canManageTrainingFlag(permissions, 'can_add_vertical') && (
             <button className="btn btn-danger" onClick={handleAdd}
             style={{
               fontSize:"clamp(12px,2vw,.8rem)",whiteSpace:"nowrap"
@@ -400,7 +401,7 @@ const CandidateManagementPortal = () => {
                     {/* <button className="btn btn-sm btn-light me-1 border-0 bg-transparent" title="Share" onClick={(e) => { e.stopPropagation(); handleShare(vertical); }}>
                       <i className="bi bi-share-fill"></i>
                     </button> */}
-                    {((permissions?.custom_permissions?.can_edit_vertical && permissions?.permission_type === 'Custom') || permissions?.permission_type === 'Admin') && (
+                    {(canManageTrainingFlag(permissions, 'can_edit_vertical') || canManageTrainingFlag(permissions, 'can_add_vertical')) && (
                       <>
 <button className="btn btn-sm btn-light me-1 border-0 bg-transparent" title="Edit" onClick={(e) => { e.stopPropagation(); handleEdit(vertical); }}>
                       <i className="bi bi-pencil-square"></i>

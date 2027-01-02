@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Course from '../../../../Layouts/App/College/ProjectManagement/Course';
 import Jobs from '../../../../Layouts/App/College/ProjectManagement/Jobs';
 import axios from 'axios';
+import { canManageTrainingFlag } from '../../../../../utils/trainingRoles';
 const Center = ({ selectedProject = null, onBackToProjects = null, onBackToVerticals = null, selectedVertical = null }) => {
 
     const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
@@ -651,7 +652,7 @@ const updatedPermission = async () => {
                         data-bs-placement="top"
                         title="Align Exsting Center"
                     onClick={handleAlign}>Align Exsting Center</button>
-                    {((permissions?.custom_permissions?.can_add_center && permissions?.permission_type === 'Custom') || permissions?.permission_type === 'Admin') && (
+                    {canManageTrainingFlag(permissions, 'can_add_center') && (
     
                     <button className="btn btn-primary subBtnRes TextToDot" onClick={handleAdd}>Add New Center</button>
                     )}

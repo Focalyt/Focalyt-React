@@ -6,11 +6,12 @@ const isSeniorTrainer = (user) => flagsOf(user).can_be_senior_trainer === true;
 
 const isFieldTrainer = (user) => flagsOf(user).can_be_trainer === true && !isSeniorTrainer(user);
 
-const isAcademicCoordinator = (user) => flagsOf(user).can_be_academic_coordinator === true;
-
 const isMis = (user) => flagsOf(user).can_be_mis === true;
 
-const hasAcademicCoordinatorAccess = (user) => isAcademicCoordinator(user) || isMis(user);
+const isAcademicCoordinator = (user) =>
+  flagsOf(user).can_be_academic_coordinator === true || isMis(user);
+
+const hasAcademicCoordinatorAccess = (user) => isAcademicCoordinator(user);
 
 const isAdminUser = (user) => user?.permissions?.permission_type === 'Admin';
 

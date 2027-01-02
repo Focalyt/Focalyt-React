@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Center from '../../../../Layouts/App/College/ProjectManagement/Center';
 import axios from 'axios';
+import { canManageTrainingFlag } from '../../../../../utils/trainingRoles';
 const Project = ({ selectedVertical = null, onBackToVerticals = null }) => {
   const backendUrl = process.env.REACT_APP_MIPIE_BACKEND_URL;
 
@@ -559,7 +560,7 @@ const Project = ({ selectedVertical = null, onBackToVerticals = null }) => {
           <button className="btn btn-outline-secondary me-2 border-0 visibility" onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}>
             <i className={`bi ${viewMode === 'grid' ? 'bi-list' : 'bi-grid'}`}></i>
           </button>
-          {((permissions?.custom_permissions?.can_add_project && permissions?.permission_type === 'Custom') || permissions?.permission_type === 'Admin') && (
+          {canManageTrainingFlag(permissions, 'can_add_project') && (
 
             <button className="btn btn-primary AddPRoject" style={{ whiteSpace: 'nowrap',fontSize:"clamp(12px,1.8vw,15px)" }} onClick={handleAdd}>Add Project</button>
           )}
@@ -617,7 +618,7 @@ const Project = ({ selectedVertical = null, onBackToVerticals = null }) => {
                       {/* <button className="btn btn-sm btn-light me-1 border-0 bg-transparent" title="Share" onClick={(e) => { e.stopPropagation(); handleShare(project); }}>
                         <i className="bi bi-share-fill"></i>
                       </button> */}
-                      {((permissions?.custom_permissions?.can_add_project && permissions?.permission_type === 'Custom') || permissions?.permission_type === 'Admin') && (
+                      {canManageTrainingFlag(permissions, 'can_add_project') && (
                         <>
                           <button className="btn btn-sm btn-light me-1 border-0 bg-transparent" title="Edit" onClick={(e) => { e.stopPropagation(); handleEdit(project); }}>
                             <i className="bi bi-pencil-square"></i>
