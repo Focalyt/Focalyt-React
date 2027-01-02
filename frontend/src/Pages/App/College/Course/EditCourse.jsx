@@ -1253,7 +1253,7 @@ const EditCourse = () => {
                           {Array.isArray(sectors) && sectors.length > 0 ? (
                             sectors.map((sector, i) => (
                               <option key={sector._id || i} value={sector._id}>
-                                {sector.name ? sector.name.charAt(0).toUpperCase() + sector.name.slice(1) : ''}
+                                {sector.name ? sector.name.toUpperCase() : ''}
                               </option>
                             ))
                           ) : (

@@ -62,6 +62,12 @@ const tdStyle = {
 
 const COURSE_LEVELS = ['Certificate', 'Diploma', 'Advance Diploma', 'Degree'];
 
+const formatCourseName = (name = '') => {
+  const value = String(name || '').trim();
+  if (!value) return '';
+  return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
+};
+
 const ViewCourses = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -488,7 +494,7 @@ const ViewCourses = () => {
                 >
                   <option value="">All</option>
                   {sectors.map((sector) => (
-                    <option key={sector._id} value={sector._id}>{sector.name}</option>
+                    <option key={sector._id} value={sector._id}>{sector.name ? sector.name.toUpperCase() : ''}</option>
                   ))}
                 </select>
               </div>
@@ -590,7 +596,7 @@ const ViewCourses = () => {
                           borderRadius: '6px', padding: '2px 8px',
                           fontSize: '12px', fontWeight: 500,
                           margin: '2px',
-                        }}>{sector.name}</span>
+                        }}>{sector.name ? sector.name.toUpperCase() : ''}</span>
                       ))}
                     </td>
                   
@@ -605,7 +611,7 @@ const ViewCourses = () => {
                     </td>
                     {/* Course Name */}
                     <td style={{ ...tdStyle, fontWeight: 600, color: '#1e293b', maxWidth: '200px' }}>
-                      {course.name}
+                      {formatCourseName(course.name)}
                     </td>
                   
                     {/* Duration */}

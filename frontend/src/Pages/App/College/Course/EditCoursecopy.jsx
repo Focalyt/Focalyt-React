@@ -1386,7 +1386,7 @@ const EditCourse = () => {
                           <option value="">Select Sector</option>
                           {Array.isArray(sectors) && sectors.length > 0 ? (
                             sectors.map((sector, i) => (
-                              <option key={sector._id || i} value={sector._id}>{sector.name}</option>
+                              <option key={sector._id || i} value={sector._id}>{sector.name ? sector.name.toUpperCase() : ''}</option>
                             ))
                           ) : (
                             <option disabled>No sectors available</option>
@@ -2995,6 +2995,10 @@ const EditCourse = () => {
           border-radius: 10px !important;
           border: 1.5px solid #e2e8f0 !important;
           box-shadow: 0 4px 16px rgba(0,0,0,0.08) !important;
+        }
+        #sectorblock select,
+        #sectorblock option {
+          text-transform: uppercase !important;
         }
 
         .alert-success {
