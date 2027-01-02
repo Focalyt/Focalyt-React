@@ -416,8 +416,11 @@
             }).then(function () {
               window.location.reload();
             }).catch(function (error) {
+              var msg = error.response && error.response.data && (error.response.data.msg || error.response.data.message);
               if (error.response && error.response.status === 400) {
-                alert('Not enough credits to view this contact.');
+                alert(msg || 'Not enough credits to view this contact.');
+              } else {
+                alert(msg || 'Unable to unmask this candidate.');
               }
             });
           }

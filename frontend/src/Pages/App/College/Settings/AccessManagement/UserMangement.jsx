@@ -287,6 +287,7 @@ const UserManagement = ({
       { key: 'can_be_academic_coordinator', label: 'Academic Coordinator' },
       { key: 'can_be_senior_trainer', label: 'Senior Trainer' },
       { key: 'can_be_trainer', label: 'Trainer' },
+      { key: 'can_be_mis', label: 'MIS' },
       { key: 'can_add_course', label: 'Add Course' },
       { key: 'can_view_users', label: 'View Users' },
       { key: 'can_add_users', label: 'Add Users' },

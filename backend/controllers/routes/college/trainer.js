@@ -2135,7 +2135,8 @@ const DTR_FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'time', 'yesno', 
 
 const canSetDtr = (user) => user?.role === 2
 	|| user?.permissions?.permission_type === 'Admin'
-	|| user?.permissions?.custom_permissions?.can_be_academic_coordinator === true;
+	|| user?.permissions?.custom_permissions?.can_be_academic_coordinator === true
+	|| user?.permissions?.custom_permissions?.can_be_mis === true;
 
 const mapTemplateField = (field) => ({
 	key: field.key || '',

@@ -868,7 +868,7 @@ function CollegeLayout({ children }) {
                   <span className="menu-title">{t('your_profile')}</span>
                 </Link>
               </li>
-              {((permissions?.permission_type === 'Custom' && permissions?.custom_permissions?.can_be_academic_coordinator) || permissions?.permission_type === 'Admin') && (
+              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis)) || permissions?.permission_type === 'Admin') && (
                 <li className={`nav-item has-sub dropdown-department ${openSubmenu.department ? 'open' : ''} ${departmentActive ? 'active' : ''}`}>
                 <Link
                   to={departmentHref}
@@ -950,7 +950,7 @@ function CollegeLayout({ children }) {
               )}
               
               {/* Courses */}
-              {((permissions?.permission_type === 'Custom' && permissions?.custom_permissions?.can_be_academic_coordinator) || permissions?.permission_type === 'Admin') && (
+              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis)) || permissions?.permission_type === 'Admin') && (
               <li className={`nav-item has-sub dropdown-courses ${openSubmenu.courses ? 'open' : ''}`}>
                 <a href="#" onClick={() => toggleSubmenu('courses')}>
                   <FontAwesomeIcon icon={faBookOpen} />
@@ -1039,7 +1039,7 @@ function CollegeLayout({ children }) {
                   </li>
                 </ul>
               </li>
-              {((permissions?.permission_type === 'Custom' && permissions?.custom_permissions?.can_be_academic_coordinator) || permissions?.permission_type === 'Admin') && (
+              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis)) || permissions?.permission_type === 'Admin') && (
               <li className={`nav-item ${location.pathname === '/institute/new-training/batches' ? 'active' : ''}`}>
                 <Link to="/institute/new-training/batches" onClick={() => handleSidebarClose()}>
                   <FontAwesomeIcon icon={faGraduationCap} />
@@ -1047,7 +1047,7 @@ function CollegeLayout({ children }) {
                 </Link>
               </li>
               )}
-              {((permissions?.permission_type === 'Custom' && permissions?.custom_permissions?.can_be_academic_coordinator) || permissions?.permission_type === 'Admin') && (
+              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis)) || permissions?.permission_type === 'Admin') && (
               <li className={`nav-item ${location.pathname === '/institute/new-training/assign-team' ? 'active' : ''}`}>
                 <Link to="/institute/new-training/assign-team" onClick={() => handleSidebarClose()}>
                   <FontAwesomeIcon icon={faUsers} />
@@ -1055,7 +1055,7 @@ function CollegeLayout({ children }) {
                 </Link>
               </li>
               )}
-              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_senior_trainer)) || permissions?.permission_type === 'Admin') && (
+              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis || permissions?.custom_permissions?.can_be_senior_trainer)) || permissions?.permission_type === 'Admin') && (
               <li className={`nav-item ${location.pathname === '/institute/new-training/batch-monitoring' ? 'active' : ''}`}>
                 <Link to="/institute/new-training/batch-monitoring" onClick={() => handleSidebarClose()}>
                   <FontAwesomeIcon icon={faClipboardList} />
@@ -1063,7 +1063,7 @@ function CollegeLayout({ children }) {
                 </Link>
               </li>
               )}
-              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_senior_trainer)) || permissions?.permission_type === 'Admin') && (
+              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis || permissions?.custom_permissions?.can_be_senior_trainer)) || permissions?.permission_type === 'Admin') && (
               <li className={`nav-item ${location.pathname === '/institute/training/senior-trainer' || location.pathname === '/institute/seniorTrainer' ? 'active' : ''}`}>
                 <Link to="/institute/training/senior-trainer" onClick={() => handleSidebarClose()}>
                   <FontAwesomeIcon icon={faCalendarAlt} />
@@ -1071,7 +1071,7 @@ function CollegeLayout({ children }) {
                 </Link>
               </li>
               )}
-              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_trainer)) || permissions?.permission_type === 'Admin') && (
+              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis || permissions?.custom_permissions?.can_be_trainer)) || permissions?.permission_type === 'Admin') && (
               <li className={`nav-item ${location.pathname === '/institute/training' ? 'active' : ''}`}>
                 <Link to="/institute/training" onClick={() => handleSidebarClose()}>
                   <FontAwesomeIcon icon={faUserTie} />
@@ -1079,7 +1079,7 @@ function CollegeLayout({ children }) {
                 </Link>
               </li>
               )}
-              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_trainer)) || permissions?.permission_type === 'Admin') && (
+              {((permissions?.permission_type === 'Custom' && (permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis || permissions?.custom_permissions?.can_be_trainer)) || permissions?.permission_type === 'Admin') && (
               <li className={`nav-item ${location.pathname === '/institute/daily-report' ? 'active' : ''}`}>
                 <Link to="/institute/daily-report" onClick={() => handleSidebarClose()}>
                   <FontAwesomeIcon icon={faClipboardList} />
@@ -1651,7 +1651,7 @@ function CollegeLayout({ children }) {
                       <span className="menu-title">{t('access_management')}</span>
                     </Link>
                   </li>
-                  {(permissions?.permission_type === 'Admin' || permissions?.custom_permissions?.can_be_academic_coordinator) && (
+                  {(permissions?.permission_type === 'Admin' || permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis) && (
                   <li className={`nav-item ${location.pathname === '/institute/dtr-settings' ? 'active' : ''}`}>
                     <Link to="/institute/dtr-settings" onClick={() => handleSidebarClose()}>
                       <FontAwesomeIcon icon={faClipboardList} />
@@ -1659,7 +1659,7 @@ function CollegeLayout({ children }) {
                     </Link>
                   </li>
                   )}
-                  {(permissions?.permission_type === 'Admin' || permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_senior_trainer) && (
+                  {(permissions?.permission_type === 'Admin' || permissions?.custom_permissions?.can_be_academic_coordinator || permissions?.custom_permissions?.can_be_mis || permissions?.custom_permissions?.can_be_senior_trainer) && (
                   <li className={`nav-item ${location.pathname === '/institute/new-training/attendance-configuration' ? 'active' : ''}`}>
                     <Link to="/institute/new-training/attendance-configuration" onClick={() => handleSidebarClose()}>
                       <FontAwesomeIcon icon={faCheckCircle} />

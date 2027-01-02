@@ -8,9 +8,13 @@ const isFieldTrainer = (user) => flagsOf(user).can_be_trainer === true && !isSen
 
 const isAcademicCoordinator = (user) => flagsOf(user).can_be_academic_coordinator === true;
 
+const isMis = (user) => flagsOf(user).can_be_mis === true;
+
+const hasAcademicCoordinatorAccess = (user) => isAcademicCoordinator(user) || isMis(user);
+
 const isAdminUser = (user) => user?.permissions?.permission_type === 'Admin';
 
-const seesAllTrainingBatches = (user) => isAdminUser(user) || isAcademicCoordinator(user);
+const seesAllTrainingBatches = (user) => isAdminUser(user) || hasAcademicCoordinatorAccess(user);
 
 const seniorBatchOwnershipQuery = (userId) => ({
   $or: [
@@ -152,6 +156,8 @@ module.exports = {
   isSeniorTrainer,
   isFieldTrainer,
   isAcademicCoordinator,
+  isMis,
+  hasAcademicCoordinatorAccess,
   seesAllTrainingBatches,
   seniorBatchOwnershipQuery,
   applyBatchListScope,
